@@ -51,14 +51,7 @@ struct DiagnosticsView: View {
     @ViewBuilder
     private var summary: some View {
         if isAnalyzing {
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Analyzing config...")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityLabel("Analyzing config")
+            AnalyzingConfigLabel()
         } else if let diagnostics {
             Text(summaryText(diagnostics))
                 .font(.callout)
@@ -132,7 +125,7 @@ struct DiagnosticsView: View {
 
     private func helpText(for diagnostic: ConfigDiagnostic) -> String {
         guard let fileURL = diagnostic.fileURL else { return "" }
-        return "Reveal \(relativePath(fileURL)) in Finder"
+        return "Reveal \(ConfigPath.relativePath(of: fileURL, from: rootURL) ?? fileURL.lastPathComponent) in Finder"
     }
 
     /// The file of a diagnostic is revealed in Finder, the same way the
@@ -183,7 +176,7 @@ struct DiagnosticsView: View {
 
     private func locationText(for diagnostic: ConfigDiagnostic) -> String? {
         guard let fileURL = diagnostic.fileURL else { return nil }
-        let path = relativePath(fileURL)
+        let path = ConfigPath.relativePath(of: fileURL, from: rootURL) ?? fileURL.lastPathComponent
         guard let line = diagnostic.line else { return path }
         return "\(path):\(line)"
     }
@@ -193,11 +186,4 @@ struct DiagnosticsView: View {
         return "\(diagnostic.title), \(location)"
     }
 
-    private func relativePath(_ url: URL) -> String {
-        let rootPath = rootURL.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard path.hasPrefix(prefix) else { return url.lastPathComponent }
-        return String(path.dropFirst(prefix.count))
-    }
 }

@@ -128,23 +128,14 @@ struct DetailView: View {
     }
 }
 
-/// What a save would change, worked out when the review is opened.
-private struct SaveReview {
-    let fileName: String
-    let difference: DiffEngine.Difference
-    let notice: String?
-    let readError: String?
-}
-
 private struct EditableFileView: View {
     @ObservedObject var store: SketchyBarStore
     let file: ConfigFile
     let theme: AppTheme
     @State private var selectedValueID: LuaEditableValue.ID?
-    @State private var codePreviewVersion = 0
     @State private var isShowingSaveReview = false
-    @State private var saveReview: SaveReview?
-    @State private var saveNotice: String?
+    @State private var saveReview: SaveReviewPreview?
+    @State private var saveReviewReadError: String?
     @AppStorage("detail.showCodePreview") private var showCodePreview = true
     @AppStorage("detail.showSourceEditor") private var showSourceEditor = false
 
@@ -160,8 +151,7 @@ private struct EditableFileView: View {
                         contents: contents,
                         selectedLine: selectedValue?.lineNumber,
                         highlightedLines: Set(file.values.filter { $0.draftValue != $0.originalValue }.map(\.lineNumber)),
-                        theme: theme,
-                        refreshToken: codePreviewVersion
+                        theme: theme
                     )
                     .frame(minWidth: 420)
                 } else {
@@ -175,22 +165,19 @@ private struct EditableFileView: View {
         }
         .onChange(of: file.id) { _, _ in
             selectedValueID = nil
-            saveNotice = nil
             saveReview = nil
-            codePreviewVersion += 1
+            saveReviewReadError = nil
         }
         .sheet(isPresented: $isShowingSaveReview) {
             SaveReviewView(
-                fileName: saveReview?.fileName ?? file.displayName,
+                fileName: file.displayName,
                 theme: theme,
-                difference: saveReview?.difference ?? DiffEngine.Difference(hunks: [], note: nil),
+                difference: saveReview.map { DiffEngine.difference(old: $0.base, new: $0.contents) } ?? DiffEngine.Difference(hunks: [], note: nil),
                 notice: saveReview?.notice,
-                readError: saveReview?.readError,
+                readError: saveReviewReadError,
                 onSave: {
                     isShowingSaveReview = false
-                    if store.saveSelectedFile() {
-                        codePreviewVersion += 1
-                    }
+                    store.saveSelectedFile()
                 },
                 onCancel: {
                     isShowingSaveReview = false
@@ -210,14 +197,6 @@ private struct EditableFileView: View {
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
-                }
-                if let saveNotice {
-                    Label(saveNotice, systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout)
-                        .foregroundStyle(.orange)
-                        .padding(10)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
                 }
                 if showSourceEditor {
                     SourceEditorView(
@@ -295,7 +274,6 @@ private struct EditableFileView: View {
 
             Button {
                 store.discardSelectedChanges()
-                codePreviewVersion += 1
             } label: {
                 Label("Discard", systemImage: "arrow.uturn.backward")
             }
@@ -315,8 +293,8 @@ private struct EditableFileView: View {
             Button {
                 if store.hasUnsavedChanges(fileID: file.id) {
                     openSaveReview()
-                } else if store.saveSelectedFile() {
-                    codePreviewVersion += 1
+                } else {
+                    store.saveSelectedFile()
                 }
             } label: {
                 Label("Save File", systemImage: "square.and.arrow.down")
@@ -333,27 +311,18 @@ private struct EditableFileView: View {
     /// the user accepted the diff.
     private func openSaveReview() {
         guard let review = store.saveReview(for: file) else {
-            saveReview = SaveReview(
-                fileName: file.displayName,
-                difference: DiffEngine.Difference(hunks: [], note: nil),
-                notice: nil,
-                readError: store.previewIssue(for: file)
-                    ?? store.loadError(for: file)
-                    ?? "The changes of this file cannot be read."
-            )
+            saveReview = nil
+            saveReviewReadError = store.previewIssue(for: file)
+                ?? store.loadError(for: file)
+                ?? "The changes of this file cannot be read."
             isShowingSaveReview = true
             return
         }
-        saveNotice = review.notice
         if let notice = review.notice {
             store.statusMessage = notice
         }
-        saveReview = SaveReview(
-            fileName: file.displayName,
-            difference: DiffEngine.difference(old: review.base, new: review.contents),
-            notice: review.notice,
-            readError: nil
-        )
+        saveReview = review
+        saveReviewReadError = nil
         isShowingSaveReview = true
     }
 
@@ -813,7 +782,6 @@ private struct CodePreviewView: View {
     let selectedLine: Int?
     let highlightedLines: Set<Int>
     let theme: AppTheme
-    let refreshToken: Int
     @State private var lines: [String] = []
 
     var body: some View {
@@ -866,7 +834,6 @@ private struct CodePreviewView: View {
         .onAppear(perform: loadLines)
         .onChange(of: file.id) { _, _ in loadLines() }
         .onChange(of: contents) { _, _ in loadLines() }
-        .onChange(of: refreshToken) { _, _ in loadLines() }
     }
 
     private var language: SourceLanguage {

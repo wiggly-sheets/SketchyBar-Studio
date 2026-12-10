@@ -1,42 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// The loader files of a config: the files that load other files.
-///
-/// The list comes from the load graph of the app, so it holds the files
-/// SketchyBar really loads: the entrypoints of the config root and the
-/// `init.lua` of the item folders.
-enum LoaderCandidates {
-    /// The loader files of the config root, the top level `init.lua` first.
-    static func candidates(in rootURL: URL) -> [URL] {
-        let root = rootURL.standardizedFileURL
-        let report = ConfigGraphService().report(for: root)
-
-        // A loader file is a file that loads other files. The graph knows
-        // the files it reaches and the files whose target is gone, so both
-        // tell a loader file apart from an item file.
-        let loaders = report.edges.map(\.from) + report.missingTargets.map(\.from)
-
-        var seen = Set<String>()
-        var result: [URL] = []
-        for url in loaders {
-            let path = url.standardizedFileURL.path
-            guard seen.insert(path).inserted else { continue }
-            let isRootFile = url.deletingLastPathComponent().standardizedFileURL.path == root.path
-            let isModuleLoader = url.lastPathComponent == "init.lua" || url.lastPathComponent == "init.sh"
-            guard isRootFile || isModuleLoader else { continue }
-            result.append(url)
-        }
-
-        return result.sorted { lhs, rhs in
-            let lhsTop = lhs.deletingLastPathComponent().standardizedFileURL.path == root.path
-            let rhsTop = rhs.deletingLastPathComponent().standardizedFileURL.path == root.path
-            if lhsTop != rhsTop { return lhsTop }
-            return lhs.path < rhs.path
-        }
-    }
-}
-
 /// The sheet that creates a new bar item.
 ///
 /// The wizard shows the text of the file it is about to write, so the user
@@ -401,10 +365,7 @@ struct AddItemWizard: View {
     }
 
     private func relativeName(of url: URL) -> String {
-        let root = store.configRoot.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        let prefix = root.hasSuffix("/") ? root : root + "/"
-        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : url.lastPathComponent
+        ConfigPath.relativePath(of: url, from: store.configRoot) ?? url.lastPathComponent
     }
 
     private func chooseFolder() {
@@ -417,14 +378,11 @@ struct AddItemWizard: View {
         panel.message = "Choose the folder the new item file goes into."
         guard panel.runModal() == .OK, let url = panel.url else { return }
 
-        let root = store.configRoot.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        let prefix = root.hasSuffix("/") ? root : root + "/"
-        guard path.hasPrefix(prefix) else {
+        guard let relative = ConfigPath.relativePath(of: url, from: store.configRoot) else {
             folder = ""
             return
         }
-        folder = String(path.dropFirst(prefix.count))
+        folder = relative
     }
 
     private func create() {

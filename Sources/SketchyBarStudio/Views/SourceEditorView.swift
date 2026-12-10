@@ -204,7 +204,7 @@ private final class LineNumberGutterView: NSView {
     static let width: CGFloat = 46
 
     weak var textView: NSTextView?
-    private var lineStarts: [Int] = [0]
+    private var lineMap = SourceLineMap("")
 
     /// The horizontal scroll of the text, so the numbers stay at the left.
     var horizontalOffset: CGFloat = 0 {
@@ -217,7 +217,7 @@ private final class LineNumberGutterView: NSView {
 
     func refresh() {
         guard let textView else { return }
-        lineStarts = LineNumberGutterView.lineStarts(of: textView.string)
+        lineMap = SourceLineMap(textView.string)
         let height = max(textView.bounds.height, 1)
         if frame.size != NSSize(width: Self.width, height: height) {
             frame.size = NSSize(width: Self.width, height: height)
@@ -255,9 +255,9 @@ private final class LineNumberGutterView: NSView {
         var actualRange = NSRange()
         let charRange = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: &actualRange)
 
-        var index = lineIndex(atOrBefore: charRange.location)
-        while index < lineStarts.count {
-            let start = lineStarts[index]
+        var index = lineMap.lineIndex(atUTF16Offset: charRange.location)
+        while index < lineMap.lineStarts.count {
+            let start = lineMap.lineStarts[index]
             guard start < charRange.upperBound else { break }
             let glyphIndex = layoutManager.glyphIndexForCharacter(at: start)
             var effectiveRange = NSRange()
@@ -286,29 +286,6 @@ private final class LineNumberGutterView: NSView {
             ),
             withAttributes: attributes
         )
-    }
-
-    /// The index of the line that holds the given character.
-    private func lineIndex(atOrBefore location: Int) -> Int {
-        var low = 0
-        var high = lineStarts.count - 1
-        while low < high {
-            let middle = (low + high + 1) / 2
-            if lineStarts[middle] <= location {
-                low = middle
-            } else {
-                high = middle - 1
-            }
-        }
-        return low
-    }
-
-    private static func lineStarts(of string: String) -> [Int] {
-        var starts = [0]
-        for (offset, codeUnit) in string.utf16.enumerated() where codeUnit == 0x0A {
-            starts.append(offset + 1)
-        }
-        return starts
     }
 
     private static let rightAligned: NSParagraphStyle = {

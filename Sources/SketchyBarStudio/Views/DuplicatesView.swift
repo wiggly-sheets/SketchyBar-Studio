@@ -59,14 +59,7 @@ struct DuplicatesView: View {
     @ViewBuilder
     private var summary: some View {
         if isAnalyzing {
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Analyzing config...")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityLabel("Analyzing config")
+            AnalyzingConfigLabel()
         } else if let signatures {
             Text(summaryText(signatures))
                 .font(.callout)

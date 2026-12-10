@@ -44,14 +44,7 @@ struct ReachabilityView: View {
     @ViewBuilder
     private var summary: some View {
         if isAnalyzing {
-            HStack(spacing: 6) {
-                ProgressView()
-                    .controlSize(.small)
-                Text("Analyzing config...")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-            }
-            .accessibilityLabel("Analyzing config")
+            AnalyzingConfigLabel()
         } else if let report {
             Text(summaryText(for: report))
                 .font(.callout)
@@ -87,7 +80,7 @@ struct ReachabilityView: View {
             ForEach(report.missingTargets) { missing in
                 HStack {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(relativePath(missing.from))
+                        Text(ConfigPath.relativePath(of: missing.from, from: rootURL) ?? missing.from.lastPathComponent)
                         Text("Line \(missing.line) requires \(missing.target)")
                             .font(.caption)
                             .foregroundStyle(.secondary)
@@ -116,7 +109,7 @@ struct ReachabilityView: View {
 
                 ForEach(report.orphanFiles, id: \.self) { file in
                     HStack {
-                        Text(relativePath(file))
+                        Text(ConfigPath.relativePath(of: file, from: rootURL) ?? file.lastPathComponent)
 
                         Spacer()
 
@@ -156,7 +149,7 @@ struct ReachabilityView: View {
             Label("Reveal", systemImage: "folder")
         }
         .buttonStyle(.borderless)
-        .accessibilityLabel("Reveal \(relativePath(url)) in Finder")
+        .accessibilityLabel("Reveal \(ConfigPath.relativePath(of: url, from: rootURL) ?? url.lastPathComponent) in Finder")
     }
 
     // MARK: - Analysis
@@ -191,15 +184,8 @@ struct ReachabilityView: View {
     /// A file that requires a computed name can load files the map cannot
     /// see, so the orphan list can be incomplete.
     private func dynamicRequireNote(_ report: ConfigGraphReport) -> String {
-        let names = report.dynamicRequireFiles.map { relativePath($0) }.joined(separator: ", ")
+        let names = report.dynamicRequireFiles.map { ConfigPath.relativePath(of: $0, from: rootURL) ?? $0.lastPathComponent }.joined(separator: ", ")
         return "\(names) load modules by a computed name, so this list can be incomplete."
     }
 
-    private func relativePath(_ url: URL) -> String {
-        let rootPath = rootURL.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard path.hasPrefix(prefix) else { return url.lastPathComponent }
-        return String(path.dropFirst(prefix.count))
-    }
 }

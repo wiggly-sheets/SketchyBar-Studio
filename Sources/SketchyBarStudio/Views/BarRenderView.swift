@@ -435,36 +435,6 @@ enum SimulationCoordinateSpace {
     static let name = "sketchybar-simulation"
 }
 
-/// The geometry of the interactive layer of the simulation.
-enum SimulationGeometry {
-    /// The point of the bar under a point of the drawn image.
-    ///
-    /// The image is the bar at the fixed backing scale of 2.0, and the view
-    /// draws it at one uniform factor, so the number of drawn points per
-    /// point of the bar is the factor of the layout times the scale.
-    static func barPoints(forDrawn point: CGPoint, layout: BarRenderLayout) -> CGPoint {
-        let pointsPerBarPoint = pointsPerBarPoint(layout: layout)
-        guard pointsPerBarPoint > 0 else { return .zero }
-        return CGPoint(x: point.x / pointsPerBarPoint, y: point.y / pointsPerBarPoint)
-    }
-
-    /// The rectangle of an item of the bar in the drawn image.
-    static func drawnRect(forBarRect rect: CGRect, layout: BarRenderLayout) -> CGRect {
-        let factor = pointsPerBarPoint(layout: layout)
-        return CGRect(x: rect.origin.x * factor,
-                      y: rect.origin.y * factor,
-                      width: rect.width * factor,
-                      height: rect.height * factor)
-    }
-
-    /// The number of drawn points per point of the bar.
-    static func pointsPerBarPoint(layout: BarRenderLayout) -> CGFloat {
-        let barWidthPoints = layout.imageSize.width / BarRenderLayout.bitmapScale
-        guard barWidthPoints > 0 else { return 0 }
-        return layout.drawnSize.width / barWidthPoints
-    }
-}
-
 /// Where an item goes when it is dropped on the bar.
 enum SimulationDrop {
     /// The position of the drop: the third of the bar the pointer is over.
@@ -501,15 +471,6 @@ enum SimulationDrop {
         return candidates.last.map { ($0.key, true) }
     }
 
-    /// The alias of the item a drop goes before, when the bar has one.
-    ///
-    /// Kept for the tests and for callers that only need the name.
-    static func targetAlias(forX x: CGFloat,
-                            position: BarPreviewPosition,
-                            barWidth: CGFloat,
-                            rects: [String: CGRect]) -> String? {
-        target(forX: x, position: position, barWidth: barWidth, rects: rects)?.alias
-    }
 }
 
 /// The click, drag and resize layer over the rendered bar.
@@ -711,8 +672,21 @@ private struct SimulationResizeHandle: View {
     }
 }
 
+private protocol StoreBindingProvider {
+    var store: SketchyBarStore { get }
+}
+
+extension StoreBindingProvider {
+    func binding(for value: LuaEditableValue) -> Binding<String> {
+        Binding(
+            get: { value.draftValue },
+            set: { store.update(valueID: value.id, draftValue: $0) }
+        )
+    }
+}
+
 /// The inspector of the selected item of the simulation.
-private struct SimulationItemInspector: View {
+private struct SimulationItemInspector: View, StoreBindingProvider {
     @ObservedObject var store: SketchyBarStore
     let theme: AppTheme
     let alias: String
@@ -832,13 +806,6 @@ private struct SimulationItemInspector: View {
         }
     }
 
-    private func binding(for value: LuaEditableValue) -> Binding<String> {
-        Binding(
-            get: { value.draftValue },
-            set: { store.update(valueID: value.id, draftValue: $0) }
-        )
-    }
-
     /// The value of the item for one of the names the config uses.
     ///
     /// The exact key paths win, so `label.color` is never read as the color
@@ -858,7 +825,7 @@ private struct SimulationItemInspector: View {
 }
 
 /// The inspector of the bar itself, shown when no item is selected.
-private struct SimulationBarInspector: View {
+private struct SimulationBarInspector: View, StoreBindingProvider {
     @ObservedObject var store: SketchyBarStore
     let theme: AppTheme
 
@@ -944,117 +911,6 @@ private struct SimulationBarInspector: View {
                     .foregroundStyle(theme.muted)
                 content(value)
             }
-        }
-    }
-
-    private func binding(for value: LuaEditableValue) -> Binding<String> {
-        Binding(
-            get: { value.draftValue },
-            set: { store.update(valueID: value.id, draftValue: $0) }
-        )
-    }
-}
-
-/// The picker of the mode of the live bar.
-///
-/// The picker is always on: the mode is a setting, so the user must be
-/// able to go back to `Never` at any time, also when the preview does
-/// not show the live config of SketchyBar. The reason the push is off
-/// sits under the picker, and the store refuses the push anyway.
-struct LiveUpdateModePicker: View {
-    @ObservedObject var store: SketchyBarStore
-
-    var body: some View {
-        VStack(alignment: .trailing, spacing: 2) {
-            Picker("Live bar", selection: $store.liveUpdateMode) {
-                ForEach(LiveUpdateMode.allCases) { mode in
-                    Text(mode.title).tag(mode)
-                }
-            }
-            .labelsHidden()
-            .frame(width: 150)
-            .help(help)
-
-            if let reason = store.liveBarBlockedReason {
-                Text(reason)
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-                    .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 260, alignment: .trailing)
-            }
-        }
-    }
-
-    /// The help of the picker.
-    private var help: String {
-        if let reason = store.liveBarBlockedReason { return reason }
-        return "How the live bar of SketchyBar follows the edits of the app. \(store.liveUpdateMode.explanation)"
-    }
-}
-
-/// The state of the rendered bar.
-///
-/// The render runs off the main actor and the image comes back to the main
-/// actor. Every render gets a number, and the result of an older render is
-/// dropped, so a slow render cannot overwrite a newer one.
-@MainActor
-final class BarRenderState: ObservableObject {
-    @Published private(set) var image: CGImage?
-    @Published private(set) var pixelSize: CGSize = .zero
-    @Published private(set) var warnings: [String] = []
-    @Published private(set) var isRendering = false
-    @Published private(set) var failure: String?
-    /// The rectangles of the items, relative to the bar, in the points of
-    /// the bar. The simulation uses them as its hit targets.
-    @Published private(set) var barRelativeRects: [String: CGRect] = [:]
-    /// The frame of the bar, in the points of the display.
-    @Published private(set) var barFrame: CGRect?
-    /// The file that declared each item of the bar.
-    @Published private(set) var itemOrigins: [String: BarRenderOrigin] = [:]
-    /// True when at least one item of the bar has a script.
-    @Published private(set) var hasScripts = false
-    /// Bumped after every successful render, so the simulation can follow
-    /// the selection of the store again.
-    @Published private(set) var renderRevision = 0
-    /// The revision of the values of the scripts that the shown image has.
-    private(set) var liveValuesRevision = 0
-
-    /// The number of the newest render. A result of an older render is
-    /// dropped.
-    private var generation = 0
-
-    func render(_ request: BarRenderRequest) async {
-        generation &+= 1
-        let token = generation
-        isRendering = true
-        failure = nil
-
-        do {
-            let result = try await BarRendererService.shared.render(request)
-            guard !Task.isCancelled, token == generation else {
-                if token == generation { isRendering = false }
-                return
-            }
-            image = result.image
-            pixelSize = result.pixelSize
-            warnings = result.warnings
-            barRelativeRects = result.barRelativeRects
-            barFrame = result.barFrame
-            itemOrigins = result.itemOrigins
-            hasScripts = result.hasScripts
-            liveValuesRevision = result.liveValuesRevision
-            renderRevision &+= 1
-            isRendering = false
-        } catch {
-            guard !Task.isCancelled, token == generation else {
-                if token == generation { isRendering = false }
-                return
-            }
-            // The last good image stays on screen: a transient failure of
-            // the preview core must not blank the bar the user is editing.
-            // The banner says that the shown bar is not the newest one.
-            failure = error.localizedDescription
-            isRendering = false
         }
     }
 }
