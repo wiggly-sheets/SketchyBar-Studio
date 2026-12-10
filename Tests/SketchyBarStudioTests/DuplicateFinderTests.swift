@@ -4,17 +4,17 @@ import XCTest
 
 final class DuplicateFinderTests: XCTestCase {
     func testTwoFilesWithTheSameKeysAndValuesAreReportedWithAHighScore() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             itemFile(alias: "battery", icon: "battery"),
             to: root.appendingPathComponent("items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             itemFile(alias: "power", icon: "battery"),
             to: root.appendingPathComponent("items/right/power.lua")
         )
 
-        let pairs = DuplicateFinder().findDuplicates(in: root, threshold: 0.8)
+        let pairs = duplicates(in: root, threshold: 0.8)
 
         XCTAssertEqual(pairs.count, 1)
         XCTAssertEqual(pairs.first?.first.relativePath, "items/right/battery.lua")
@@ -26,17 +26,17 @@ final class DuplicateFinderTests: XCTestCase {
     }
 
     func testFilesWithTheSameKeysAndDifferentValuesAreReportedWithTheDifferences() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             twoKeyFile(alias: "battery", icon: "battery"),
             to: root.appendingPathComponent("items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             twoKeyFile(alias: "power", icon: "power"),
             to: root.appendingPathComponent("items/right/power.lua")
         )
 
-        let pairs = DuplicateFinder().findDuplicates(in: root, threshold: 0.7)
+        let pairs = duplicates(in: root, threshold: 0.7)
 
         XCTAssertEqual(pairs.count, 1)
         XCTAssertEqual(pairs.first?.score ?? 0, 0.75, accuracy: 0.001)
@@ -47,28 +47,28 @@ final class DuplicateFinderTests: XCTestCase {
     }
 
     func testUnrelatedFilesAreNotReported() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"battery\", {\n\tposition = \"right\",\n\ticon = { string = \"battery\" },\n})\n",
             to: root.appendingPathComponent("items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tlabel = { string = \"12:00\" },\n\tupdate_freq = 10,\n})\n",
             to: root.appendingPathComponent("items/right/clock.lua")
         )
 
-        let pairs = DuplicateFinder().findDuplicates(in: root, threshold: 0.5)
+        let pairs = duplicates(in: root, threshold: 0.5)
 
         XCTAssertTrue(pairs.isEmpty)
     }
 
     func testAFileWithoutAnItemIsIgnored() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "require(\"items/right/battery\")\n",
             to: root.appendingPathComponent("items/right/init.lua")
         )
-        try write(
+        try writeTestFile(
             "return { red = \"0xffff0000\" }\n",
             to: root.appendingPathComponent("themes/colors.lua")
         )
@@ -79,65 +79,65 @@ final class DuplicateFinderTests: XCTestCase {
     }
 
     func testTheScoreIsTheSameWhenTheTwoFilesChangePlaces() throws {
-        let first = try makeConfigRoot()
-        let second = try makeConfigRoot()
+        let first = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        let second = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
 
-        try write(
+        try writeTestFile(
             twoKeyFile(alias: "battery", icon: "battery"),
             to: first.appendingPathComponent("items/right/a.lua")
         )
-        try write(
+        try writeTestFile(
             twoKeyFile(alias: "power", icon: "power"),
             to: first.appendingPathComponent("items/right/b.lua")
         )
-        try write(
+        try writeTestFile(
             twoKeyFile(alias: "power", icon: "power"),
             to: second.appendingPathComponent("items/right/a.lua")
         )
-        try write(
+        try writeTestFile(
             twoKeyFile(alias: "battery", icon: "battery"),
             to: second.appendingPathComponent("items/right/b.lua")
         )
 
-        let firstScore = DuplicateFinder().findDuplicates(in: first, threshold: 0.5).first?.score
-        let secondScore = DuplicateFinder().findDuplicates(in: second, threshold: 0.5).first?.score
+        let firstScore = duplicates(in: first, threshold: 0.5).first?.score
+        let secondScore = duplicates(in: second, threshold: 0.5).first?.score
 
         XCTAssertNotNil(firstScore)
         XCTAssertEqual(firstScore ?? 0, secondScore ?? 0, accuracy: 0.0001)
     }
 
     func testAPairIsOnlyReportedOnce() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             itemFile(alias: "battery", icon: "battery"),
             to: root.appendingPathComponent("items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             itemFile(alias: "power", icon: "battery"),
             to: root.appendingPathComponent("items/right/power.lua")
         )
 
-        let pairs = DuplicateFinder().findDuplicates(in: root, threshold: 0.8)
+        let pairs = duplicates(in: root, threshold: 0.8)
 
         XCTAssertEqual(pairs.count, 1)
         XCTAssertEqual(Set(pairs.map(\.id)).count, pairs.count)
     }
 
     func testBackupsAndHiddenFilesAreNotRead() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             itemFile(alias: "battery", icon: "battery"),
             to: root.appendingPathComponent("items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             itemFile(alias: "power", icon: "battery"),
             to: root.appendingPathComponent("backups/.sketchybar-studio/items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             itemFile(alias: "power", icon: "battery"),
             to: root.appendingPathComponent(".hidden/secret.lua")
         )
-        try write(
+        try writeTestFile(
             itemFile(alias: "power", icon: "battery"),
             to: root.appendingPathComponent("items/right/.secret.lua")
         )
@@ -146,41 +146,41 @@ final class DuplicateFinderTests: XCTestCase {
 
         XCTAssertEqual(signatures.count, 1)
         XCTAssertEqual(signatures.first?.relativePath, "items/right/battery.lua")
-        XCTAssertTrue(DuplicateFinder().findDuplicates(in: root, threshold: 0.8).isEmpty)
+        XCTAssertTrue(duplicates(in: root, threshold: 0.8).isEmpty)
     }
 
     func testAnEmptyDirectoryProducesNoPairs() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
 
         let signatures = DuplicateFinder().signatures(in: root)
-        let pairs = DuplicateFinder().findDuplicates(in: root, threshold: 0.8)
+        let pairs = duplicates(in: root, threshold: 0.8)
 
         XCTAssertTrue(signatures.isEmpty)
         XCTAssertTrue(pairs.isEmpty)
     }
 
     func testAPairBelowTheThresholdIsNotReported() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             twoKeyFile(alias: "battery", icon: "battery"),
             to: root.appendingPathComponent("items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             twoKeyFile(alias: "power", icon: "power"),
             to: root.appendingPathComponent("items/right/power.lua")
         )
 
-        XCTAssertTrue(DuplicateFinder().findDuplicates(in: root, threshold: 0.9).isEmpty)
-        XCTAssertEqual(DuplicateFinder().findDuplicates(in: root, threshold: 0.75).count, 1)
+        XCTAssertTrue(duplicates(in: root, threshold: 0.9).isEmpty)
+        XCTAssertEqual(duplicates(in: root, threshold: 0.75).count, 1)
     }
 
     func testAValueThatIsAnExpressionIsNotCompared() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"battery\", {\n\tposition = \"right\",\n\ticon = { color = colors.green },\n})\n",
             to: root.appendingPathComponent("items/right/battery.lua")
         )
-        try write(
+        try writeTestFile(
             "sbar.add(\"item\", \"power\", {\n\tposition = \"right\",\n\ticon = { color = colors.red },\n})\n",
             to: root.appendingPathComponent("items/right/power.lua")
         )
@@ -192,6 +192,13 @@ final class DuplicateFinderTests: XCTestCase {
     }
 
     // MARK: - Helpers
+
+    /// The pairs of the config at a root, the way the view reads them:
+    /// the signatures first, then the pairs.
+    private func duplicates(in root: URL, threshold: Double) -> [DuplicateFinder.Pair] {
+        let finder = DuplicateFinder()
+        return finder.pairs(in: finder.signatures(in: root), threshold: threshold)
+    }
 
     private func itemFile(alias: String, icon: String) -> String {
         "sbar.add(\"item\", \"\(alias)\", {\n"
@@ -206,21 +213,5 @@ final class DuplicateFinderTests: XCTestCase {
             + "\tposition = \"right\",\n"
             + "\ticon = { string = \"\(icon)\" },\n"
             + "})\n"
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

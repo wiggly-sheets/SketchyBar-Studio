@@ -4,10 +4,10 @@ import XCTest
 
 final class ConfigGraphTests: XCTestCase {
     func testReachableChainIsReachableAndHasNoOrphans() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items/left/clock\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("require(\"helpers/icons\")\n", to: root.appendingPathComponent("items/left/clock.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("helpers/icons.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"items/left/clock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("require(\"helpers/icons\")\n", to: root.appendingPathComponent("items/left/clock.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("helpers/icons.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -21,8 +21,8 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testMissingTargetIsReportedWithTheLineNumber() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "-- items\nrequire(\"items/left/gone\")\n",
             to: root.appendingPathComponent("init.lua")
         )
@@ -36,9 +36,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testBareNameDoesNotReachANestedFile() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"clock\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"clock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -47,9 +47,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testSlashNameReachesANestedFile() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items/left/clock\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"items/left/clock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -58,9 +58,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testDottedNameReachesANestedFile() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items.left.clock\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"items.left.clock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -69,9 +69,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testBareNameReachesAFileInTheConfigRoot() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"clock\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"clock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("clock.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -80,10 +80,10 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testRequireCycleIsReportedOnce() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"a\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("require(\"b\")\n", to: root.appendingPathComponent("a.lua"))
-        try write("require(\"a\")\n", to: root.appendingPathComponent("b.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"a\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("require(\"b\")\n", to: root.appendingPathComponent("a.lua"))
+        try writeTestFile("require(\"a\")\n", to: root.appendingPathComponent("b.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -92,13 +92,13 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testBackupsAndHiddenFilesAreNotOrphans() throws {
-        let root = try makeConfigRoot()
-        try write("return {}\n", to: root.appendingPathComponent("init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("backups/old.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("backups/.sketchybar-studio/old.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/backups/old.lua"))
-        try write("return {}\n", to: root.appendingPathComponent(".hidden.lua"))
-        try write("return {}\n", to: root.appendingPathComponent(".hidden/item.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("backups/old.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("backups/.sketchybar-studio/old.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/backups/old.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent(".hidden.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent(".hidden/item.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -106,10 +106,10 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testModuleFolderWithAnInitFileIsReached() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("require(\"items.left.clock\")\n", to: root.appendingPathComponent("items/init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"items\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("require(\"items.left.clock\")\n", to: root.appendingPathComponent("items/init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -118,8 +118,8 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testModuleThatSketchyBarBringsItselfIsNotAMissingTarget() throws {
-        let root = try makeConfigRoot()
-        try write("sbar = require(\"sketchybar\")\n", to: root.appendingPathComponent("init.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("sbar = require(\"sketchybar\")\n", to: root.appendingPathComponent("init.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -127,10 +127,10 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testModuleListInASetupTableIsReached() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"setups\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("return { items = { \"items.left.clock\" } }\n", to: root.appendingPathComponent("setups.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"setups\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return { items = { \"items.left.clock\" } }\n", to: root.appendingPathComponent("setups.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -138,9 +138,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testRequireWithAComputedNameIsReportedAsDynamic() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("for _, module in ipairs(items) do require(module) end\n", to: root.appendingPathComponent("items/init.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"items\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("for _, module in ipairs(items) do require(module) end\n", to: root.appendingPathComponent("items/init.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -148,9 +148,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testShellLoaderLineIsFollowed() throws {
-        let root = try makeConfigRoot()
-        try write("source items/left/clock.sh\n", to: root.appendingPathComponent("init.sh"))
-        try write("echo hi\n", to: root.appendingPathComponent("items/left/clock.sh"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("source items/left/clock.sh\n", to: root.appendingPathComponent("init.sh"))
+        try writeTestFile("echo hi\n", to: root.appendingPathComponent("items/left/clock.sh"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -158,7 +158,7 @@ final class ConfigGraphTests: XCTestCase {
         XCTAssertTrue(report.missingTargets.isEmpty)
     }
 
-    func testEmptyDirectoryProducesAnEmptyReport() throws {        let root = try makeConfigRoot()
+    func testEmptyDirectoryProducesAnEmptyReport() throws {        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
 
         let report = ConfigGraphService().report(for: root)
 
@@ -171,9 +171,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testSymlinkedFileIsReadOnlyOnce() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"alias\")\nrequire(\"items/left/clock\")\n", to: root.appendingPathComponent("init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"alias\")\nrequire(\"items/left/clock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
         try FileManager.default.createSymbolicLink(
             at: root.appendingPathComponent("alias.lua"),
             withDestinationURL: root.appendingPathComponent("items/left/clock.lua")
@@ -186,13 +186,13 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testAThousandFilesAreAnalyzed() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let items = root.appendingPathComponent("items")
         try FileManager.default.createDirectory(at: items, withIntermediateDirectories: true)
         for index in 0..<999 {
-            try write("return {}\n", to: items.appendingPathComponent("item\(index).lua"))
+            try writeTestFile("return {}\n", to: items.appendingPathComponent("item\(index).lua"))
         }
-        try write("require(\"items/item0\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("require(\"items/item0\")\n", to: root.appendingPathComponent("init.lua"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -200,9 +200,9 @@ final class ConfigGraphTests: XCTestCase {
     }
 
     func testAShellLoaderWithTheConfigDirVariableReachesItsFile() throws {
-        let root = try makeConfigRoot()
-        try write(". \"${CONFIG_DIR}/items/clock.sh\"\n", to: root.appendingPathComponent("sketchybarrc"))
-        try write("sketchybar --add item clock right\n", to: root.appendingPathComponent("items/clock.sh"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(". \"${CONFIG_DIR}/items/clock.sh\"\n", to: root.appendingPathComponent("sketchybarrc"))
+        try writeTestFile("sketchybar --add item clock right\n", to: root.appendingPathComponent("items/clock.sh"))
 
         let report = ConfigGraphService().report(for: root)
 
@@ -210,20 +210,16 @@ final class ConfigGraphTests: XCTestCase {
                        ["clock.sh", "sketchybarrc"])
         XCTAssertTrue(report.orphanFiles.isEmpty)
     }
+    func testAbsoluteLoaderTargetMatchesTheRootRegardlessOfCase() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/clock.lua"))
+        try writeTestFile("require(\"\(root.path.uppercased())/items/clock\")\n", to: root.appendingPathComponent("init.lua"))
 
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
+        let report = ConfigGraphService().report(for: root)
+
+        XCTAssertTrue(report.missingTargets.isEmpty)
+        XCTAssertEqual(report.reachableFiles.map { $0.lastPathComponent }.sorted(),
+                       ["clock.lua", "init.lua"])
     }
 
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-    }
 }

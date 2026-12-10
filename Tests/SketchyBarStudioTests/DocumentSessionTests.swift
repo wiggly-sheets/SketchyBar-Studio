@@ -4,9 +4,9 @@ import XCTest
 
 final class DocumentSessionTests: XCTestCase {
     func testRawDraftSaveWritesAndUpdatesFingerprint() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: [], activationReference: nil)
         var session = DocumentSession.loading(file)
 
@@ -19,13 +19,13 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testRawSaveRejectsExternalEdit() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: [], activationReference: nil)
         var session = DocumentSession.loading(file)
         session.updateSourceContents("width = 11\n")
-        try write("width = 12\n", to: fileURL)
+        try writeTestFile("width = 12\n", to: fileURL)
 
         XCTAssertThrowsError(try session.save(using: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService())) { error in
             guard case DocumentSessionError.changedOnDisk = error else {
@@ -37,9 +37,9 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testCompetingDraftsRejected() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let scanner = LuaConfigScanner()
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         var session = DocumentSession.loading(file)
@@ -60,9 +60,9 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testStructuredSaveRewritesOnlyChangedValues() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\nheight = 20\n", to: fileURL)
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
         let scanner = LuaConfigScanner()
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         var session = DocumentSession.loading(file)
@@ -76,9 +76,9 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testAValueTheScannerCannotWriteKeepsTheDraftAndRefusesTheSave() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("label = \"a\"\n", to: fileURL)
+        try writeTestFile("label = \"a\"\n", to: fileURL)
         let scanner = LuaConfigScanner()
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         var session = DocumentSession.loading(file)
@@ -100,9 +100,9 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testMergePreservesValueDraftsAcrossReload() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\nheight = 20\n", to: fileURL)
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
         let scanner = LuaConfigScanner()
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         var session = DocumentSession.loading(file)
@@ -121,9 +121,9 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testMergeKeepsDraftsWhenTheValueMovesToAnotherLine() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let scanner = LuaConfigScanner()
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         var session = DocumentSession.loading(file)
@@ -131,7 +131,7 @@ final class DocumentSessionTests: XCTestCase {
         values[0].draftValue = "11"
         session.file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: values, activationReference: nil)
 
-        try write("-- inserted\nwidth = 10\n", to: fileURL)
+        try writeTestFile("-- inserted\nwidth = 10\n", to: fileURL)
         let rescanned = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         session.merge(from: rescanned)
 
@@ -142,9 +142,9 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testMergeKeepsTheDraftOfADeletedValue() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\nheight = 20\n", to: fileURL)
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
         let scanner = LuaConfigScanner()
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         var session = DocumentSession.loading(file)
@@ -152,7 +152,7 @@ final class DocumentSessionTests: XCTestCase {
         values[0].draftValue = "11"
         session.file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: values, activationReference: nil)
 
-        try write("height = 20\n", to: fileURL)
+        try writeTestFile("height = 20\n", to: fileURL)
         let rescanned = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         let missingCount = session.merge(from: rescanned)
 
@@ -163,9 +163,9 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testMergeWithDuplicateStableKeysDoesNotTrap() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let scanner = LuaConfigScanner()
         let scanned = scanner.scan(fileURL: fileURL)
         let original = try XCTUnwrap(scanned.first)
@@ -197,33 +197,17 @@ final class DocumentSessionTests: XCTestCase {
     }
 
     func testDiscardSourceChangesReloadsFromDisk() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: [], activationReference: nil)
         var session = DocumentSession.loading(file)
 
         session.updateSourceContents("width = 11\n")
-        try write("width = 12\n", to: fileURL)
+        try writeTestFile("width = 12\n", to: fileURL)
         session.discardSourceChanges()
 
         XCTAssertEqual(session.sourceContents, "width = 12\n")
         XCTAssertFalse(session.hasRawDraft)
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioDocumentSessionTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

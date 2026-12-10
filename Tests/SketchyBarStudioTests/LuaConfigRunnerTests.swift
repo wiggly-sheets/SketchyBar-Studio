@@ -19,9 +19,30 @@ final class LuaConfigRunnerTests: XCTestCase {
             .appendingPathComponent(name, isDirectory: true)
     }
 
+    /// The files of a fixture.
+    private func files(of root: URL) -> [BarRenderFile] {
+        let locator = SketchyBarConfigLocator()
+        return locator.configFiles(in: root).compactMap { url in
+            guard let kind = locator.kind(for: url) else { return nil }
+            return BarRenderFile(url: url, kind: kind, contents: nil)
+        }
+    }
+
     /// The plan of a fixture, resolved with Lua.
     private func plan(of name: String) -> BarRenderPlan {
-        PreviewConfigBridge.plan(forLuaConfigRoot: fixture(name))
+        let root = fixture(name)
+        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
+        return BarRendererService.plan(for: request)
+    }
+
+    /// The plan of a root from the parser alone.
+    ///
+    /// The request carries no root, so the renderer takes the parser path
+    /// instead of resolving the config with Lua. The tests that compare
+    /// the parser with the resolver need that path.
+    private func parserPlan(of root: URL) -> BarRenderPlan {
+        let request = BarRenderRequest(files: files(of: root), displayWidthPoints: 480, displayHeightPoints: 25)
+        return BarRendererService.plan(for: request)
     }
 
     /// The value of a property of an item of a plan.
@@ -76,7 +97,7 @@ final class LuaConfigRunnerTests: XCTestCase {
     /// The parser cannot read the values of the fixture, so the plan of
     /// the parser and the plan of the resolver are not the same.
     func testTheParserCannotReadTheValuesOfTheConfig() throws {
-        let parsed = PreviewConfigBridge.plan(forConfigRoot: fixture("lua-resolve"))
+        let parsed = parserPlan(of: fixture("lua-resolve"))
         let resolved = self.plan(of: "lua-resolve")
 
         XCTAssertTrue(parsed.warnings.contains { $0.contains("is built by an expression") })
@@ -162,11 +183,16 @@ final class LuaConfigRunnerTests: XCTestCase {
         setenv("SKETCHYBAR_STUDIO_MARKER", marker.path, 1)
         defer { unsetenv("SKETCHYBAR_STUDIO_MARKER") }
 
-        let plan = self.plan(of: "lua-sandbox")
+        // The refusal is the resolver's contract, not the renderer's:
+        // the renderer may drop the property, so assert on the resolve.
+        let root = fixture("lua-sandbox")
+        let resolved = try LuaConfigRunner.resolve(configRoot: root, entrypoint: root.appendingPathComponent("init.lua"))
+        let refused = resolved.items.first { $0.alias == "sandbox" }?
+            .properties.first { $0.key == "no_io_output" }?.text
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: marker.path),
                        "the sandbox must not create a file with io.output")
-        XCTAssertEqual(value(plan, "sandbox", "no_io_output"), "true")
+        XCTAssertEqual(refused, "true")
     }
 
     /// A file outside of the config root is read, and the run warns about
@@ -219,11 +245,32 @@ final class LuaConfigRunnerTests: XCTestCase {
     /// so.
     func testAConfigThatFallsBackToTheParser() throws {
         let root = fixture("lua-throws")
-        let plan = PreviewConfigBridge.plan(forLuaConfigRoot: root)
+        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
+        let plan = BarRendererService.plan(for: request)
 
         XCTAssertTrue(plan.warnings.contains { $0.contains("not resolved with Lua") },
                       "the fallback must be a warning")
         XCTAssertEqual(plan.items.count, 0, "the parser reads no item of the broken config")
+    }
+
+    /// A shim result without an item alias is unreadable, not an item
+    /// with an invented empty name.
+    func testDecodeRefusesAnItemWithoutAlias() throws {
+        let root = fixture("lua-resolve")
+        let json = #"{"items":[{"type":"item","argument":null,"file":"init.lua","index":0,"properties":[]}],"defaults":[],"bar":[],"warnings":[],"reads":[]}"#
+
+        XCTAssertThrowsError(
+            try LuaConfigRunner.decode(
+                json,
+                configRoot: root,
+                entrypoint: root.appendingPathComponent("init.lua")
+            )
+        ) { error in
+            guard case LuaConfigRunner.Failure.unreadable(let message) = error else {
+                return XCTFail("a malformed shim result must throw unreadable, got \(error)")
+            }
+            XCTAssertTrue(message.contains("items[0].alias"), message)
+        }
     }
 
     // MARK: - The names and the order of the items
@@ -300,7 +347,7 @@ final class LuaConfigRunnerTests: XCTestCase {
 
         XCTAssertEqual(aliases(plan), ["first", "second"])
 
-        let parsed = PreviewConfigBridge.plan(forConfigRoot: fixture("lua-load-order"))
+        let parsed = parserPlan(of: fixture("lua-load-order"))
         XCTAssertEqual(aliases(parsed), ["second", "first"],
                        "the parser reads the files in the order of their names")
 
@@ -320,7 +367,10 @@ final class LuaConfigRunnerTests: XCTestCase {
     /// the test gives up after 30 seconds all the same, so a broken
     /// deadline cannot hang the suite.
     func testTheRealConfigOfTheUserIsResolved() throws {
-        let root = URL(fileURLWithPath: "/Users/Zeb/dotfiles/sketchybar")
+        guard let configuredRoot = ProcessInfo.processInfo.environment["SKETCHYBAR_CONFIG_ROOT"] else {
+            throw XCTSkip("SKETCHYBAR_CONFIG_ROOT not set; skipping the real config test")
+        }
+        let root = URL(fileURLWithPath: configuredRoot)
         guard FileManager.default.fileExists(atPath: root.path) else {
             throw XCTSkip("the real config of the user is not on this machine")
         }
@@ -330,11 +380,13 @@ final class LuaConfigRunnerTests: XCTestCase {
         var resolved = BarRenderPlan(defaults: [], bar: [], items: [], warnings: [])
         var run: LuaConfigRunner.ResolvedConfig?
         DispatchQueue.global().async {
-            parsed = PreviewConfigBridge.plan(forConfigRoot: root)
-            resolved = PreviewConfigBridge.plan(forLuaConfigRoot: root)
+            parsed = self.parserPlan(of: root)
             let entrypoint = LuaConfigRunner.entrypoint(in: root)
             if let entrypoint {
                 run = try? LuaConfigRunner.resolve(configRoot: root, entrypoint: entrypoint)
+                if let run {
+                    resolved = PreviewConfigBridge.plan(fromResolved: run)
+                }
             }
             finished.fulfill()
         }

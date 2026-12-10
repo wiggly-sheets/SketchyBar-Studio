@@ -4,11 +4,11 @@ import XCTest
 
 final class FilesystemSafetyTests: XCTestCase {
     func testConfigLocatorDiscoversFilesThroughSymlinkedRoot() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let configRoot = testRoot.appendingPathComponent("configs/current")
         let linkedRoot = testRoot.appendingPathComponent("live/sketchybar")
         let itemURL = configRoot.appendingPathComponent("items/battery.lua")
-        try write("return {}\n", to: itemURL)
+        try writeTestFile("return {}\n", to: itemURL)
         try FileManager.default.createDirectory(
             at: linkedRoot.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -21,9 +21,9 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testConfigLocatorDiscoversHiddenSketchybarEntrypoint() throws {
-        let configRoot = try makeTestRoot()
+        let configRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let entrypoint = configRoot.appendingPathComponent(".sketchybarrc")
-        try write("sketchybar --bar height=32\n", to: entrypoint)
+        try writeTestFile("sketchybar --bar height=32\n", to: entrypoint)
 
         let files = SketchyBarConfigLocator().configFiles(in: configRoot)
 
@@ -31,10 +31,10 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testConfigLocatorDoesNotRecurseIntoUnrelatedHiddenDirectories() throws {
-        let configRoot = try makeTestRoot()
+        let configRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let entrypoint = configRoot.appendingPathComponent(".sketchybarrc")
-        try write("sketchybar --bar height=32\n", to: entrypoint)
-        try write("ignored\n", to: configRoot.appendingPathComponent(".git/hooks/pre-commit.sh"))
+        try writeTestFile("sketchybar --bar height=32\n", to: entrypoint)
+        try writeTestFile("ignored\n", to: configRoot.appendingPathComponent(".git/hooks/pre-commit.sh"))
 
         let files = SketchyBarConfigLocator().configFiles(in: configRoot)
 
@@ -43,16 +43,16 @@ final class FilesystemSafetyTests: XCTestCase {
 
     func testProfileNamesCannotEscapeProfileRoot() throws {
         for unsafeName in [".", ".."] {
-            let testRoot = try makeTestRoot()
+            let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
             let configRoot = testRoot.appendingPathComponent("source")
-            try write("return {}\n", to: configRoot.appendingPathComponent("init.lua"))
+            try writeTestFile("return {}\n", to: configRoot.appendingPathComponent("init.lua"))
 
             let appSupportRoot = testRoot.appendingPathComponent("Application Support/SketchyBarStudio")
             let service = ProfileArchiveService(appSupportRoot: appSupportRoot)
             let profilesRoot = service.profilesRoot(for: "workspace")
             let siblingSentinel = profilesRoot.deletingLastPathComponent()
                 .appendingPathComponent("another-workspace/keep.txt")
-            try write("keep", to: siblingSentinel)
+            try writeTestFile("keep", to: siblingSentinel)
 
             XCTAssertThrowsError(
                 try service.saveProfile(named: unsafeName, from: configRoot, configID: "workspace")
@@ -62,11 +62,11 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testSavingProfileFromSymlinkCreatesIndependentSnapshot() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let configRoot = testRoot.appendingPathComponent("configs/selected")
         let linkedRoot = testRoot.appendingPathComponent("live/sketchybar")
         let sourceFile = configRoot.appendingPathComponent("items/clock.lua")
-        try write("original\n", to: sourceFile)
+        try writeTestFile("original\n", to: sourceFile)
         try FileManager.default.createDirectory(
             at: linkedRoot.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -80,7 +80,7 @@ final class FilesystemSafetyTests: XCTestCase {
         let snapshotRoot = service.profilesRoot(for: "workspace")
             .appendingPathComponent("Before changes")
 
-        try write("changed\n", to: sourceFile)
+        try writeTestFile("changed\n", to: sourceFile)
 
         XCTAssertThrowsError(try FileManager.default.destinationOfSymbolicLink(atPath: snapshotRoot.path))
         XCTAssertEqual(
@@ -90,12 +90,12 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testFailedProfileOverwritePreservesPreviousSnapshot() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let appSupportRoot = testRoot.appendingPathComponent("Application Support/SketchyBarStudio")
         let originalRoot = testRoot.appendingPathComponent("configs/original")
         let replacementRoot = testRoot.appendingPathComponent("configs/replacement")
-        try write("original\n", to: originalRoot.appendingPathComponent("bar.lua"))
-        try write("replacement\n", to: replacementRoot.appendingPathComponent("bar.lua"))
+        try writeTestFile("original\n", to: originalRoot.appendingPathComponent("bar.lua"))
+        try writeTestFile("replacement\n", to: replacementRoot.appendingPathComponent("bar.lua"))
         let service = ProfileArchiveService(appSupportRoot: appSupportRoot)
         try service.saveProfile(named: "Stable", from: originalRoot, configID: "workspace")
 
@@ -113,10 +113,10 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testFailedProfileRestorePreservesLiveConfig() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let liveRoot = testRoot.appendingPathComponent("live/sketchybar")
         let liveFile = liveRoot.appendingPathComponent("bar.lua")
-        try write("current\n", to: liveFile)
+        try writeTestFile("current\n", to: liveFile)
         let missingProfile = ConfigProfile(
             name: "Missing",
             url: testRoot.appendingPathComponent("profiles/missing"),
@@ -137,13 +137,13 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testProfileRestoreThroughSymlinkPreservesLinkAndReplacesTargetContents() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let appSupportRoot = testRoot.appendingPathComponent("Application Support/SketchyBarStudio")
         let targetRoot = testRoot.appendingPathComponent("dotfiles/sketchybar")
         let linkedRoot = testRoot.appendingPathComponent("live/sketchybar")
         let profileRoot = testRoot.appendingPathComponent("profiles/selected")
-        try write("current\n", to: targetRoot.appendingPathComponent("bar.lua"))
-        try write("restored\n", to: profileRoot.appendingPathComponent("bar.lua"))
+        try writeTestFile("current\n", to: targetRoot.appendingPathComponent("bar.lua"))
+        try writeTestFile("restored\n", to: profileRoot.appendingPathComponent("bar.lua"))
         try FileManager.default.createDirectory(
             at: linkedRoot.deletingLastPathComponent(),
             withIntermediateDirectories: true
@@ -184,12 +184,12 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testProfileRestoreRollsBackWhenStagedSnapshotCannotBeInstalled() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let liveRoot = testRoot.appendingPathComponent("live/sketchybar")
         let profileRoot = testRoot.appendingPathComponent("profiles/selected")
         let liveFile = liveRoot.appendingPathComponent("bar.lua")
-        try write("current\n", to: liveFile)
-        try write("restored\n", to: profileRoot.appendingPathComponent("bar.lua"))
+        try writeTestFile("current\n", to: liveFile)
+        try writeTestFile("restored\n", to: profileRoot.appendingPathComponent("bar.lua"))
         let service = ProfileArchiveService(
             fileManager: StagedRestoreMoveFailingFileManager(),
             appSupportRoot: testRoot.appendingPathComponent("Application Support/SketchyBarStudio")
@@ -211,13 +211,13 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testConfigSwitchRejectsSourceNestedInsideLiveConfig() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let liveRoot = testRoot.appendingPathComponent("live/sketchybar")
         let liveFile = liveRoot.appendingPathComponent("bar.lua")
         let nestedSource = liveRoot.appendingPathComponent("profiles/alternate")
         let nestedFile = nestedSource.appendingPathComponent("init.lua")
-        try write("current\n", to: liveFile)
-        try write("alternate\n", to: nestedFile)
+        try writeTestFile("current\n", to: liveFile)
+        try writeTestFile("alternate\n", to: nestedFile)
 
         let service = ConfigSwitchService(
             liveSketchyBarConfigURL: liveRoot,
@@ -232,12 +232,12 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testFailedConfigSwitchPreservesLiveConfig() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let liveRoot = testRoot.appendingPathComponent("live/sketchybar")
         let selectedRoot = testRoot.appendingPathComponent("configs/alternate")
         let liveFile = liveRoot.appendingPathComponent("bar.lua")
-        try write("current\n", to: liveFile)
-        try write("alternate\n", to: selectedRoot.appendingPathComponent("init.lua"))
+        try writeTestFile("current\n", to: liveFile)
+        try writeTestFile("alternate\n", to: selectedRoot.appendingPathComponent("init.lua"))
 
         let service = ConfigSwitchService(
             fileManager: SymlinkCreationFailingFileManager(),
@@ -258,12 +258,12 @@ final class FilesystemSafetyTests: XCTestCase {
     }
 
     func testConfigSwitchActivatesSelectedConfigAndPreservesPreviousDirectory() throws {
-        let testRoot = try makeTestRoot()
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFilesystemSafetyTests", on: self)
         let appSupportRoot = testRoot.appendingPathComponent("Application Support/SketchyBarStudio")
         let liveRoot = testRoot.appendingPathComponent("live/sketchybar")
         let selectedRoot = testRoot.appendingPathComponent("configs/alternate")
-        try write("current\n", to: liveRoot.appendingPathComponent("bar.lua"))
-        try write("alternate\n", to: selectedRoot.appendingPathComponent("init.lua"))
+        try writeTestFile("current\n", to: liveRoot.appendingPathComponent("bar.lua"))
+        try writeTestFile("alternate\n", to: selectedRoot.appendingPathComponent("init.lua"))
         let service = ConfigSwitchService(
             liveSketchyBarConfigURL: liveRoot,
             appSupportRoot: appSupportRoot
@@ -294,25 +294,6 @@ final class FilesystemSafetyTests: XCTestCase {
             try String(contentsOf: restores[0].appendingPathComponent("sketchybar/bar.lua"), encoding: .utf8),
             "current\n"
         )
-    }
-
-    private func makeTestRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioFilesystemSafetyTests", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }
 

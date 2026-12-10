@@ -17,17 +17,6 @@ final class BarLevelPropertyTests: XCTestCase {
     })
     """
 
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioBarLevelTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
     private func write(_ contents: String, to url: URL) throws {
         let folder = URL(fileURLWithPath: url.pathComponents.dropLast().joined(separator: "/"))
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -35,14 +24,14 @@ final class BarLevelPropertyTests: XCTestCase {
     }
 
     private func scanLua(_ contents: String) throws -> [LuaEditableValue] {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         let fileURL = root.appendingPathComponent("bar.lua")
         try write(contents, to: fileURL)
         return LuaConfigScanner().scan(fileURL: fileURL)
     }
 
     private func scanShell(_ contents: String) throws -> [LuaEditableValue] {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         let fileURL = root.appendingPathComponent("sketchybarrc")
         try write(contents, to: fileURL)
         return ShellConfigScanner().scan(fileURL: fileURL)
@@ -125,7 +114,7 @@ final class BarLevelPropertyTests: XCTestCase {
     // MARK: - The validator
 
     func testTheValidatorAcceptsThePositionOfTheBar() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         try write(barSnippet, to: root.appendingPathComponent("bar.lua"))
 
         let diagnostics = ConfigValidator().validate(rootURL: root)
@@ -134,7 +123,7 @@ final class BarLevelPropertyTests: XCTestCase {
     }
 
     func testTheValidatorReportsAnInvalidPositionOfTheBar() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         try write("sbar.bar({\n\tposition = \"sideways\",\n})\n", to: root.appendingPathComponent("bar.lua"))
 
         let diagnostics = ConfigValidator().validate(rootURL: root)
@@ -146,7 +135,7 @@ final class BarLevelPropertyTests: XCTestCase {
     }
 
     func testTheValidatorStillReportsAnInvalidPositionOfAnItem() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         try write(
             "sbar.add(\"item\", \"clock\", {\n\tposition = \"sideways\",\n})\n",
             to: root.appendingPathComponent("clock.lua")
@@ -160,7 +149,7 @@ final class BarLevelPropertyTests: XCTestCase {
     }
 
     func testTheValidatorDoesNotReportABarPropertyAsUnknown() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         try write("sbar.bar({\n\tmargin = 4,\n})\n", to: root.appendingPathComponent("bar.lua"))
 
         let diagnostics = ConfigValidator().validate(rootURL: root)
@@ -171,7 +160,7 @@ final class BarLevelPropertyTests: XCTestCase {
     // MARK: - Writing
 
     func testWritingABarValueChangesOnlyItsOwnBytes() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         let fileURL = root.appendingPathComponent("bar.lua")
         try write(barSnippet, to: fileURL)
 
@@ -196,7 +185,7 @@ final class BarLevelPropertyTests: XCTestCase {
     }
 
     func testTheBarTableIsUnchangedWithoutADraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         let fileURL = root.appendingPathComponent("bar.lua")
         try write(barSnippet, to: fileURL)
 
@@ -222,7 +211,7 @@ final class BarLevelPropertyTests: XCTestCase {
             style: .sbarLua,
             starterItems: scaffolder.starterItems(for: .sbarLua)
         )
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         for (path, contents) in files {
             try write(contents, to: root.appendingPathComponent(path))
         }
@@ -238,7 +227,7 @@ final class BarLevelPropertyTests: XCTestCase {
             style: .sbarLua,
             starterItems: scaffolder.starterItems(for: .sbarLua)
         )
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarLevelTests", on: self)
         let fileURL = root.appendingPathComponent("bar.lua")
         try write(files["bar.lua"] ?? "", to: fileURL)
 

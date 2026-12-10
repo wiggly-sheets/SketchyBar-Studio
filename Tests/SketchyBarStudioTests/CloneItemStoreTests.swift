@@ -13,10 +13,10 @@ final class CloneItemStoreTests: XCTestCase {
     // MARK: - Cloning
 
     func testCloningCreatesTheFileAndAddsTheLoaderLine() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
-        try write(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
         let store = SketchyBarStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
@@ -36,10 +36,10 @@ final class CloneItemStoreTests: XCTestCase {
     }
 
     func testAFileWithoutAnItemIsCopiedWithoutALoaderLine() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
-        try write("local M = {}\nreturn M\n", to: root.appendingPathComponent("items/right/helpers.lua"))
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("local M = {}\nreturn M\n", to: root.appendingPathComponent("items/right/helpers.lua"))
         let original = try Data(contentsOf: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/helpers.lua" })
@@ -57,10 +57,10 @@ final class CloneItemStoreTests: XCTestCase {
     // MARK: - Undo and redo
 
     func testTheCopyAndTheLoaderLineAreUndoable() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
-        try write(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
         let original = try Data(contentsOf: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
@@ -87,10 +87,10 @@ final class CloneItemStoreTests: XCTestCase {
     }
 
     func testARedoOfTheLoaderLineIsRefusedWhenTheLoaderFileChangedOnDisk() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
-        try write(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
         let store = SketchyBarStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
@@ -98,7 +98,7 @@ final class CloneItemStoreTests: XCTestCase {
         store.undo()
 
         // Another program writes the loader file.
-        try write("require(\"items.first\")\nrequire(\"items.other\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\nrequire(\"items.other\")\n", to: loaderURL)
 
         store.redo()
 
@@ -114,11 +114,11 @@ final class CloneItemStoreTests: XCTestCase {
     // MARK: - Refused clones
 
     func testATargetThatAlreadyExistsIsRefused() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
-        try write(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
+        try writeTestFile("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
         let targetURL = root.appendingPathComponent("items/right/clock-copy.lua")
-        try write("old contents\n", to: targetURL)
+        try writeTestFile("old contents\n", to: targetURL)
         let store = SketchyBarStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
@@ -129,12 +129,12 @@ final class CloneItemStoreTests: XCTestCase {
     }
 
     func testASourceOutsideTheConfigRootIsRefused() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
         let store = SketchyBarStore(configRoot: root)
         let outsideURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SketchyBarStudioCloneOutside")
             .appendingPathComponent("clock.lua")
-        try write(itemContents, to: outsideURL)
+        try writeTestFile(itemContents, to: outsideURL)
         addTeardownBlock { try? FileManager.default.removeItem(at: outsideURL.deletingLastPathComponent()) }
         let outsideFile = ConfigFile(
             url: outsideURL,
@@ -151,9 +151,9 @@ final class CloneItemStoreTests: XCTestCase {
     }
 
     func testAnUnsafeNameIsRefused() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
-        try write(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
+        try writeTestFile("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
         let store = SketchyBarStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
@@ -164,20 +164,4 @@ final class CloneItemStoreTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioCloneTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-    }
 }

@@ -19,9 +19,20 @@ final class PreviewItemTypeTests: XCTestCase {
             .appendingPathComponent(name, isDirectory: true)
     }
 
+    /// The files of a fixture.
+    private func files(of root: URL) -> [BarRenderFile] {
+        let locator = SketchyBarConfigLocator()
+        return locator.configFiles(in: root).compactMap { url in
+            guard let kind = locator.kind(for: url) else { return nil }
+            return BarRenderFile(url: url, kind: kind, contents: nil)
+        }
+    }
+
     /// The plan of a fixture, resolved with Lua.
     private func plan(of name: String) -> BarRenderPlan {
-        PreviewConfigBridge.plan(forLuaConfigRoot: fixture(name))
+        let root = fixture(name)
+        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
+        return BarRendererService.plan(for: request)
     }
 
     /// The item of an alias in a plan.
@@ -247,7 +258,10 @@ final class PreviewItemTypeTests: XCTestCase {
     /// first declaration of its alias, because the daemon refuses the
     /// second add of an alias (`src/message.c:190-193`).
     func testTheRealConfigOfTheUserIsCountedByType() throws {
-        let root = URL(fileURLWithPath: "/Users/Zeb/dotfiles/sketchybar")
+        guard let configuredRoot = ProcessInfo.processInfo.environment["SKETCHYBAR_CONFIG_ROOT"] else {
+            throw XCTSkip("SKETCHYBAR_CONFIG_ROOT not set; skipping the real config test")
+        }
+        let root = URL(fileURLWithPath: configuredRoot)
         guard FileManager.default.fileExists(atPath: root.path) else {
             throw XCTSkip("the real config of the user is not on this machine")
         }

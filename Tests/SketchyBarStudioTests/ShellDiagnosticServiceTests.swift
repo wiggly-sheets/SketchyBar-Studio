@@ -15,7 +15,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         try? FileManager.default.removeItem(at: tempDir)
     }
 
-    func testDetectsDuplicateAliasesInSameFile() throws {
+    func testDuplicateAliasInOneShellFileIsReportedOnce() throws {
         let file = tempDir.appendingPathComponent("sketchybarrc")
         let contents = """
         sketchybar --add item clock right
@@ -23,13 +23,17 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         """
         try contents.write(to: file, atomically: true, encoding: .utf8)
 
-        let service = ShellDiagnosticService()
-        let diagnostics = service.diagnose(file: file, root: tempDir)
+        let diagnostics = ConfigValidator().validate(rootURL: tempDir)
 
         let duplicates = diagnostics.filter { $0.kind == .duplicateAlias }
         XCTAssertEqual(duplicates.count, 1)
         XCTAssertEqual(duplicates.first?.keyPath, "clock")
         XCTAssertEqual(duplicates.first?.severity, .error)
+        XCTAssertEqual(
+            Set(diagnostics.map(\.id)).count,
+            diagnostics.count,
+            "the diagnostics must not share an id"
+        )
     }
 
     func testDetectsMissingLabelWhenItemIsSetWithoutAdd() throws {
@@ -106,6 +110,19 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         XCTAssertEqual(brokenLoaders.first?.keyPath, "nonexistent_items.sh")
     }
 
+    func testIgnoresLoaderWithDynamicPath() throws {
+        let file = tempDir.appendingPathComponent("sketchybarrc")
+        let contents = """
+        source "$CONFIG_DIR/items/clock.sh"
+        """
+        try contents.write(to: file, atomically: true, encoding: .utf8)
+
+        let service = ShellDiagnosticService()
+        let diagnostics = service.diagnose(file: file, root: tempDir)
+
+        XCTAssertTrue(diagnostics.filter { $0.kind == .brokenLoader }.isEmpty)
+    }
+
     func testDetectsNoSketchyBarCommand() throws {
         let file = tempDir.appendingPathComponent("helper.sh")
         let contents = """
@@ -173,7 +190,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         try contents2.write(to: file2, atomically: true, encoding: .utf8)
 
         let finder = DuplicateFinder()
-        let pairs = finder.findDuplicates(in: tempDir, threshold: 0.8)
+        let pairs = finder.pairs(in: finder.signatures(in: tempDir), threshold: 0.8)
 
         XCTAssertFalse(pairs.isEmpty)
     }

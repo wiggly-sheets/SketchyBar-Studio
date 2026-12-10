@@ -20,26 +20,10 @@ final class SbarLuaParserTests: XCTestCase {
     """
 
     private func scan(_ contents: String) throws -> [LuaEditableValue] {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioSbarLuaTests", on: self)
         let fileURL = root.appendingPathComponent("items/network.lua")
-        try write(contents, to: fileURL)
+        try writeTestFile(contents, to: fileURL)
         return LuaConfigScanner().scan(fileURL: fileURL)
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioSbarLuaTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 
     // MARK: - Key paths
@@ -187,7 +171,7 @@ final class SbarLuaParserTests: XCTestCase {
     }
 
     func testALiteralNextToAnExpressionIsStillEditable() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioSbarLuaTests", on: self)
         let contents = """
         sbar.add("item", "a", {
             position = "popup." .. network_bracket.name,
@@ -195,7 +179,7 @@ final class SbarLuaParserTests: XCTestCase {
         })
         """
         let fileURL = root.appendingPathComponent("items/network.lua")
-        try write(contents, to: fileURL)
+        try writeTestFile(contents, to: fileURL)
 
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
@@ -240,9 +224,9 @@ final class SbarLuaParserTests: XCTestCase {
     // MARK: - Writing
 
     func testSavingAChangeRewritesOnlyTheEditedBytes() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioSbarLuaTests", on: self)
         let fileURL = root.appendingPathComponent("items/network.lua")
-        try write(itemSnippet, to: fileURL)
+        try writeTestFile(itemSnippet, to: fileURL)
 
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)

@@ -23,11 +23,11 @@ final class NotificationCounter: @unchecked Sendable {
 @MainActor
 final class StoreDraftSafetyTests: XCTestCase {
     func testSavingOneFilePreservesAnotherFilesDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
         let store = SketchyBarStore(configRoot: root)
 
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
@@ -44,11 +44,11 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testSourceDraftSurvivesSelectionAndReload() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
         let store = SketchyBarStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
@@ -64,9 +64,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testFailedSourceSaveKeepsDraftUnsaved() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
@@ -80,14 +80,14 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testSourceSaveRejectsAnExternalEditWithoutLosingEitherVersion() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
         store.updateSourceContents("width = 11\n", for: file)
-        try write("width = 12\n", to: fileURL)
+        try writeTestFile("width = 12\n", to: fileURL)
 
         XCTAssertFalse(store.saveRawContents(for: file))
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 12\n")
@@ -97,9 +97,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testControlEditIsRejectedWhileTheSameFileHasASourceDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -113,9 +113,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testSourceOnlySupportedFileRemainsVisible() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("scripts/event.sh")
-        try write("#!/bin/sh\nsketchybar --trigger studio_test\n", to: fileURL)
+        try writeTestFile("#!/bin/sh\nsketchybar --trigger studio_test\n", to: fileURL)
 
         let store = SketchyBarStore(configRoot: root)
 
@@ -124,13 +124,13 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testLoaderReorderIsStagedUntilSelectedFileIsSaved() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
-        try write("require(\"items.first\")\n-- setup stays here\nrequire(\"items.second\")\n", to: loaderURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
+        try writeTestFile("require(\"items.first\")\n-- setup stays here\nrequire(\"items.second\")\n", to: loaderURL)
         let originalLoader = try String(contentsOf: loaderURL, encoding: .utf8)
         let store = SketchyBarStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
@@ -150,13 +150,13 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testFilesInPreviewOrderReflectsStagedLoaderReorder() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
-        try write("require(\"items.first\")\n-- setup stays here\nrequire(\"items.second\")\n", to: loaderURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
+        try writeTestFile("require(\"items.first\")\n-- setup stays here\nrequire(\"items.second\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
@@ -170,11 +170,11 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testDiscardSelectedChangesDoesNotDiscardAnotherFilesDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
         let store = SketchyBarStore(configRoot: root)
 
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
@@ -192,11 +192,11 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testDraftSurvivesALineInsertionAboveIt() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let clockURL = root.appendingPathComponent("items/clock.lua")
         let batteryURL = root.appendingPathComponent("items/battery.lua")
-        try write("-- clock\n-- config\nwidth = 10\n", to: clockURL)
-        try write("width = 20\n", to: batteryURL)
+        try writeTestFile("-- clock\n-- config\nwidth = 10\n", to: clockURL)
+        try writeTestFile("width = 20\n", to: batteryURL)
         let store = SketchyBarStore(configRoot: root)
         let clock = try XCTUnwrap(store.files.first { $0.url == clockURL })
         let battery = try XCTUnwrap(store.files.first { $0.url == batteryURL })
@@ -206,7 +206,7 @@ final class StoreDraftSafetyTests: XCTestCase {
         store.selectedFileID = battery.id
 
         // A formatter inserts a line above the edited value.
-        try write("-- clock\n-- config\n-- inserted\nwidth = 10\n", to: clockURL)
+        try writeTestFile("-- clock\n-- config\n-- inserted\nwidth = 10\n", to: clockURL)
         XCTAssertTrue(store.saveSelectedFile())
 
         let preserved = try XCTUnwrap(store.files.first { $0.id == clock.id }?.values.first)
@@ -215,15 +215,15 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testDraftOfADeletedValueIsKeptAndReported() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\nheight = 20\n", to: fileURL)
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first { $0.keyPath == "width" })
 
         store.update(valueID: value.id, draftValue: "11")
-        try write("height = 20\n", to: fileURL)
+        try writeTestFile("height = 20\n", to: fileURL)
         store.reload()
 
         let kept = try XCTUnwrap(store.files.first { $0.id == file.id }?.values.first { $0.keyPath == "width" })
@@ -233,9 +233,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testFileMissingFromDiskKeepsItsDraftAcrossAReload() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11")
@@ -250,15 +250,15 @@ final class StoreDraftSafetyTests: XCTestCase {
         XCTAssertTrue(store.hasUnsavedChanges)
 
         // The file comes back: the draft is still there and can be saved.
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         store.reload()
         let restored = try XCTUnwrap(store.files.first { $0.id == file.id }?.values.first)
         XCTAssertEqual(restored.draftValue, "11")
     }
 
     func testUpdateWithAnUnknownValueIDReportsTheMiss() throws {
-        let root = try makeConfigRoot()
-        try write("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
+        try writeTestFile("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
         let store = SketchyBarStore(configRoot: root)
 
         store.update(valueID: "not-a-known-value", draftValue: "11")
@@ -267,10 +267,10 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testSetActiveMessageSurvivesTheReload() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
-        try write("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("width = 10\n", to: fileURL)
+        try writeTestFile("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
 
@@ -280,19 +280,19 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testSaveSelectedFileAppliesEveryStagedLoaderOrder() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
         let widgetURL = root.appendingPathComponent("widgets/one.lua")
         let otherWidgetURL = root.appendingPathComponent("widgets/two.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
         let shellLoaderURL = root.appendingPathComponent("sketchybarrc")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
-        try write("width = 30\n", to: widgetURL)
-        try write("width = 40\n", to: otherWidgetURL)
-        try write("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
-        try write("source widgets/one.lua\nsource widgets/two.lua\n", to: shellLoaderURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
+        try writeTestFile("width = 30\n", to: widgetURL)
+        try writeTestFile("width = 40\n", to: otherWidgetURL)
+        try writeTestFile("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
+        try writeTestFile("source widgets/one.lua\nsource widgets/two.lua\n", to: shellLoaderURL)
         let store = SketchyBarStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
@@ -316,8 +316,8 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testSymlinkedConfigRootDoesNotCreateASecondLibraryEntry() throws {
-        let root = try makeConfigRoot()
-        try write("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
+        try writeTestFile("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
         let link = root.deletingLastPathComponent().appendingPathComponent("link-\(UUID().uuidString)")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
         addTeardownBlock {
@@ -331,9 +331,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testSelectingTheSameConfigKeepsDrafts() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11")
@@ -346,9 +346,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     // MARK: - Source draft publishing
 
     func testSourceEditPublishesAChangeNotification() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
@@ -364,9 +364,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testDiscardingTheSourceDraftPublishesAChangeNotification() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
@@ -383,9 +383,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testTheSourceDraftCanBeSavedAfterAnEdit() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
@@ -400,9 +400,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     // MARK: - Effective contents
 
     func testEffectiveContentsShowTheStructuredDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -415,9 +415,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testEffectiveContentsShowTheRawSourceDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
@@ -427,9 +427,9 @@ final class StoreDraftSafetyTests: XCTestCase {
     }
 
     func testEffectiveContentsAreTheBytesTheSaveWrites() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("-- item\nwidth = 10\nlabel = \"clock\"\n", to: fileURL)
+        try writeTestFile("-- item\nwidth = 10\nlabel = \"clock\"\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let width = try XCTUnwrap(file.values.first { $0.keyPath == "width" })
@@ -445,15 +445,15 @@ final class StoreDraftSafetyTests: XCTestCase {
     // MARK: - Unsaved file count
 
     func testUnsavedFileCountCountsStagedOrdersAndDrafts() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
         let clockURL = root.appendingPathComponent("widgets/clock.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
-        try write("width = 30\n", to: clockURL)
-        try write("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
+        try writeTestFile("width = 30\n", to: clockURL)
+        try writeTestFile("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
@@ -473,14 +473,14 @@ final class StoreDraftSafetyTests: XCTestCase {
     // MARK: - Save guards
 
     func testAStructuredDraftIsNotSavedOverAnExternalEdit() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11")
         store.selectedFileID = file.id
-        try write("width = 12\n", to: fileURL)
+        try writeTestFile("width = 12\n", to: fileURL)
 
         XCTAssertFalse(store.saveSelectedFile())
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 12\n")
@@ -490,33 +490,14 @@ final class StoreDraftSafetyTests: XCTestCase {
     // MARK: - Background reload
 
     func testTheBackgroundReloadFillsTheStore() async throws {
-        let root = try makeConfigRoot()
-        try write("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
+        try writeTestFile("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
         let store = SketchyBarStore(configRoot: root)
 
         store.reloadAsync()
 
-        let deadline = Date().addingTimeInterval(5)
-        while store.files.isEmpty, Date() < deadline {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
+        try await waitUntil("the background reload fills the store", timeout: 5) { !store.files.isEmpty }
         XCTAssertEqual(store.files.count, 1)
         XCTAssertEqual(store.files.first?.values.first?.draftValue, "10")
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioStoreTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

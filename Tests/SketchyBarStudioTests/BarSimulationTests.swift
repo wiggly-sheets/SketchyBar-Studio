@@ -88,11 +88,11 @@ final class BarSimulationTests: XCTestCase {
         ]
         let width: CGFloat = 900
 
-        XCTAssertEqual(SimulationDrop.targetAlias(forX: 60, position: .left, barWidth: width, rects: rects),
+        XCTAssertEqual(SimulationDrop.target(forX: 60, position: .left, barWidth: width, rects: rects)?.alias,
                        "leftB")
-        XCTAssertEqual(SimulationDrop.targetAlias(forX: 500, position: .center, barWidth: width, rects: rects),
+        XCTAssertEqual(SimulationDrop.target(forX: 500, position: .center, barWidth: width, rects: rects)?.alias,
                        nil, "an empty position has no target")
-        XCTAssertEqual(SimulationDrop.targetAlias(forX: 700, position: .right, barWidth: width, rects: rects),
+        XCTAssertEqual(SimulationDrop.target(forX: 700, position: .right, barWidth: width, rects: rects)?.alias,
                        "rightA")
     }
 
@@ -116,9 +116,9 @@ final class BarSimulationTests: XCTestCase {
     /// store turns the relative path into the file it edits.
     @MainActor
     func testTheRenderKnowsTheFileOfEveryItem() async throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarSimulationTests", on: self)
         let itemURL = root.appendingPathComponent("items/clock.lua")
-        try write("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n",
+        try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n",
                   to: itemURL)
 
         let result = try await BarRendererService.shared.render(
@@ -141,9 +141,9 @@ final class BarSimulationTests: XCTestCase {
     /// origins and the simulation still maps an item to its file.
     @MainActor
     func testTheParserPathBuildsTheOriginsOfAShellConfig() async throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarSimulationTests", on: self)
         let itemURL = root.appendingPathComponent("items/clock.sh")
-        try write("sketchybar --add item clock right --set clock label=10:00\n", to: itemURL)
+        try writeTestFile("sketchybar --add item clock right --set clock label=10:00\n", to: itemURL)
 
         let result = try await BarRendererService.shared.render(
             BarRenderRequest(files: [BarRenderFile(url: itemURL, kind: .shell, contents: nil)],
@@ -160,11 +160,11 @@ final class BarSimulationTests: XCTestCase {
     /// the values of the set.
     @MainActor
     func testAShellSetInAnotherFileReachesTheRender() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarSimulationTests", on: self)
         let addURL = root.appendingPathComponent("items/clock.sh")
         let setURL = root.appendingPathComponent("items/clock.label.sh")
-        try write("sketchybar --add item clock right\n", to: addURL)
-        try write("sketchybar --set clock label=10:00\n", to: setURL)
+        try writeTestFile("sketchybar --add item clock right\n", to: addURL)
+        try writeTestFile("sketchybar --set clock label=10:00\n", to: setURL)
 
         let request = BarRenderRequest(
             files: [BarRenderFile(url: addURL, kind: .shell, contents: nil),
@@ -237,9 +237,9 @@ final class BarSimulationTests: XCTestCase {
     /// item of the config.
     @MainActor
     func testTheBarInspectorReadsTheBarValueAndNotTheItemValue() throws {
-        let root = try makeConfigRoot()
-        try write("sbar.bar({ height = 30 })\n", to: root.appendingPathComponent("bar.lua"))
-        try write("sbar.add(\"item\", \"clock\", { position = \"right\", height = 20 })\n",
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarSimulationTests", on: self)
+        try writeTestFile("sbar.bar({ height = 30 })\n", to: root.appendingPathComponent("bar.lua"))
+        try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", height = 20 })\n",
                   to: root.appendingPathComponent("items/clock.lua"))
 
         let store = SketchyBarStore(configRoot: root)
@@ -249,20 +249,4 @@ final class BarSimulationTests: XCTestCase {
     }
 
     // MARK: - The helpers
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioBarSimulationTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-    }
 }

@@ -17,15 +17,15 @@ final class AuditFixBatchYTests: XCTestCase {
     /// edits a value. The offsets of the value belong to the old text, so
     /// writing them into the new text went past its end.
     func testThePreviewSurvivesAFileThatShrankOnDisk() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("-- clock\nwidth = 10\nlabel = \"clock\"\n", to: fileURL)
+        try writeTestFile("-- clock\nwidth = 10\nlabel = \"clock\"\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
 
         // Another program writes a shorter file. The label moves to the
         // front, so the offset of its value is past the end of the new text.
-        try write("label = \"clock\"\n", to: fileURL)
+        try writeTestFile("label = \"clock\"\n", to: fileURL)
 
         // The user opens the source editor and goes back to the controls.
         store.prepareSourceEditing(for: file)
@@ -63,9 +63,9 @@ final class AuditFixBatchYTests: XCTestCase {
     /// A value that is not in the file any more is kept as a draft, but it
     /// is never written, so it does not stop the preview.
     func testADraftThatIsNotInTheFileAnyMoreDoesNotStopThePreview() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let width = try XCTUnwrap(file.values.first { $0.keyPath == "width" })
@@ -73,7 +73,7 @@ final class AuditFixBatchYTests: XCTestCase {
         store.update(valueID: width.id, draftValue: "20")
         // The key is gone from the file, so the draft is kept but not
         // written.
-        try write("label = \"clock\"\n", to: fileURL)
+        try writeTestFile("label = \"clock\"\n", to: fileURL)
         store.reload()
 
         let reloaded = try XCTUnwrap(store.files.first { $0.url == fileURL })
@@ -85,9 +85,9 @@ final class AuditFixBatchYTests: XCTestCase {
     // MARK: - F3: undoing a creation changes nothing when the file changed
 
     func testUndoingACreationChangesNothingWhenTheFileChangedOnDisk() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: itemContents, at: url))
@@ -95,7 +95,7 @@ final class AuditFixBatchYTests: XCTestCase {
         let loaderBefore = try Data(contentsOf: loaderURL)
 
         // Another program writes the created file.
-        try write("changed on disk\n", to: url)
+        try writeTestFile("changed on disk\n", to: url)
 
         XCTAssertFalse(store.removeCreatedItemFile(at: url, contents: itemContents))
 
@@ -107,16 +107,16 @@ final class AuditFixBatchYTests: XCTestCase {
     }
 
     func testTheRefusedUndoOfACreationStaysOnTheStack() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: itemContents, at: url))
         XCTAssertTrue(store.insertLoaderLine("require(\"items.right.clock\")", into: loaderURL, forItemFile: url))
 
         // Another program writes the created file.
-        try write("changed on disk\n", to: url)
+        try writeTestFile("changed on disk\n", to: url)
 
         store.undo()
         store.undo()
@@ -130,7 +130,7 @@ final class AuditFixBatchYTests: XCTestCase {
     // MARK: - F4: undoing an overwrite puts the original bytes back
 
     func testUndoingAnOverwritePutsTheOriginalBytesBack() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let url = root.appendingPathComponent("items/clock.lua")
         // A file that is not valid UTF-8.
         let original = Data([0x77, 0x69, 0x64, 0x74, 0x68, 0x3D, 0x20, 0xFF, 0xFE, 0x0A])
@@ -148,7 +148,7 @@ final class AuditFixBatchYTests: XCTestCase {
     }
 
     func testAFileThatCannotBeReadIsNotReplaced() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let url = root.appendingPathComponent("items/clock.lua")
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try FileManager.default.createSymbolicLink(
@@ -167,16 +167,16 @@ final class AuditFixBatchYTests: XCTestCase {
     // MARK: - F6: a step whose value is gone must not block the history
 
     func testTheHistoryAdvancesAfterAnExternalEdit() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
 
         // Undo: the step is dropped instead of blocking the history.
         store.update(valueID: value.id, draftValue: "20")
-        try write("-- a comment\nwidth = 10\n", to: fileURL)
+        try writeTestFile("-- a comment\nwidth = 10\n", to: fileURL)
         store.reload()
         store.undo()
         XCTAssertFalse(store.canUndo)
@@ -189,7 +189,7 @@ final class AuditFixBatchYTests: XCTestCase {
         store.undo()
         XCTAssertTrue(store.canRedo)
 
-        try write("-- another comment\nwidth = 10\n", to: fileURL)
+        try writeTestFile("-- another comment\nwidth = 10\n", to: fileURL)
         store.reload()
         store.redo()
         XCTAssertFalse(store.canRedo)
@@ -199,7 +199,7 @@ final class AuditFixBatchYTests: XCTestCase {
     // MARK: - F7: a folder that points outside the root is refused
 
     func testCreatingAFileInAFolderThatPointsOutsideTheRootIsRefused() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let outside = try makeDirectory("outside")
         try FileManager.default.createSymbolicLink(
             at: root.appendingPathComponent("items"),
@@ -214,7 +214,7 @@ final class AuditFixBatchYTests: XCTestCase {
     }
 
     func testCreatingAFileInASymlinkedRootIsAllowed() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let link = root.deletingLastPathComponent().appendingPathComponent("link-\(UUID().uuidString)")
         try FileManager.default.createSymbolicLink(at: link, withDestinationURL: root)
         let store = SketchyBarStore(configRoot: link)
@@ -227,9 +227,9 @@ final class AuditFixBatchYTests: XCTestCase {
     // MARK: - F8: a loader file with a source draft is not changed
 
     func testAddingALoaderLineIsRefusedWhenTheLoaderHasASourceDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let loaderFile = try XCTUnwrap(store.files.first { $0.url == loaderURL })
         store.prepareSourceEditing(for: loaderFile)
@@ -250,16 +250,16 @@ final class AuditFixBatchYTests: XCTestCase {
     // MARK: - F10: the review shows what the write really does
 
     func testTheSaveReviewComparesAgainstTheLoadedText() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
         store.update(valueID: value.id, draftValue: "20")
 
         // Another program writes the file.
-        try write("width = 30\n", to: fileURL)
+        try writeTestFile("width = 30\n", to: fileURL)
 
         let review = try XCTUnwrap(store.saveReview(for: file))
 
@@ -275,9 +275,9 @@ final class AuditFixBatchYTests: XCTestCase {
     }
 
     func testTheSaveReviewHasNoNoticeWhenTheFileIsUnchanged() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -308,17 +308,6 @@ final class AuditFixBatchYTests: XCTestCase {
         )
     }
 
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioAuditFixBatchY")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
     private func makeDirectory(_ name: String) throws -> URL {
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("SketchyBarStudioAuditFixBatchY")
@@ -328,10 +317,5 @@ final class AuditFixBatchYTests: XCTestCase {
             try? FileManager.default.removeItem(at: url)
         }
         return url
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

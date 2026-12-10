@@ -6,9 +6,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Colors
 
     func testLuaHexColorScansAsColorAndSavesExactHex() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/colors.lua")
-        try write("    color = 0xff000000,\n", to: fileURL)
+        try writeTestFile("    color = 0xff000000,\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -23,9 +23,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testColorKeyScansHexValueAsColorButQuotedLabelStaysAString() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/colors.lua")
-        try write("color = #ff8800\nlabel = \"#ff0000\"\n", to: fileURL)
+        try writeTestFile("color = #ff8800\nlabel = \"#ff0000\"\n", to: fileURL)
 
         let values = LuaConfigScanner().scan(fileURL: fileURL)
 
@@ -35,9 +35,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testQuotedColorKeepsItsQuotesWhenSaved() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/colors.lua")
-        try write("color = \"#ff8800\"\n", to: fileURL)
+        try writeTestFile("color = \"#ff8800\"\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -68,9 +68,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testInvalidColorDraftKeepsTheOriginalFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/colors.lua")
-        try write("color = 0xff000000\n", to: fileURL)
+        try writeTestFile("color = 0xff000000\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -83,9 +83,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Updates
 
     func testUpdatesScansAsEnumAndSavesQuoted() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/updates.lua")
-        try write("updates = true\n", to: fileURL)
+        try writeTestFile("updates = true\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -100,9 +100,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testUpdatesKeepsWhenShownValue() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/updates.lua")
-        try write("updates = when_shown\n", to: fileURL)
+        try writeTestFile("updates = when_shown\n", to: fileURL)
 
         let values = LuaConfigScanner().scan(fileURL: fileURL)
 
@@ -113,9 +113,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Shell strings
 
     func testShellStringDraftIsQuotedAndEscaped() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL=old\n", to: fileURL)
+        try writeTestFile("LABEL=old\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -128,9 +128,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testShellStringDraftEscapesBackticksAndQuotes() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL=plain\n", to: fileURL)
+        try writeTestFile("LABEL=plain\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -141,9 +141,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testShellEmptyValueIsReported() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/icon.sh")
-        try write("icon=\n", to: fileURL)
+        try writeTestFile("icon=\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -154,9 +154,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testShellInvalidNumberDraftKeepsTheOriginalFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/width.sh")
-        try write("WIDTH=10\n", to: fileURL)
+        try writeTestFile("WIDTH=10\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -167,9 +167,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testShellInvalidBooleanDraftKeepsTheOriginalFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/drawing.sh")
-        try write("DRAWING=true\n", to: fileURL)
+        try writeTestFile("DRAWING=true\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -182,9 +182,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Shell file structure
 
     func testShellArrayAssignmentsAreNotEditable() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("sketchybarrc")
-        try write("default=(\nSPACE_ICONS=(\"1\" \"2\")\nLABEL=\"ok\"\n", to: fileURL)
+        try writeTestFile("default=(\nSPACE_ICONS=(\"1\" \"2\")\nLABEL=\"ok\"\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -192,9 +192,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testShellTrailingCommentIsNotScanned() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL=\"x\"  # NOTE=1\n", to: fileURL)
+        try writeTestFile("LABEL=\"x\"  # NOTE=1\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -205,9 +205,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Lua file structure
 
     func testLuaCommentValuesAreNotScanned() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/legacy.lua")
-        try write(
+        try writeTestFile(
             "-- legacy: sbar.add(\"item\",\"old\",{ position = \"left\" })\n" +
                 "local note = [[ { position = \"left\" } ]]\n",
             to: fileURL
@@ -219,9 +219,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testLuaCommentDoesNotHideRealValues() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/mixed.lua")
-        try write("position = \"left\" -- old position = \"right\"\n", to: fileURL)
+        try writeTestFile("position = \"left\" -- old position = \"right\"\n", to: fileURL)
 
         let values = LuaConfigScanner().scan(fileURL: fileURL)
 
@@ -238,9 +238,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Phantom assignments inside strings
 
     func testALuaStringDoesNotOfferAValue() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/phantom.lua")
-        try write("local msg = string.format(\"x, updates=on\")\nwidth = 10\n", to: fileURL)
+        try writeTestFile("local msg = string.format(\"x, updates=on\")\nwidth = 10\n", to: fileURL)
 
         let values = LuaConfigScanner().scan(fileURL: fileURL)
 
@@ -248,9 +248,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testAShellStringDoesNotOfferAValue() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/phantom.sh")
-        try write("printf 'a, size=12\\n'\nsketchybar --set clock label=x\n", to: fileURL)
+        try writeTestFile("printf 'a, size=12\\n'\nsketchybar --set clock label=x\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -260,9 +260,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Boolean keys
 
     func testBooleanKindIsDetectedWithoutAKnownKey() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/booleans.lua")
-        try write("clip = true\nfoo = true\nbar = \"false\"\n", to: fileURL)
+        try writeTestFile("clip = true\nfoo = true\nbar = \"false\"\n", to: fileURL)
 
         let values = LuaConfigScanner().scan(fileURL: fileURL)
 
@@ -283,9 +283,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Invalid drafts
 
     func testLuaNumbersAreNotTruncated() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/numbers.lua")
-        try write("width = 1.5e3\nheight = 12\nratio = -2.5\n", to: fileURL)
+        try writeTestFile("width = 1.5e3\nheight = 12\nratio = -2.5\n", to: fileURL)
 
         let values = LuaConfigScanner().scan(fileURL: fileURL)
 
@@ -294,9 +294,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testInvalidNumberDraftKeepsTheOriginalFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/width.lua")
-        try write("width = 12\n", to: fileURL)
+        try writeTestFile("width = 12\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -307,9 +307,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     }
 
     func testStringDraftWithALineBreakKeepsTheOriginalFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.lua")
-        try write("label = \"a\"\n", to: fileURL)
+        try writeTestFile("label = \"a\"\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -322,9 +322,9 @@ final class ParserValueCorrectnessTests: XCTestCase {
     // MARK: - Line endings
 
     func testScannersKeepCarriageReturnLineEndings() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioValueTests", on: self)
         let luaURL = root.appendingPathComponent("items/crlf.lua")
-        try write("width = 12\r\nlabel = \"a\"\r\n", to: luaURL)
+        try writeTestFile("width = 12\r\nlabel = \"a\"\r\n", to: luaURL)
         let luaScanner = LuaConfigScanner()
         var luaValues = luaScanner.scan(fileURL: luaURL)
 
@@ -334,21 +334,5 @@ final class ParserValueCorrectnessTests: XCTestCase {
         try luaScanner.save(values: luaValues, to: luaURL, rootURL: root)
 
         XCTAssertEqual(try String(contentsOf: luaURL, encoding: .utf8), "width = 14\r\nlabel = \"a\"\r\n")
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioValueTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

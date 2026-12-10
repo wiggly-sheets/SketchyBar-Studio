@@ -4,12 +4,12 @@ import XCTest
 
 final class ConfigBackupTests: XCTestCase {
     func testBackupMirrorsRelativePathUnderBackupsFolder() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let fileURL = root
             .appendingPathComponent("items")
             .appendingPathComponent("left")
             .appendingPathComponent("battery.lua")
-        try write("battery_width = 42\n", to: fileURL)
+        try writeTestFile("battery_width = 42\n", to: fileURL)
 
         let backupURL = try ConfigBackupService().backup(fileURL: fileURL, rootURL: root)
 
@@ -21,13 +21,13 @@ final class ConfigBackupTests: XCTestCase {
     }
 
     func testConfigLocatorSkipsABackupFolderAtEveryDepth() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let itemURL = root.appendingPathComponent("items/left/battery.lua")
         let rootBackupURL = root.appendingPathComponent("backups/items/left/battery.lua")
         let nestedBackupURL = root.appendingPathComponent("items/backups/old.lua")
-        try write("battery_width = 42\n", to: itemURL)
-        try write("battery_width = 10\n", to: rootBackupURL)
-        try write("battery_width = 10\n", to: nestedBackupURL)
+        try writeTestFile("battery_width = 42\n", to: itemURL)
+        try writeTestFile("battery_width = 10\n", to: rootBackupURL)
+        try writeTestFile("battery_width = 10\n", to: nestedBackupURL)
 
         let files = SketchyBarConfigLocator().configFiles(in: root)
 
@@ -35,12 +35,12 @@ final class ConfigBackupTests: XCTestCase {
     }
 
     func testActivationLookupScansEntrypointsOnceAndFindsActiveAndInactiveItems() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let batteryURL = root.appendingPathComponent("items/battery.lua")
         let clockURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 42\n", to: batteryURL)
-        try write("width = 10\n", to: clockURL)
-        try write("require(\"items.battery\")\n-- require(\"items.clock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("width = 42\n", to: batteryURL)
+        try writeTestFile("width = 10\n", to: clockURL)
+        try writeTestFile("require(\"items.battery\")\n-- require(\"items.clock\")\n", to: root.appendingPathComponent("init.lua"))
 
         let references = ConfigActivationService().references(for: [batteryURL, clockURL], rootURL: root)
 
@@ -51,10 +51,10 @@ final class ConfigBackupTests: XCTestCase {
     }
 
     func testActivationLookupRecognizesLuaRequireWithoutParentheses() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let batteryURL = root.appendingPathComponent("items/battery.lua")
-        try write("width = 42\n", to: batteryURL)
-        try write("require \"items.battery\"\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("width = 42\n", to: batteryURL)
+        try writeTestFile("require \"items.battery\"\n", to: root.appendingPathComponent("init.lua"))
 
         let references = ConfigActivationService().references(for: [batteryURL], rootURL: root)
 
@@ -63,32 +63,16 @@ final class ConfigBackupTests: XCTestCase {
     }
 
     func testActivationLookupPrefersLongestMatchingToken() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let spaceURL = root.appendingPathComponent("items/space.lua")
         let spacesURL = root.appendingPathComponent("items/spaces.lua")
-        try write("width = 42\n", to: spaceURL)
-        try write("width = 10\n", to: spacesURL)
-        try write("require(\"items.spaces\")\nrequire(\"items.space\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("width = 42\n", to: spaceURL)
+        try writeTestFile("width = 10\n", to: spacesURL)
+        try writeTestFile("require(\"items.spaces\")\nrequire(\"items.space\")\n", to: root.appendingPathComponent("init.lua"))
 
         let references = ConfigActivationService().references(for: [spaceURL, spacesURL], rootURL: root)
 
         XCTAssertEqual(references[spacesURL.path]?.lineNumber, 1)
         XCTAssertEqual(references[spaceURL.path]?.lineNumber, 2)
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

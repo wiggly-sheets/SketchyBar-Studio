@@ -700,9 +700,9 @@ final class ViewLogicTests: XCTestCase {
 
     @MainActor
     func testSwitchingBetweenEditAndPreviewKeepsTheDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioViewLogicTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -717,20 +717,4 @@ final class ViewLogicTests: XCTestCase {
     }
 
     // MARK: - The helpers of the store
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioViewLogicTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-    }
 }

@@ -6,9 +6,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     // MARK: - Shell quoting
 
     func testDoubleQuotedShellValueKeepsItsExpansion() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/env.sh")
-        try write("export CONFIG_DIR=\"$HOME/.config/sketchybar\"\n", to: fileURL)
+        try writeTestFile("export CONFIG_DIR=\"$HOME/.config/sketchybar\"\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -24,9 +24,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testSingleQuotedShellValueStaysSingleQuotedAndLiteral() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL='$HOME'\n", to: fileURL)
+        try writeTestFile("LABEL='$HOME'\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -37,9 +37,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testUnquotedShellValueWithASpaceBecomesDoubleQuoted() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL=old\n", to: fileURL)
+        try writeTestFile("LABEL=old\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -50,9 +50,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testUnquotedShellValueThatIsASafeTokenStaysUnquoted() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL=old\n", to: fileURL)
+        try writeTestFile("LABEL=old\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -63,9 +63,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testShellValueWithALineBreakKeepsTheOriginalFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL=old\n", to: fileURL)
+        try writeTestFile("LABEL=old\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -76,9 +76,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testDoubleQuotedShellValueKeepsAnEscapedDollarLiteral() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write(#"LABEL="\$(rm -rf ~)""# + "\n", to: fileURL)
+        try writeTestFile(#"LABEL="\$(rm -rf ~)""# + "\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -93,9 +93,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testUnquotedShellValueDoesNotGainAnExpansion() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write("LABEL=$HOME\n", to: fileURL)
+        try writeTestFile("LABEL=$HOME\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
 
@@ -108,9 +108,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     // MARK: - Assignments that are no options
 
     func testLocalAssignmentIsNotReported() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/widget.sh")
-        try write("local result=5\n", to: fileURL)
+        try writeTestFile("local result=5\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -118,9 +118,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testLoopCounterIsNotReported() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/widget.sh")
-        try write("count=$((count+1))\n", to: fileURL)
+        try writeTestFile("count=$((count+1))\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -128,9 +128,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testExportedVariableIsReported() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("sketchybarrc")
-        try write("export FOO=bar\n", to: fileURL)
+        try writeTestFile("export FOO=bar\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -138,9 +138,9 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testOptionOnTheCommandLineIsReported() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let fileURL = root.appendingPathComponent("items/widget.sh")
-        try write("sketchybar --set label=\"x\"\n", to: fileURL)
+        try writeTestFile("sketchybar --set label=\"x\"\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -150,11 +150,11 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     // MARK: - Lua entrypoints
 
     func testLuaSketchybarrcIsAnEntrypointAndItsRequireCanBeToggled() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let helpersURL = root.appendingPathComponent("helpers/init.lua")
-        try write("return {}\n", to: helpersURL)
+        try writeTestFile("return {}\n", to: helpersURL)
         let entrypointURL = root.appendingPathComponent("sketchybarrc")
-        try write(
+        try writeTestFile(
             "#!/usr/bin/env lua\n-- Load the sketchybar-package\nrequire(\"helpers\")\nrequire(\"init\")\n",
             to: entrypointURL
         )
@@ -180,11 +180,11 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testShellSketchybarrcStillUsesHashComments() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let widgetURL = root.appendingPathComponent("widgets/one.lua")
-        try write("width = 10\n", to: widgetURL)
+        try writeTestFile("width = 10\n", to: widgetURL)
         let entrypointURL = root.appendingPathComponent("sketchybarrc")
-        try write("#!/bin/sh\nsource widgets/one.lua\n", to: entrypointURL)
+        try writeTestFile("#!/bin/sh\nsource widgets/one.lua\n", to: entrypointURL)
 
         let service = ConfigActivationService()
         let reference = try XCTUnwrap(service.reference(for: widgetURL, rootURL: root))
@@ -206,10 +206,10 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     func testShellScannerDoesNotQuoteALuaSketchybarrc() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let entrypointURL = root.appendingPathComponent("sketchybarrc")
         let source = "#!/usr/bin/env lua\nrequire(\"helpers\")\n"
-        try write(source, to: entrypointURL)
+        try writeTestFile(source, to: entrypointURL)
 
         let scanner = ShellConfigScanner()
         let values = scanner.scan(fileURL: entrypointURL)
@@ -221,11 +221,11 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     // MARK: - Byte-order mark
 
     func testByteOrderMarkSurvivesAToggle() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let itemURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: itemURL)
+        try writeTestFile("width = 10\n", to: itemURL)
         let entrypointURL = root.appendingPathComponent("init.lua")
-        try write("\u{FEFF}require(\"items.first\")\n", to: entrypointURL)
+        try writeTestFile("\u{FEFF}require(\"items.first\")\n", to: entrypointURL)
         XCTAssertEqual(Array(try Data(contentsOf: entrypointURL).prefix(3)), [0xEF, 0xBB, 0xBF])
 
         let service = ConfigActivationService()
@@ -256,19 +256,19 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     // MARK: - Profiles
 
     func testRestoreKeepsTheBackupMirrorOfTheConfigRoot() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellEntrypointTests", on: self)
         let configRoot = root.appendingPathComponent("config")
         let supportRoot = root.appendingPathComponent("support")
         let itemURL = configRoot.appendingPathComponent("items/battery.lua")
         let backupURL = configRoot.appendingPathComponent("backups/notes.txt")
-        try write("width = 42\n", to: itemURL)
-        try write("my own notes\n", to: backupURL)
+        try writeTestFile("width = 42\n", to: itemURL)
+        try writeTestFile("my own notes\n", to: backupURL)
 
         let service = ProfileArchiveService(appSupportRoot: supportRoot)
         try service.saveProfile(named: "before", from: configRoot, configID: "test")
         let profile = try XCTUnwrap(service.listProfiles(for: "test").first)
 
-        try write("width = 10\n", to: itemURL)
+        try writeTestFile("width = 10\n", to: itemURL)
         try service.restore(profile: profile, to: configRoot)
 
         XCTAssertEqual(try String(contentsOf: itemURL, encoding: .utf8), "width = 42\n")
@@ -280,20 +280,4 @@ final class ShellEntrypointSafetyTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioShellEntrypointTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-    }
 }

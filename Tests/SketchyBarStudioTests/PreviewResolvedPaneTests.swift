@@ -36,7 +36,7 @@ final class PreviewResolvedPaneTests: XCTestCase {
         let locator = SketchyBarConfigLocator()
         return locator.configFiles(in: root).compactMap { url in
             guard let kind = locator.kind(for: url) else { return nil }
-            let relative = PreviewConfigBridge.relativePath(of: url, in: root)
+            let relative = ConfigPath.relativePath(of: url, from: root) ?? url.lastPathComponent
             return BarRenderFile(url: url, kind: kind, contents: drafts[relative])
         }
     }
@@ -69,44 +69,6 @@ final class PreviewResolvedPaneTests: XCTestCase {
             try? FileManager.default.removeItem(at: parent)
         }
         return root
-    }
-
-    /// The number of runs of the Lua of a root that the cache did not
-    /// answer.
-    ///
-    /// The count is per root, so a test of one config is not moved by a
-    /// render of another one.
-    private func runs(of root: URL) -> Int {
-        BarRendererService.resolvedPlans.runs(of: root.standardizedFileURL.path)
-    }
-
-    /// The text of the two items of the fixture of two items, with the
-    /// label of the second item.
-    private func twoItemDraft(label: String) -> String {
-        """
-        sbar.add("item", "one", {
-        \tposition = "left",
-        \tlabel = { string = "one" },
-        })
-
-        sbar.add("item", "two", {
-        \tposition = "right",
-        \tlabel = { string = "\(label)" },
-        })
-        """
-    }
-
-    /// The text of a draft of the entrypoint of a broken config.
-    ///
-    /// The draft is Lua, so the parser reads it as Lua and keeps the item.
-    private func brokenDraft(label: String) -> String {
-        """
-        #!/usr/bin/env lua
-        sbar.add("item", "typed", {
-        \tposition = "left",
-        \tlabel = { string = "\(label)" },
-        })
-        """
     }
 
     /// The value of a property of an item of a plan.
@@ -306,29 +268,6 @@ final class PreviewResolvedPaneTests: XCTestCase {
                        "the draft must not land on the item of the loop")
     }
 
-    /// A draft of the app does not run the Lua of the config again.
-    ///
-    /// The run of the Lua is the expensive half of a render, and the pane
-    /// renders again on every keystroke of a draft. The resolution is kept
-    /// while the files on disk are the same, so the second plan of the
-    /// same config reuses the first one and only the draft changes.
-    func testADraftDoesNotRunTheLuaOfTheConfigAgain() throws {
-        let root = try copyOfFixture("lua-draft-two-items")
-
-        let before = runs(of: root)
-        let first = self.plan(of: root, drafts: ["items.lua": twoItemDraft(label: "drafted one")])
-        XCTAssertEqual(runs(of: root), before + 1,
-                       "the first plan of a config has to run the Lua")
-
-        let second = self.plan(of: root, drafts: ["items.lua": twoItemDraft(label: "drafted two")])
-        XCTAssertEqual(runs(of: root), before + 1,
-                       "a draft of the app must not run the Lua of the config again")
-
-        XCTAssertEqual(value(first, "two", "label.string"), "drafted one")
-        XCTAssertEqual(value(second, "two", "label.string"), "drafted two",
-                       "the second plan has to show its own draft")
-    }
-
     /// A file of the config that changed on disk is resolved again.
     ///
     /// The resolution is only reused while the files on disk are the same,
@@ -348,27 +287,6 @@ final class PreviewResolvedPaneTests: XCTestCase {
         XCTAssertEqual(value(self.plan(of: root), "clock", "label.string"),
                        "10:00 A Shorter Font",
                        "a file that changed on disk has to be resolved again")
-    }
-
-    /// A config that times out is not run again for a draft.
-    ///
-    /// A config whose Lua hits the deadline would otherwise run the
-    /// interpreter and time out on every keystroke of a draft. The timeout
-    /// failure is cached while the files on disk are the same, and the plan
-    /// of the parser still shows the draft.
-    func testAConfigThatTimesOutDoesNotRunTheLuaAgainForADraft() throws {
-        let root = try copyOfFixture("lua-infinite")
-        let before = runs(of: root)
-
-        _ = self.plan(of: root, drafts: ["sketchybarrc": brokenDraft(label: "one")])
-        XCTAssertEqual(runs(of: root), before + 1,
-                       "the first plan of a timed-out config has to run the Lua")
-
-        let plan = self.plan(of: root, drafts: ["sketchybarrc": brokenDraft(label: "two")])
-        XCTAssertEqual(runs(of: root), before + 1,
-                       "a draft of the app must not run the Lua of a timed-out config again")
-        XCTAssertEqual(value(plan, "typed", "label.string"), "two",
-                       "the parser path still shows the draft")
     }
 
     // MARK: - The fallback

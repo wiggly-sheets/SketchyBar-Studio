@@ -114,8 +114,8 @@ final class UndoRedoTests: XCTestCase {
     // MARK: - The store
 
     func testAFreshStoreCannotUndo() throws {
-        let root = try makeConfigRoot()
-        try write("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
+        try writeTestFile("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
 
         let store = SketchyBarStore(configRoot: root)
 
@@ -126,9 +126,9 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testChangingAValueAndUndoingRestoresThePreviousDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -144,9 +144,9 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testRedoAppliesTheChangeAgain() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -163,9 +163,9 @@ final class UndoRedoTests: XCTestCase {
 
     func testChangingAValueTwiceUndoesOneStepAtATime() throws {
         let clock = TestClock()
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root, undoStack: UndoStack(now: clock.now))
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -184,9 +184,9 @@ final class UndoRedoTests: XCTestCase {
 
     func testTwoEditsOfTheSameValueInOneRunAreOneUndoStep() throws {
         let clock = TestClock()
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root, undoStack: UndoStack(now: clock.now))
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -201,9 +201,9 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testTheSourceEditCanBeUndone() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
@@ -218,9 +218,9 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testTheRevertedSourceCanBeUndone() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
@@ -236,9 +236,9 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testTheDiscardCanBeUndone() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
@@ -254,13 +254,13 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testTheDiscardCanBeUndoneWithItsStagedLoaderOrder() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
-        try write("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
+        try writeTestFile("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
@@ -276,13 +276,13 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testTheLoaderReorderCanBeUndone() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("width = 10\n", to: firstURL)
-        try write("width = 20\n", to: secondURL)
-        try write("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
+        try writeTestFile("width = 10\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
+        try writeTestFile("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
@@ -296,11 +296,11 @@ final class UndoRedoTests: XCTestCase {
     }
 
     func testTheActivationToggleCanBeUndone() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("width = 10\n", to: fileURL)
-        try write("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("width = 10\n", to: fileURL)
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let original = try Data(contentsOf: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
@@ -313,18 +313,61 @@ final class UndoRedoTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: loaderURL), original)
     }
 
+    /// The undo of a loader line uses the root of the record, so a kept
+    /// history still undoes after a config switch.
+    ///
+    /// The internal undo and redo paths keep the history of the old
+    /// config, so a record of an older root must not be restored under
+    /// the root that is open now.
+    func testTheUndoOfALoaderLineUsesTheRootOfTheRecordAfterASwitchThatKeepsTheHistory() throws {
+        let firstRoot = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
+        let loaderURL = firstRoot.appendingPathComponent("init.lua")
+        let original = "require(\"items.first\")\n"
+        try writeTestFile(original, to: loaderURL)
+        // The switch saves the choice in the defaults of the user, so the
+        // test puts them back.
+        let defaults = UserDefaults.standard
+        let savedConfigID = defaults.object(forKey: "selectedConfigID")
+        let savedConfigRoot = defaults.object(forKey: "configRoot")
+        addTeardownBlock {
+            defaults.set(savedConfigID, forKey: "selectedConfigID")
+            defaults.set(savedConfigRoot, forKey: "configRoot")
+        }
+        let store = SketchyBarStore(configRoot: firstRoot,
+                                    libraryURL: firstRoot.appendingPathComponent("config-library.json"))
+        let itemURL = firstRoot.appendingPathComponent("items/right/clock.lua")
+        XCTAssertTrue(store.createItemFile(contents: "width = 10\n", at: itemURL))
+        XCTAssertTrue(store.insertLoaderLine("require(\"items.right.clock\")", into: loaderURL, forItemFile: itemURL))
+
+        // A second config opens with the history of the first one kept.
+        let secondRoot = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
+        try writeTestFile("require(\"items.other\")\n", to: secondRoot.appendingPathComponent("init.lua"))
+        store.addConfig(name: "Second", path: secondRoot.path, selectAfterAdd: false)
+        let secondID = try XCTUnwrap(store.configs.first { $0.url.standardizedFileURL == secondRoot.standardizedFileURL }?.id)
+        store.selectConfig(secondID, keepHistory: true)
+        XCTAssertEqual(store.configRoot.standardizedFileURL, secondRoot.standardizedFileURL)
+
+        store.undo()
+
+        // The loader line of the first config is gone, and the step did
+        // not fail on the root of the second config.
+        XCTAssertEqual(try String(contentsOf: loaderURL, encoding: .utf8), original)
+        XCTAssertFalse(store.statusMessage.contains("Undo failed"),
+                       "the undo said: \(store.statusMessage)")
+    }
+
     func testUndoDoesNotOverwriteALoaderFileThatChangedOnDisk() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("width = 10\n", to: fileURL)
-        try write("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("width = 10\n", to: fileURL)
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.setActive(false, fileID: file.id)
 
         // Another program writes the loader file.
-        try write("require(\"items.first\")\nrequire(\"items.other\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\nrequire(\"items.other\")\n", to: loaderURL)
 
         store.undo()
 
@@ -347,21 +390,5 @@ final class UndoRedoTests: XCTestCase {
         store.filesInPreviewOrder
             .filter { $0.displayName.hasPrefix("items/") }
             .map(\.displayName)
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioUndoTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

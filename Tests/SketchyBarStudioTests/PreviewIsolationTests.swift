@@ -182,7 +182,6 @@ final class PreviewIsolationTests: XCTestCase {
             // A runner of its own for every cycle, so the scripts run again
             // and the loop covers the whole path.
             let runner = PreviewScriptRunner()
-            runner.noteRequest(scripts: scripts)
 
             // The render route: the scripts of the items of the preview.
             let outcome = runner.values(for: scripts, in: handle)
@@ -194,9 +193,6 @@ final class PreviewIsolationTests: XCTestCase {
 
             _ = SketchyBarPreviewC.render(handle)
             SketchyBarPreviewC.destroy(handle)
-
-            // The timer route: the scripts by their text.
-            _ = runner.runCurrentScripts()
 
             // The tick of the timer: a tree of its own and the routine of
             // the items, the way the daemon runs them.

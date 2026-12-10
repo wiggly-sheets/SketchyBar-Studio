@@ -274,15 +274,15 @@ final class BarRenderPaneTests: XCTestCase {
     /// config that is not open is read from disk.
     @MainActor
     func testTheDraftsReachTheRenderAndAnotherConfigIsReadFromDisk() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarRenderTests", on: self)
         let itemURL = root.appendingPathComponent("items/clock.lua")
-        try write("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n", to: itemURL)
+        try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n", to: itemURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == itemURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11:00")
 
-        let otherRoot = try makeConfigRoot()
-        try write("sbar.add(\"item\", \"other\", { position = \"left\", label = \"x\" })\n",
+        let otherRoot = try makeTestDirectory(prefix: "SketchyBarStudioBarRenderTests", on: self)
+        try writeTestFile("sbar.add(\"item\", \"other\", { position = \"left\", label = \"x\" })\n",
                   to: otherRoot.appendingPathComponent("items/other.lua"))
         store.addConfig(name: "Other", path: otherRoot.path, selectAfterAdd: false)
         let other = try XCTUnwrap(store.configs.first { $0.id != store.selectedConfig?.id })
@@ -300,13 +300,13 @@ final class BarRenderPaneTests: XCTestCase {
     /// The preview of a config that is not the open one shows a bar.
     @MainActor
     func testThePreviewOfAConfigThatIsNotOpenShowsABar() async throws {
-        let root = try makeConfigRoot()
-        try write("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n",
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioBarRenderTests", on: self)
+        try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n",
                   to: root.appendingPathComponent("items/clock.lua"))
         let store = SketchyBarStore(configRoot: root)
 
-        let otherRoot = try makeConfigRoot()
-        try write("sbar.add(\"item\", \"other\", { position = \"left\", label = \"x\" })\n",
+        let otherRoot = try makeTestDirectory(prefix: "SketchyBarStudioBarRenderTests", on: self)
+        try writeTestFile("sbar.add(\"item\", \"other\", { position = \"left\", label = \"x\" })\n",
                   to: otherRoot.appendingPathComponent("items/other.lua"))
         store.addConfig(name: "Other", path: otherRoot.path, selectAfterAdd: false)
         let other = try XCTUnwrap(store.configs.first { $0.id != store.selectedConfig?.id })
@@ -380,19 +380,4 @@ final class BarRenderPaneTests: XCTestCase {
     }
 
     /// A config folder in a temporary directory.
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioBarRenderTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-    }
 }

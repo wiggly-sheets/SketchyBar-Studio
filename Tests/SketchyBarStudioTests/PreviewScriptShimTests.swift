@@ -237,21 +237,28 @@ final class PreviewScriptShimTests: XCTestCase {
         defer { SketchyBarPreviewC.destroy(handle) }
         SketchyBarPreviewC.setDisplay(handle, widthPoints: 480, heightPoints: 25)
         SketchyBarPreviewC.addItem(handle, alias: "clock", position: "left")
+        SketchyBarPreviewC.addItem(handle, alias: "battery", position: "right")
 
         let script = "sleep 60"
-        SketchyBarPreviewC.setItem(handle, alias: "clock", key: "script", value: script)
-        SketchyBarPreviewC.setItem(handle, alias: "clock", key: "update_freq", value: "1")
+        for alias in ["clock", "battery"] {
+            SketchyBarPreviewC.setItem(handle, alias: alias, key: "script", value: script)
+            SketchyBarPreviewC.setItem(handle, alias: alias, key: "update_freq", value: "1")
+        }
 
         let runner = PreviewScriptRunner()
+        let scripts = ["clock", "battery"].map { alias in
+            PreviewScriptRunner.Script(alias: alias, script: script)
+        }
         let started = Date()
-        let outcome = runner.values(for: [PreviewScriptRunner.Script(alias: "clock", script: script)],
-                                    in: handle)
+        let outcome = runner.values(for: scripts, in: handle)
         let elapsed = Date().timeIntervalSince(started)
 
         // The bound of the preview: the alarm of the child stops the script
         // after three seconds and the parent kills it half a second later
-        // (PREVIEW_SCRIPT_TIMEOUT and PREVIEW_SCRIPT_MARGIN_MS).
-        XCTAssertLessThan(elapsed, 4, "the script must be stopped, not waited for")
+        // (PREVIEW_SCRIPT_TIMEOUT and PREVIEW_SCRIPT_MARGIN_MS). Both items
+        // run in one batch with one deadline, so two hanging scripts cost
+        // one timeout and not two.
+        XCTAssertLessThan(elapsed, 4, "the scripts must be stopped, not waited for")
         XCTAssertTrue(outcome.warnings.contains { $0.contains("did not finish") },
                       "\(outcome.warnings)")
     }
@@ -353,19 +360,13 @@ final class PreviewScriptShimTests: XCTestCase {
                        "the script of an item without an update frequency must not run")
     }
 
-    /// The two routes do not run the scripts in the same environment.
-    ///
-    /// The render route runs the scripts of the items, so the child gets the
-    /// environment of the item itself: its name, its variables and the
-    /// sender (src/bar_item.c:142-161). The timer route runs the scripts
-    /// by their text, so the child gets the name of the item and the
-    /// sender only.
+    /// The render route gives the child the variables of the item.
     ///
     /// The item of the test is a space item, because a space item is the
     /// only item the daemon gives more variables than its name
     /// (src/bar_item.c:78, :92, :437). The item asks for updates, because
     /// the daemon does not update a space item (src/bar_item.c:434-435).
-    func testTheTwoRoutesDoNotRunTheScriptsInTheSameEnvironment() throws {
+    func testTheChildOfASpaceScriptGetsTheVariablesOfTheItem() throws {
         let handle = try XCTUnwrap(SketchyBarPreviewC.create())
         defer { SketchyBarPreviewC.destroy(handle) }
         SketchyBarPreviewC.setDisplay(handle, widthPoints: 480, heightPoints: 25)
@@ -382,41 +383,6 @@ final class PreviewScriptShimTests: XCTestCase {
         let render = runner.values(for: scripts, in: handle)
         XCTAssertEqual(render.assignments.map(\.value), ["false"],
                        "the render route gives the child the variables of the item")
-
-        // The timer route runs the scripts by their text: the child of that
-        // route knows the name of the item and the sender only.
-        runner.noteRequest(scripts: scripts)
-        let timer = runner.runCurrentScripts()
-        XCTAssertEqual(timer.assignments.map(\.value), [""],
-                       "the timer route does not know the variables of the item")
-
-        // The result of the timer never replaces the result of the render.
-        let again = runner.values(for: scripts, in: handle)
-        XCTAssertEqual(again.assignments.map(\.value), ["false"],
-                       "the timer must not replace the result of the render")
-    }
-
-    /// A batch of scripts that hang costs one timeout of the batch and not
-    /// one timeout per script.
-    ///
-    /// Every script of the batch is forked at once and the wait happens
-    /// once, so the batch has one deadline (PREVIEW_SCRIPT_TIMEOUT and
-    /// PREVIEW_SCRIPT_MARGIN_MS).
-    func testTheBatchOfScriptsHasOneDeadline() throws {
-        let runner = PreviewScriptRunner()
-        let scripts = (0..<4).map { index in
-            PreviewScriptRunner.Script(alias: "item\(index)", script: "sleep 60")
-        }
-        runner.noteRequest(scripts: scripts)
-
-        let started = Date()
-        let outcome = runner.runCurrentScripts()
-        let elapsed = Date().timeIntervalSince(started)
-
-        XCTAssertLessThan(elapsed, 5,
-                          "the batch has one deadline, not one per script")
-        XCTAssertTrue(outcome.warnings.contains { $0.contains("did not finish") },
-                      "\(outcome.warnings)")
     }
 
     // MARK: - The helpers

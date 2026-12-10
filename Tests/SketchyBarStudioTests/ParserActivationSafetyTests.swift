@@ -4,9 +4,9 @@ import XCTest
 
 final class ParserActivationSafetyTests: XCTestCase {
     func testLuaScannerFindsEveryAssignmentOnCompactLine() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/battery.lua")
-        try write(
+        try writeTestFile(
             #"sbar.add("item", "battery", { position = "right", drawing = true })"# + "\n",
             to: fileURL
         )
@@ -18,9 +18,9 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testLuaScannerKeepsEscapedQuotesInsideTheValue() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/quote.lua")
-        try write(
+        try writeTestFile(
             #"local item = { label = "say \"hello\"", drawing = true }"# + "\n",
             to: fileURL
         )
@@ -32,10 +32,10 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testLuaSaveRewritesOnlyChangedValues() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/quote.lua")
         let source = #"local item = { label = "say \"hello\"", drawing = true }"# + "\n"
-        try write(source, to: fileURL)
+        try writeTestFile(source, to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
         let drawingIndex = try XCTUnwrap(values.firstIndex { $0.keyPath == "drawing" })
@@ -50,9 +50,9 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testLuaSavePreservesQuoteStyleAndExistingEscapesWhenEditingAString() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/quote.lua")
-        try write(#"label = "say \"hello\" at C:\\tmp""# + "\n", to: fileURL)
+        try writeTestFile(#"label = "say \"hello\" at C:\\tmp""# + "\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
         values[0].draftValue = #"say \"bye\" at D:\\work"#
@@ -66,14 +66,14 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testLuaSaveRejectsSourceChangedSinceScan() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/position.lua")
-        try write(#"position = "right""# + "\n", to: fileURL)
+        try writeTestFile(#"position = "right""# + "\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
         values[0].draftValue = "left"
         let externallyEditedSource = "-- changed elsewhere\n" + #"position = "right""# + "\n"
-        try write(externallyEditedSource, to: fileURL)
+        try writeTestFile(externallyEditedSource, to: fileURL)
 
         XCTAssertThrowsError(try scanner.save(values: values, to: fileURL, rootURL: root)) { error in
             guard case ConfigSourceSaveError.sourceChanged(let changedURL) = error else {
@@ -85,9 +85,9 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testShellScannerKeepsEscapedQuotesAndBackslashesInsideTheValue() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
-        try write(
+        try writeTestFile(
             #"LABEL="say \"hello\" at C:\\tmp" DRAWING=on"# + "\n",
             to: fileURL
         )
@@ -99,10 +99,10 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testShellSaveRewritesOnlyChangedValues() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/label.sh")
         let source = #"LABEL="say \"hello\" at C:\\tmp" DRAWING=on"# + "\n"
-        try write(source, to: fileURL)
+        try writeTestFile(source, to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
         let drawingIndex = try XCTUnwrap(values.firstIndex { $0.keyPath == "DRAWING" })
@@ -117,9 +117,9 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testShellSaveKeepsSingleQuotesWhenEditing() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/path.sh")
-        try write(#"LABEL='C:\tmp'"# + "\n", to: fileURL)
+        try writeTestFile(#"LABEL='C:\tmp'"# + "\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
         values[0].draftValue = #"D:\work"#
@@ -130,14 +130,14 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testShellSaveRejectsSourceChangedSinceScan() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/position.sh")
-        try write("POSITION=right\n", to: fileURL)
+        try writeTestFile("POSITION=right\n", to: fileURL)
         let scanner = ShellConfigScanner()
         var values = scanner.scan(fileURL: fileURL)
         values[0].draftValue = "left"
         let externallyEditedSource = "# changed elsewhere\nPOSITION=right\n"
-        try write(externallyEditedSource, to: fileURL)
+        try writeTestFile(externallyEditedSource, to: fileURL)
 
         XCTAssertThrowsError(try scanner.save(values: values, to: fileURL, rootURL: root)) { error in
             guard case ConfigSourceSaveError.sourceChanged(let changedURL) = error else {
@@ -149,10 +149,10 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testActivationLookupRequiresAnAnchoredExactLoaderTarget() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/battery.lua")
-        try write("drawing = true\n", to: fileURL)
-        try write(
+        try writeTestFile("drawing = true\n", to: fileURL)
+        try writeTestFile(
             #"require("items.battery.extra")"# + "\n" +
                 #"print('require("items.battery")')"# + "\n" +
                 #"if enabled then require("items.battery") end"# + "\n" +
@@ -166,10 +166,10 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testActivationLookupDoesNotTreatArbitraryShellScriptsAsEntrypoints() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let fileURL = root.appendingPathComponent("items/battery.lua")
-        try write("drawing = true\n", to: fileURL)
-        try write(
+        try writeTestFile("drawing = true\n", to: fileURL)
+        try writeTestFile(
             #"source "$CONFIG_DIR/items/battery.lua""# + "\n",
             to: root.appendingPathComponent("scripts/unrelated-helper.sh")
         )
@@ -179,14 +179,28 @@ final class ParserActivationSafetyTests: XCTestCase {
         XCTAssertNil(reference)
     }
 
+    func testActivationLookupFollowsHomeAndUppercaseConfigDir() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
+        let fileURL = root.appendingPathComponent("items/battery.lua")
+        try writeTestFile("drawing = true\n", to: fileURL)
+        let entrypointURL = root.appendingPathComponent("sketchybarrc")
+        let service = ConfigActivationService()
+
+        try writeTestFile(#"source "$HOME/.config/sketchybar/items/battery.lua""# + "\n", to: entrypointURL)
+        XCTAssertEqual(service.reference(for: fileURL, rootURL: root)?.lineNumber, 1)
+
+        try writeTestFile(#"source "$CONFIG_DIR/items/battery.lua""# + "\n", to: entrypointURL)
+        XCTAssertEqual(service.reference(for: fileURL, rootURL: root)?.lineNumber, 1)
+    }
+
     func testDirectionalReorderSwapsLoaderReferencesWithoutMovingSetupCode() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
-        try write("drawing = true\n", to: firstURL)
-        try write("drawing = true\n", to: secondURL)
+        try writeTestFile("drawing = true\n", to: firstURL)
+        try writeTestFile("drawing = true\n", to: secondURL)
         let entrypointURL = root.appendingPathComponent("init.lua")
-        try write(
+        try writeTestFile(
             #"require("items.first")"# + "\n" +
                 "local shared_setting = true\n" +
                 #"require("items.second")"# + "\n",
@@ -213,12 +227,12 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testBatchReorderUsesLoaderSlotsAndPreservesInterveningCode() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")
         let secondURL = root.appendingPathComponent("items/second.lua")
         let thirdURL = root.appendingPathComponent("items/third.lua")
         for url in [firstURL, secondURL, thirdURL] {
-            try write("drawing = true\n", to: url)
+            try writeTestFile("drawing = true\n", to: url)
         }
         let entrypointURL = root.appendingPathComponent("init.lua")
         let originalSource = #"require("items.first")"# + "\n" +
@@ -226,7 +240,7 @@ final class ParserActivationSafetyTests: XCTestCase {
             #"require("items.second")"# + "\n" +
             "-- keep this comment in place\n" +
             #"require("items.third")"# + "\n"
-        try write(originalSource, to: entrypointURL)
+        try writeTestFile(originalSource, to: entrypointURL)
         let service = ConfigActivationService()
         let references = service.references(for: [firstURL, secondURL, thirdURL], rootURL: root)
         let files = try [firstURL, secondURL, thirdURL].map { url in
@@ -256,42 +270,26 @@ final class ParserActivationSafetyTests: XCTestCase {
     }
 
     func testTheLanguageOfTheLoaderPicksTheFileOfTheSameLanguage() throws {
-        let luaRoot = try makeConfigRoot()
-        try write(#"require("items.a")"# + "\n", to: luaRoot.appendingPathComponent("init.lua"))
+        let luaRoot = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
+        try writeTestFile(#"require("items.a")"# + "\n", to: luaRoot.appendingPathComponent("init.lua"))
         let luaFile = luaRoot.appendingPathComponent("items/a.lua")
         let shellFile = luaRoot.appendingPathComponent("items/a.sh")
-        try write("return {}\n", to: luaFile)
-        try write("sketchybar --add item a right\n", to: shellFile)
+        try writeTestFile("return {}\n", to: luaFile)
+        try writeTestFile("sketchybar --add item a right\n", to: shellFile)
 
         let luaReferences = ConfigActivationService().references(for: [luaFile, shellFile], rootURL: luaRoot)
         XCTAssertNotNil(luaReferences[luaFile.path], "a Lua require must reach the Lua file")
         XCTAssertNil(luaReferences[shellFile.path], "a Lua require must not reach the shell file")
 
-        let shellRoot = try makeConfigRoot()
-        try write(#"source "items/a""# + "\n", to: shellRoot.appendingPathComponent("sketchybarrc"))
+        let shellRoot = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
+        try writeTestFile(#"source "items/a""# + "\n", to: shellRoot.appendingPathComponent("sketchybarrc"))
         let shellLua = shellRoot.appendingPathComponent("items/a.lua")
         let shellScript = shellRoot.appendingPathComponent("items/a.sh")
-        try write("return {}\n", to: shellLua)
-        try write("sketchybar --add item a right\n", to: shellScript)
+        try writeTestFile("return {}\n", to: shellLua)
+        try writeTestFile("sketchybar --add item a right\n", to: shellScript)
 
         let shellReferences = ConfigActivationService().references(for: [shellLua, shellScript], rootURL: shellRoot)
         XCTAssertNil(shellReferences[shellLua.path], "a shell source must not reach the Lua file")
         XCTAssertNotNil(shellReferences[shellScript.path], "a shell source must reach the shell file")
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioParserTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

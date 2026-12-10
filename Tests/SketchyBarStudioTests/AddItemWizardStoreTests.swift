@@ -13,8 +13,8 @@ final class AddItemWizardStoreTests: XCTestCase {
     // MARK: - Creating the file
 
     func testCreatingAFileAddsItToTheConfigAndSelectsIt() throws {
-        let root = try makeConfigRoot()
-        try write("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
+        try writeTestFile("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
         let store = SketchyBarStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
 
@@ -38,7 +38,7 @@ final class AddItemWizardStoreTests: XCTestCase {
             updateFreq: scaffolder.defaultUpdateFreq(for: template)
         )
 
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let store = SketchyBarStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: contents, at: url))
@@ -51,9 +51,9 @@ final class AddItemWizardStoreTests: XCTestCase {
     }
 
     func testCreatingAFileThatExistsIsRefusedUnlessItIsConfirmed() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let url = root.appendingPathComponent("items/right/clock.lua")
-        try write("old contents\n", to: url)
+        try writeTestFile("old contents\n", to: url)
         let store = SketchyBarStore(configRoot: root)
 
         XCTAssertFalse(store.createItemFile(contents: itemContents, at: url))
@@ -68,7 +68,7 @@ final class AddItemWizardStoreTests: XCTestCase {
     }
 
     func testAFileOutsideTheConfigRootIsRefused() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let store = SketchyBarStore(configRoot: root)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("SketchyBarStudioOutside")
@@ -81,7 +81,7 @@ final class AddItemWizardStoreTests: XCTestCase {
     // MARK: - The loader line
 
     func testTheLoaderLineKeepsTheRestOfTheLoaderFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
         let original = """
         sbar = require("sketchybar")
@@ -91,7 +91,7 @@ final class AddItemWizardStoreTests: XCTestCase {
         sbar.hotload(true)
         sbar.end_config()
         """
-        try write(original, to: loaderURL)
+        try writeTestFile(original, to: loaderURL)
 
         let change = try ConfigActivationService().insertLoaderLine(
             "require(\"items.right.clock\")",
@@ -111,9 +111,9 @@ final class AddItemWizardStoreTests: XCTestCase {
     }
 
     func testALoaderLineThatIsAlreadyThereIsRefused() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.right.clock\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.right.clock\")\n", to: loaderURL)
 
         XCTAssertThrowsError(
             try ConfigActivationService().insertLoaderLine(
@@ -125,16 +125,16 @@ final class AddItemWizardStoreTests: XCTestCase {
     }
 
     func testALoaderFileThatChangedOnDiskIsNotOverwritten() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: itemContents, at: url))
         XCTAssertTrue(store.insertLoaderLine("require(\"items.right.clock\")", into: loaderURL, forItemFile: url))
 
         // Another program writes the loader file.
-        try write("require(\"items.first\")\nrequire(\"items.other\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\nrequire(\"items.other\")\n", to: loaderURL)
 
         store.undo()
 
@@ -150,9 +150,9 @@ final class AddItemWizardStoreTests: XCTestCase {
     // MARK: - Undo
 
     func testTheCreatedFileAndTheLoaderLineAreUndoable() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
-        try write("require(\"items.first\")\n", to: loaderURL)
+        try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let original = try Data(contentsOf: loaderURL)
         let store = SketchyBarStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
@@ -182,12 +182,12 @@ final class AddItemWizardStoreTests: XCTestCase {
     // MARK: - The loader candidates
 
     func testTheLoaderCandidatesHoldTheEntrypointAndTheItemLoader() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
+        try writeTestFile(
             "sbar = require(\"sketchybar\")\nsbar.begin_config()\nrequire(\"items\")\nsbar.end_config()\n",
             to: root.appendingPathComponent("init.lua")
         )
-        try write("require(\"items.first\")\n", to: root.appendingPathComponent("items/init.lua"))
+        try writeTestFile("require(\"items.first\")\n", to: root.appendingPathComponent("items/init.lua"))
 
         let candidates = LoaderCandidates.candidates(in: root)
 
@@ -196,20 +196,4 @@ final class AddItemWizardStoreTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioWizardTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
-    }
 }

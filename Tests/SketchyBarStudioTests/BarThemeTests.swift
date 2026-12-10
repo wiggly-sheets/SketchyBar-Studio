@@ -19,9 +19,9 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testDetectFindsPointerTheme() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Sample", to: root)
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
 
         let service = makeService(root)
 
@@ -30,7 +30,7 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testDetectReportsMissingThemesFolder() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let service = makeService(root)
 
         XCTAssertEqual(service.detect(), .noThemesFolder)
@@ -38,7 +38,7 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testDetectReportsMissingPointerFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Sample", to: root)
 
         let service = makeService(root)
@@ -47,9 +47,9 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testApplyWritesSameKeysInSameOrderAndMovesPointer() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Sample", to: root)
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
         let service = makeService(root)
         let active = try XCTUnwrap(service.activeTheme())
 
@@ -75,8 +75,8 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testApplyKeepsAlphaBytes() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             """
             return {
             \tbackground = 0x44112233,
@@ -86,7 +86,7 @@ final class BarThemeTests: XCTestCase {
             """,
             to: root.appendingPathComponent("themes/Sample.lua")
         )
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
 
         try makeService(root).apply(nord)
 
@@ -97,10 +97,10 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testApplyRefusesExistingThemeWithDifferentContent() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Sample", to: root)
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
-        try write("return {\n\tcustom = 0xff010203,\n}\n", to: root.appendingPathComponent("themes/Nord.lua"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile("return {\n\tcustom = 0xff010203,\n}\n", to: root.appendingPathComponent("themes/Nord.lua"))
 
         XCTAssertThrowsError(try makeService(root).apply(nord)) { error in
             XCTAssertEqual(error as? BarThemeError, .targetThemeExists("Nord"))
@@ -116,9 +116,9 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testApplyTwiceIsANoOp() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Sample", to: root)
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
         let service = makeService(root)
 
         _ = try service.apply(nord)
@@ -127,10 +127,31 @@ final class BarThemeTests: XCTestCase {
         XCTAssertEqual(second, BarThemeApplyResult(themeName: "Nord", wroteThemeFile: false, wrotePointer: false))
     }
 
-    func testRestorePutsPointerBackOnly() throws {
-        let root = try makeConfigRoot()
+    /// The theme file is written before the pointer: when the theme file
+    /// cannot be written, the pointer must not name a theme that is not there.
+    func testApplyLeavesThePointerWhenTheThemeFileCannotBeWritten() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Sample", to: root)
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        let pointerURL = root.appendingPathComponent("themes/current_theme")
+        try writeTestFile("Sample\n", to: pointerURL)
+        let themesDirectory = root.appendingPathComponent("themes")
+        let permissions = try XCTUnwrap(
+            FileManager.default.attributesOfItem(atPath: themesDirectory.path)[.posixPermissions]
+        )
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: themesDirectory.path)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: permissions], ofItemAtPath: themesDirectory.path)
+        }
+
+        XCTAssertThrowsError(try makeService(root).apply(nord))
+
+        XCTAssertEqual(try String(contentsOf: pointerURL, encoding: .utf8), "Sample\n")
+    }
+
+    func testRestorePutsPointerBackOnly() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTheme(name: "Sample", to: root)
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
         let service = makeService(root)
 
         _ = try service.apply(nord)
@@ -148,8 +169,8 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testUnknownKeysAreMappedByLuminance() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             """
             return {
             \tquux = 0xff101010,
@@ -159,7 +180,7 @@ final class BarThemeTests: XCTestCase {
             """,
             to: root.appendingPathComponent("themes/Sample.lua")
         )
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
 
         try makeService(root).apply(nord)
 
@@ -170,7 +191,7 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testNonHexValuesAndStructurePassThrough() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let source = """
         return {
         \t-- keep this comment
@@ -184,8 +205,8 @@ final class BarThemeTests: XCTestCase {
         \tend,
         }
         """
-        try write(source, to: root.appendingPathComponent("themes/Sample.lua"))
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile(source, to: root.appendingPathComponent("themes/Sample.lua"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
 
         try makeService(root).apply(nord)
 
@@ -362,9 +383,9 @@ final class BarThemeTests: XCTestCase {
     // MARK: - Detection of a require
 
     func testDetectFindsLuaVariableRequire() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Tokyo Night", to: root)
-        try write(
+        try writeTestFile(
             """
             local theme = "Tokyo Night"
             require("themes." .. theme)
@@ -386,10 +407,10 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testApplyRewritesOnlyLiteralAndPreservesQuotes() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Tokyo Night", to: root)
         let barURL = root.appendingPathComponent("bar.lua")
-        try write(
+        try writeTestFile(
             """
             local theme = "Tokyo Night"
             require("themes." .. theme)
@@ -407,9 +428,9 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testDetectFindsLiteralRequire() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Tokyo Night", to: root)
-        try write("require(\"themes.Tokyo Night\")\n", to: root.appendingPathComponent("bar.lua"))
+        try writeTestFile("require(\"themes.Tokyo Night\")\n", to: root.appendingPathComponent("bar.lua"))
 
         let service = makeService(root)
 
@@ -425,10 +446,10 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testApplyRewritesLiteralRequireOnly() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Tokyo Night", to: root)
         let barURL = root.appendingPathComponent("bar.lua")
-        try write("require(\"themes.Tokyo Night\")\nload_sbar()\n", to: barURL)
+        try writeTestFile("require(\"themes.Tokyo Night\")\nload_sbar()\n", to: barURL)
 
         _ = try makeService(root).apply(nord)
 
@@ -438,10 +459,10 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testAmbiguityRefusedAcrossTwoFiles() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Tokyo Night", to: root)
-        try write("require(\"themes.Tokyo Night\")\n", to: root.appendingPathComponent("bar.lua"))
-        try write("require(\"themes.Tokyo Night\")\n", to: root.appendingPathComponent("config.lua"))
+        try writeTestFile("require(\"themes.Tokyo Night\")\n", to: root.appendingPathComponent("bar.lua"))
+        try writeTestFile("require(\"themes.Tokyo Night\")\n", to: root.appendingPathComponent("config.lua"))
 
         let service = makeService(root)
 
@@ -457,10 +478,10 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testAmbiguityRefusedWithinOneFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Tokyo Night", to: root)
         try writeTheme(name: "Dracula", to: root)
-        try write(
+        try writeTestFile(
             """
             require("themes.Tokyo Night")
             require("themes.Dracula")
@@ -478,10 +499,10 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testPointerPreferredOverLuaVariable() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Sample", to: root)
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
-        try write(
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        try writeTestFile(
             """
             local theme = "Sample"
             require("themes." .. theme)
@@ -496,10 +517,10 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testRestoreRestoresLiteralByteForByte() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         try writeTheme(name: "Tokyo Night", to: root)
         let barURL = root.appendingPathComponent("bar.lua")
-        try write(
+        try writeTestFile(
             """
             local theme = "Tokyo Night"
             require("themes." .. theme)
@@ -520,8 +541,8 @@ final class BarThemeTests: XCTestCase {
     }
 
     func testShellConfigIsRefused() throws {
-        let root = try makeConfigRoot()
-        try write("exec /usr/bin/sketchybar --config \"$HOME/.config/sketchybar\"\n",
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("exec /usr/bin/sketchybar --config \"$HOME/.config/sketchybar\"\n",
                   to: root.appendingPathComponent(".sketchybarrc"))
 
         let service = makeService(root)
@@ -531,6 +552,21 @@ final class BarThemeTests: XCTestCase {
         XCTAssertThrowsError(try service.apply(nord)) { error in
             XCTAssertEqual(error as? BarThemeError, .shellConfigUnsupported)
         }
+    }
+
+    /// A `sketchybarrc` that holds Lua code is a Lua config: with a
+    /// themes folder but no selection it reports the missing pointer,
+    /// not a shell config.
+    func testLuaSketchybarrcIsNotAShellConfig() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTheme(name: "Sample", to: root)
+        try writeTestFile("#!/usr/bin/env lua\nlocal sbar = require(\"sketchybar\")\n",
+                  to: root.appendingPathComponent("sketchybarrc"))
+
+        let service = makeService(root)
+
+        XCTAssertEqual(service.detect(), .themedPointerMissing)
+        XCTAssertNil(service.activeTheme())
     }
 
     // MARK: - Helpers
@@ -563,9 +599,9 @@ final class BarThemeTests: XCTestCase {
 
     private func renderedTheme(_ source: String, palette: BarPalette? = nil) throws -> String {
         let palette = palette ?? nord
-        let root = try makeConfigRoot()
-        try write(source, to: root.appendingPathComponent("themes/Sample.lua"))
-        try write("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(source, to: root.appendingPathComponent("themes/Sample.lua"))
+        try writeTestFile("Sample\n", to: root.appendingPathComponent("themes/current_theme"))
         try makeService(root).apply(palette)
         return try String(
             contentsOf: root.appendingPathComponent("themes/\(palette.displayName).lua"),
@@ -578,7 +614,7 @@ final class BarThemeTests: XCTestCase {
     }
 
     private func writeTheme(name: String, to root: URL) throws {
-        try write(
+        try writeTestFile(
             """
             return {
             \tblack = 0xff1a1b26,
@@ -601,24 +637,5 @@ final class BarThemeTests: XCTestCase {
             """,
             to: root.appendingPathComponent("themes/\(name).lua")
         )
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(
-            at: url.deletingLastPathComponent(),
-            withIntermediateDirectories: true
-        )
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

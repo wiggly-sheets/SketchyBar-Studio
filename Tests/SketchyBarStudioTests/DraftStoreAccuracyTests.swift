@@ -8,9 +8,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     // MARK: - FIX 1: a draft stays on the value it belongs to
 
     func testDraftDoesNotMoveToAnotherValueWhenABlockWithTheSameOptionIsInserted() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write(Self.twoItems, to: fileURL)
+        try writeTestFile(Self.twoItems, to: fileURL)
         let scanner = LuaConfigScanner()
         var session = DocumentSession.loading(
             ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
@@ -18,7 +18,7 @@ final class DraftStoreAccuracyTests: XCTestCase {
         session = try withDraft(on: session, keyPath: "position", value: "center")
 
         // A new item with the same option is inserted above the two items.
-        try write(Self.newItem + Self.twoItems, to: fileURL)
+        try writeTestFile(Self.newItem + Self.twoItems, to: fileURL)
         let rescanned = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         let missingCount = session.merge(from: rescanned)
 
@@ -36,9 +36,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     }
 
     func testAValueThatChangedOnDiskIsNotOverwrittenByAStaleDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let scanner = LuaConfigScanner()
         var session = DocumentSession.loading(
             ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
@@ -46,7 +46,7 @@ final class DraftStoreAccuracyTests: XCTestCase {
         session = try withDraft(on: session, keyPath: "width", value: "11")
 
         // Another process writes a new value to the same line.
-        try write("width = 12\n", to: fileURL)
+        try writeTestFile("width = 12\n", to: fileURL)
         let rescanned = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
         let missingCount = session.merge(from: rescanned)
 
@@ -63,9 +63,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     // MARK: - FIX 2: Save All and the quit guard
 
     func testSaveAllReportsAFileThatIsMissingFromDiskAndKeepsItsDraft() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11")
@@ -89,9 +89,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     }
 
     func testTheQuitGuardKeepsTheAppOpenWhileADraftIsUnsaved() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11")
@@ -108,9 +108,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     // MARK: - FIX 3: the backup holds the bytes that are about to be overwritten
 
     func testTheBackupHoldsTheBytesThatAreAboutToBeOverwritten() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         var session = DocumentSession.loading(
             ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: [], activationReference: nil)
         )
@@ -123,14 +123,14 @@ final class DraftStoreAccuracyTests: XCTestCase {
 
         // Another process writes to the file: the backup keeps the bytes of
         // the version that was overwritten.
-        try write("width = 99\n", to: fileURL)
+        try writeTestFile("width = 99\n", to: fileURL)
         XCTAssertEqual(try String(contentsOf: backupURL, encoding: .utf8), "width = 10\n")
     }
 
     func testTheBackupStoresTheGivenTextInsteadOfTheFileOnDisk() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("external text\n", to: fileURL)
+        try writeTestFile("external text\n", to: fileURL)
 
         let backupURL = try ConfigBackupService().backup(fileURL: fileURL, rootURL: root, contents: "app text\n")
 
@@ -141,9 +141,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     // MARK: - FIX 4: a file that is missing from disk stays marked
 
     func testAFileThatIsMissingFromDiskStaysMarkedAfterAnEdit() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
-        try write("width = 10\n", to: fileURL)
+        try writeTestFile("width = 10\n", to: fileURL)
         let store = SketchyBarStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let valueID = try XCTUnwrap(file.values.first).id
@@ -163,9 +163,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     // MARK: - FIX 5: the shell heredoc detection
 
     func testAShiftInShellArithmeticDoesNotStopTheScanner() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("scripts/event.sh")
-        try write("#!/bin/sh\ncount=$((a<<b))\nposition=right\n", to: fileURL)
+        try writeTestFile("#!/bin/sh\ncount=$((a<<b))\nposition=right\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -175,9 +175,9 @@ final class DraftStoreAccuracyTests: XCTestCase {
     }
 
     func testAHeredocWithoutATerminatorDoesNotHideTheRestOfTheFile() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("scripts/event.sh")
-        try write("#!/bin/sh\ncat <<EOF\nposition=right\n", to: fileURL)
+        try writeTestFile("#!/bin/sh\ncat <<EOF\nposition=right\n", to: fileURL)
 
         let values = ShellConfigScanner().scan(fileURL: fileURL)
 
@@ -219,21 +219,5 @@ final class DraftStoreAccuracyTests: XCTestCase {
             activationReference: session.file.activationReference
         )
         return session
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioDraftStoreTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }

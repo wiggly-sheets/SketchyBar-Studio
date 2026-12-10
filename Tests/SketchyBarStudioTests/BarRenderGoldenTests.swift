@@ -161,7 +161,8 @@ final class BarRenderGoldenTests: XCTestCase {
     /// The width of the virtual display is the width of the target display,
     /// in points, and an explicit width changes it.
     func testTheDefaultWidthIsTheWidthOfTheTargetDisplay() throws {
-        let screen = try XCTUnwrap(NSScreen.main, "the test needs a screen")
+        try XCTSkipUnless(NSScreen.main != nil, "the test needs a screen")
+        let screen = try XCTUnwrap(NSScreen.main)
 
         let handle = try XCTUnwrap(SketchyBarPreviewC.create())
         defer { SketchyBarPreviewC.destroy(handle) }

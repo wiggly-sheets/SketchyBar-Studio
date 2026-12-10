@@ -4,8 +4,8 @@ import XCTest
 
 final class ConfigValidatorTests: XCTestCase {
     func testUnknownOptionInAnItemIsAWarning() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tpositon = \"left\",\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -21,16 +21,16 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testUnknownKeyInAThemeTableIsNotReported() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "require(\"items/left/clock\")\n",
             to: root.appendingPathComponent("init.lua")
         )
-        try write(
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", { position = \"left\" })\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
-        try write(
+        try writeTestFile(
             "return {\n\tmy_own_color = \"0xffff0000\",\n\tanother_name = 12,\n}\n",
             to: root.appendingPathComponent("themes/colors.lua")
         )
@@ -41,8 +41,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testInvalidValueOfAKnownOptionIsAnError() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tposition = \"middle\",\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -58,8 +58,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testValueThatSketchyBarReadsFromTheFirstLetterIsAccepted() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tposition = \"l\",\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -70,12 +70,12 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testDuplicateAliasIsReportedOnceWithBothLocations() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", { position = \"left\" })\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
-        try write(
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", { position = \"right\" })\n",
             to: root.appendingPathComponent("items/right/clock.lua")
         )
@@ -92,8 +92,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testMissingRequireTargetIsReportedWithTheLine() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "-- items\nrequire(\"nope\")\n",
             to: root.appendingPathComponent("init.lua")
         )
@@ -108,16 +108,16 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testFileThatNothingLoadsIsAnOrphan() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "require(\"items/left/clock\")\n",
             to: root.appendingPathComponent("init.lua")
         )
-        try write(
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", { position = \"left\" })\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
-        try write(
+        try writeTestFile(
             "return {}\n",
             to: root.appendingPathComponent("items/left/dead.lua")
         )
@@ -131,8 +131,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testUnbalancedBraceIsReported() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tposition = \"left\",\n)\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -146,8 +146,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testBracesInsideAStringOrACommentAreNotReported() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "-- a comment with { and }\nsbar.add(\"item\", \"clock\", {\n\tlabel = { string = \"a { b } c\" },\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -158,12 +158,12 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testItemFileWithoutAnItemIsReported() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "require(\"items/left/empty\")\n",
             to: root.appendingPathComponent("init.lua")
         )
-        try write(
+        try writeTestFile(
             "return {}\n",
             to: root.appendingPathComponent("items/left/empty.lua")
         )
@@ -177,8 +177,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testSameOptionTwiceInOneItemIsReported() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tposition = \"left\",\n\tposition = \"right\",\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -193,12 +193,12 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testCleanConfigHasNoDiagnostics() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "require(\"items/left/clock\")\n",
             to: root.appendingPathComponent("init.lua")
         )
-        try write(
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tposition = \"left\",\n\ticon = { string = \"C\", font = { size = 12 } },\n\tlabel = { string = \"C\" },\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -209,12 +209,12 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testTheReportIsTheSameInEveryRun() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "require(\"items/left/clock\")\nrequire(\"nope\")\n",
             to: root.appendingPathComponent("init.lua")
         )
-        try write(
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tpositon = \"left\",\n\tposition = \"middle\",\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -227,16 +227,16 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testAFiveHundredFileConfigIsAnalyzed() throws {
-        let root = try makeConfigRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
         let items = root.appendingPathComponent("items")
         try FileManager.default.createDirectory(at: items, withIntermediateDirectories: true)
         for index in 0..<499 {
-            try write(
+            try writeTestFile(
                 "sbar.add(\"item\", \"item\(index)\", { position = \"right\" })\n",
                 to: items.appendingPathComponent("item\(index).lua")
             )
         }
-        try write("require(\"items/item0\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("require(\"items/item0\")\n", to: root.appendingPathComponent("init.lua"))
 
         let diagnostics = ConfigValidator().validate(rootURL: root)
 
@@ -244,8 +244,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testAPopupPositionIsAccepted() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tposition = \"popup.calendar\",\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -256,8 +256,8 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testANumericDisplayIsAccepted() throws {
-        let root = try makeConfigRoot()
-        try write(
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
             "sbar.add(\"item\", \"clock\", {\n\tdisplay = \"2\",\n})\n",
             to: root.appendingPathComponent("items/left/clock.lua")
         )
@@ -268,29 +268,13 @@ final class ConfigValidatorTests: XCTestCase {
     }
 
     func testAnAmbiguousLoaderLineIsReported() throws {
-        let root = try makeConfigRoot()
-        try write(#"require("items.a")"# + "\n", to: root.appendingPathComponent("init.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/a.lua"))
-        try write("return {}\n", to: root.appendingPathComponent("items/a/init.lua"))
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(#"require("items.a")"# + "\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/a.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/a/init.lua"))
 
         let diagnostics = ConfigValidator().validate(rootURL: root)
 
         XCTAssertEqual(diagnostics.filter { $0.kind == .ambiguousLoader }.count, 1)
-    }
-
-    private func makeConfigRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
-
-    private func write(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
     }
 }
