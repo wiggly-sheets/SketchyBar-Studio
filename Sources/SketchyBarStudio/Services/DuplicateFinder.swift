@@ -78,7 +78,7 @@ struct DuplicateFinder: Sendable {
             guard isConfigFile else { continue }
             guard result.count < Self.maximumFiles else { break }
 
-            let relativePath = Self.relativePath(of: file, from: root)
+            let relativePath = ConfigPath.relativePath(of: file, from: root) ?? file.lastPathComponent
             guard !Self.isExcluded(relativePath) else { continue }
 
             guard let contents = try? String(contentsOf: file, encoding: .utf8) else { continue }
@@ -100,7 +100,10 @@ struct DuplicateFinder: Sendable {
         relativePath: String,
         contents: String
     ) -> ItemSignature? {
-        // Check if it's a Lua file - extension first to avoid misrouting .sh files
+        // Lua when the name is an rc file, when the extension is .lua, or
+        // when the contents look like Lua for any other name, including a
+        // .sh file with Lua-looking contents. Canonical isLuaFile is not
+        // used here: it would route such a .sh file to the shell parser.
         let ext = file.pathExtension.lowercased()
         let fileName = file.lastPathComponent.lowercased()
         let isLuaFile = ext == "lua" || fileName == "sketchybarrc" || fileName == ".sketchybarrc" || LuaSourceDetection.isLua(contents)
@@ -149,14 +152,6 @@ struct DuplicateFinder: Sendable {
     }
 
     // MARK: - Pairs
-
-    /// The pairs of files that look alike, from the most alike to the
-    /// least.
-    ///
-    /// A pair is only reported when its score is at least the threshold.
-    func findDuplicates(in rootURL: URL, threshold: Double) -> [Pair] {
-        pairs(in: signatures(in: rootURL), threshold: threshold)
-    }
 
     /// The pairs of the given files that look alike.
     ///
@@ -290,15 +285,6 @@ struct DuplicateFinder: Sendable {
     }
 
     // MARK: - Paths
-
-    /// The path of a file inside the config.
-    private static func relativePath(of url: URL, from root: URL) -> String {
-        let rootPath = root.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard path.hasPrefix(prefix) else { return url.lastPathComponent }
-        return String(path.dropFirst(prefix.count))
-    }
 
     /// True when the file sits in a folder the finder does not read, such
     /// as the backups of the app or a hidden folder.

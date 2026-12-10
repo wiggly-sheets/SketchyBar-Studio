@@ -1,5 +1,4 @@
 import Foundation
-import SwiftUI
 
 /// Whether the app may install a dependency without asking.
 enum StoreDependencyPolicy: String, CaseIterable, Sendable, Identifiable {
@@ -62,14 +61,15 @@ protocol StreamingCommandRunner: Sendable {
 struct StoreDependencyService {
     static let shared = StoreDependencyService()
 
-    /// Search paths for executable lookups.
-    static let binSearchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
-    /// Test-only override for bin search paths.
-    static var testBinSearchPaths: [String]?
+    /// The search paths used when a caller gives none.
+    static let defaultBinSearchPaths = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"]
 
-    /// Test-only override for the PATH environment used by executable lookups.
-    /// When nil, the process environment is used.
-    static var pathEnvironment: [String: String]?
+    /// Search paths for executable lookups.
+    let binSearchPaths: [String]
+
+    /// The environment used by executable lookups. When nil, the process
+    /// environment is used.
+    let pathEnvironment: [String: String]?
 
     private let runner: CommandRunner
     private let streamingRunner: StreamingCommandRunner?
@@ -77,13 +77,13 @@ struct StoreDependencyService {
     init(
         runner: CommandRunner? = nil,
         streamingRunner: StreamingCommandRunner? = nil,
-        binSearchPaths: [String]? = nil
+        binSearchPaths: [String] = StoreDependencyService.defaultBinSearchPaths,
+        pathEnvironment: [String: String]? = nil
     ) {
         self.runner = runner ?? RealCommandRunner()
         self.streamingRunner = streamingRunner
-        if let binSearchPaths {
-            Self.testBinSearchPaths = binSearchPaths
-        }
+        self.binSearchPaths = binSearchPaths
+        self.pathEnvironment = pathEnvironment
     }
 
     // MARK: - Presence
@@ -123,7 +123,7 @@ struct StoreDependencyService {
     }
 
     private func brewPresence(name: String) async -> StoreDependencyPresence {
-        guard let brew = Self.binURL(for: "brew") else {
+        guard let brew = resolveBinary(named: "brew") else {
             return .unknownBecauseBrewAbsent
         }
         // `brew list <name>` reports 0 when the formula/cask is installed.
@@ -132,26 +132,36 @@ struct StoreDependencyService {
     }
 
     private func commandPresence(name: String) -> StoreDependencyPresence {
-        if Self.binURL(for: name) != nil {
+        if resolveBinary(named: name) != nil {
             return .present
         }
         return .missing
     }
 
     private func fontPresence(name: String) async -> StoreDependencyPresence {
-        guard let fcList = Self.binURL(for: "fc-list") else {
+        guard let fcList = resolveBinary(named: "fc-list") else {
             return .unknownBecauseFontconfigAbsent
         }
         let outcome = await runner.run(fcList.lastPathComponent, [":spacing:lang=en", name])
         return outcome.status == 0 ? .present : .missing
     }
 
-    static func binURL(for name: String) -> URL? {
-        resolveURL(for: name) ?? fixedURL(for: name)
+    /// Finds an executable with this service's search paths and environment.
+    private func resolveBinary(named name: String) -> URL? {
+        Self.binURL(for: name, searchPaths: binSearchPaths, pathEnvironment: pathEnvironment)
+    }
+
+    static func binURL(
+        for name: String,
+        searchPaths: [String] = defaultBinSearchPaths,
+        pathEnvironment: [String: String]? = nil
+    ) -> URL? {
+        resolveURL(for: name, pathEnvironment: pathEnvironment)
+            ?? fixedURL(for: name, searchPaths: searchPaths)
     }
 
     /// Scans PATH for an executable.
-    static func resolveURL(for name: String) -> URL? {
+    static func resolveURL(for name: String, pathEnvironment: [String: String]? = nil) -> URL? {
         let path = pathEnvironment?["PATH"] ?? ProcessInfo.processInfo.environment["PATH"] ?? ""
         for dir in path.split(separator: ":") {
             let url = URL(fileURLWithPath: String(dir)).appendingPathComponent(name)
@@ -163,9 +173,8 @@ struct StoreDependencyService {
     }
 
     /// Scans only the fixed search paths, never PATH.
-    static func fixedURL(for name: String) -> URL? {
-        let paths = testBinSearchPaths ?? binSearchPaths
-        for dir in paths {
+    static func fixedURL(for name: String, searchPaths: [String] = defaultBinSearchPaths) -> URL? {
+        for dir in searchPaths {
             let url = URL(fileURLWithPath: dir).appendingPathComponent(name)
             if FileManager.default.isExecutableFile(atPath: url.path) {
                 return url
@@ -191,7 +200,7 @@ struct StoreDependencyService {
             )
         }
 
-        guard let brew = Self.binURL(for: "brew") else {
+        guard let brew = resolveBinary(named: "brew") else {
             return StoreDependencyInstallResult(
                 name: dep.name,
                 status: .unknownBecauseBrewAbsent,
@@ -236,12 +245,6 @@ struct StoreDependencyService {
         )
     }
 
-    // MARK: - Re-check after install
-
-    /// Re-checks a dependency after install.
-    func recheck(_ dep: StoreDependency) async -> StoreDependencyPresence {
-        await presence(of: dep)
-    }
 }
 
 /// A thread-safe box for the output of a command.

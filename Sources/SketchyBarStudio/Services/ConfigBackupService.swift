@@ -59,16 +59,10 @@ struct ConfigBackupService {
     }
 
     private func relativePath(for fileURL: URL, rootURL: URL) throws -> String {
-        for root in [rootURL, rootURL.resolvingSymlinksInPath()] {
-            let rootPath = root.standardizedFileURL.path
-            let filePath = fileURL.standardizedFileURL.path
-            let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-
-            guard filePath.hasPrefix(prefix) else { continue }
-            return String(filePath.dropFirst(prefix.count))
+        guard let relativePath = ConfigPath.relativePath(of: fileURL, from: rootURL) else {
+            throw ConfigBackupError.fileOutsideRoot(fileURL.path)
         }
-
-        throw ConfigBackupError.fileOutsideRoot(fileURL.path)
+        return relativePath
     }
 }
 

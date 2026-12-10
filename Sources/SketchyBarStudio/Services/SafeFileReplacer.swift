@@ -11,7 +11,7 @@ struct SafeFileReplacer {
         self.appSupportRoot = appSupportRoot ?? Self.defaultAppSupportRoot(fileManager: fileManager)
     }
 
-    private static func defaultAppSupportRoot(fileManager: FileManager) -> URL {
+    static func defaultAppSupportRoot(fileManager: FileManager) -> URL {
         let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
         return support.appendingPathComponent("SketchyBarStudio")
@@ -36,11 +36,15 @@ struct SafeFileReplacer {
         fileManager.fileExists(atPath: url.path) || isSymlink(url)
     }
 
+    /// True when `candidate` is strictly inside `parent`.
+    ///
+    /// Same policy as `ConfigPath.isInside`: both paths are standardized and
+    /// neither is symlink-resolved, but the parent is also tried resolved, so a
+    /// candidate found through the resolved root counts as inside a root that
+    /// is a symlink (the usual `~/.config/sketchybar` into a dotfiles repo).
+    /// That matches the containment rule `ConfigBackupService` applies.
     func isDescendant(_ candidate: URL, of parent: URL) -> Bool {
-        let parentComponents = parent.standardizedFileURL.pathComponents
-        let candidateComponents = candidate.standardizedFileURL.pathComponents
-        return candidateComponents.count > parentComponents.count
-            && candidateComponents.starts(with: parentComponents)
+        ConfigPath.isInside(candidate, root: parent)
     }
 
     /// Writes `contents` atomically. A symlinked file keeps its link: the
@@ -188,7 +192,7 @@ struct SafeFileReplacer {
     /// displaced copy inside it is gone.
     private func removeEmptyDisplacedDirectory(_ displaced: URL) {
         let directory = displaced.deletingLastPathComponent()
-        guard directory.path.hasPrefix(appSupportRoot.path) else { return }
+        guard isDescendant(directory, of: appSupportRoot) else { return }
         guard let contents = try? fileManager.contentsOfDirectory(atPath: directory.path),
               contents.isEmpty else {
             return

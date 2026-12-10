@@ -229,7 +229,6 @@ enum SbarLuaItemParser {
             }
             values.append(
                 StructuredItemValue(
-                    alias: alias,
                     keyPath: path,
                     rawValue: entry.text,
                     value: Self.value(of: entry),

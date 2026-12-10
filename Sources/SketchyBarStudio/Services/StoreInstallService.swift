@@ -61,13 +61,7 @@ struct StoreManifestStore {
 
     init(fileManager: FileManager = .default, appSupportRoot: URL? = nil) {
         self.fileManager = fileManager
-        self.appSupportRoot = appSupportRoot ?? Self.defaultAppSupportRoot(fileManager: fileManager)
-    }
-
-    private static func defaultAppSupportRoot(fileManager: FileManager) -> URL {
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("SketchyBarStudio")
+        self.appSupportRoot = appSupportRoot ?? SafeFileReplacer.defaultAppSupportRoot(fileManager: fileManager)
     }
 
     func manifestURL(forConfigRoot root: URL) -> URL {
@@ -152,6 +146,16 @@ struct StoreInstallOutcome {
     let loader: StoreLoaderOutcome?
 }
 
+/// One additional plugin file, fetched before the install starts.
+/// `relativePath` is repository-rooted: one leading `plugins/` component
+/// is stripped and the rest is preserved under the plugin directory, so
+/// `plugins/helper.sh` lands beside the primary file, `items/x.sh` stays
+/// `items/x.sh`, and `a/x.lua` and `b/x.lua` stay different files.
+struct StorePluginFile: Hashable {
+    let relativePath: String
+    let contents: Data
+}
+
 struct StoreInstallService {
     static let pluginDirectoryName = "plugins"
 
@@ -164,18 +168,12 @@ struct StoreInstallService {
 
     init(fileManager: FileManager = .default, appSupportRoot: URL? = nil) {
         self.fileManager = fileManager
-        let supportRoot = appSupportRoot ?? Self.defaultAppSupportRoot(fileManager: fileManager)
+        let supportRoot = appSupportRoot ?? SafeFileReplacer.defaultAppSupportRoot(fileManager: fileManager)
         self.replacer = SafeFileReplacer(fileManager: fileManager, appSupportRoot: supportRoot)
         self.backup = ConfigBackupService(fileManager: fileManager)
         self.activation = ConfigActivationService()
         self.profiles = ProfileArchiveService(fileManager: fileManager, appSupportRoot: supportRoot)
         self.manifest = StoreManifestStore(fileManager: fileManager, appSupportRoot: supportRoot)
-    }
-
-    private static func defaultAppSupportRoot(fileManager: FileManager) -> URL {
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("SketchyBarStudio")
     }
 
     func records(configRoot: URL, configID: String) throws -> [StoreInstallRecord] {
@@ -184,10 +182,13 @@ struct StoreInstallService {
 
     /// Writes the plugin file(s) into `plugins/<entry id>/`, then adds one loader line.
     /// The caller has already shown the bytes and collected the licence
-    /// acknowledgement.
+    /// acknowledgement. Extras and the primary file are one write set:
+    /// every file is backed up or removed again if the install fails, and
+    /// the manifest is written last.
     func installPlugin(
         _ entry: StoreEntry,
         contents: Data,
+        extraFiles: [StorePluginFile] = [],
         configRoot: URL,
         configID: String
     ) throws -> StoreInstallOutcome {
@@ -199,28 +200,80 @@ struct StoreInstallService {
         }
 
         let root = configRoot.standardizedFileURL
-        let isMultiFile = !entry.files.isEmpty
+        let isMultiFile = !entry.files.isEmpty || !extraFiles.isEmpty
         let directory = isMultiFile
             ? root.appendingPathComponent(Self.pluginDirectoryName, isDirectory: true).appendingPathComponent(entry.id, isDirectory: true)
             : root.appendingPathComponent(Self.pluginDirectoryName, isDirectory: true)
-        try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
 
+        // Resolve and validate every destination before the first write, so
+        // an unsafe extra path cannot leave a partial install behind.
         let entryDestination = try replacer.containedChild(named: entryFileName, of: directory)
-        let entryTarget = replacer.resolvedFileURL(for: entryDestination)
-
-        var existingPermissions: NSNumber?
-        if fileManager.fileExists(atPath: entryTarget.path) {
-            existingPermissions = (try? fileManager.attributesOfItem(atPath: entryTarget.path))?[.posixPermissions] as? NSNumber
-            _ = try backup.backup(fileURL: entryDestination, rootURL: root)
+        var writes: [PluginFileWrite] = []
+        for extra in extraFiles {
+            writes.append(PluginFileWrite(
+                destination: try validatedPluginDestination(extra.relativePath, in: directory),
+                contents: extra.contents
+            ))
         }
-
-        try contents.write(to: entryTarget, options: .atomic)
-        if let existingPermissions {
-            try? fileManager.setAttributes([.posixPermissions: existingPermissions], ofItemAtPath: entryTarget.path)
+        writes.append(PluginFileWrite(destination: entryDestination, contents: contents))
+        // The catalogue lists the primary file again among the entry files
+        // for some entries (e.g. plugins/brightness.sh beside a primary
+        // items/brightness.sh), so a stripped extra can land exactly on
+        // the primary destination. Same destination with identical bytes
+        // is one file listed twice: keep the first write. Same destination
+        // with different bytes is a real conflict and still refuses.
+        var dedupedWrites: [PluginFileWrite] = []
+        dedupedWrites.reserveCapacity(writes.count)
+        for candidate in writes {
+            if let existing = dedupedWrites.firstIndex(where: { $0.destination.path == candidate.destination.path }) {
+                guard dedupedWrites[existing].contents == candidate.contents else {
+                    throw StoreError.invalidEntry("Multi-file entry has duplicate file paths.")
+                }
+                continue
+            }
+            dedupedWrites.append(candidate)
         }
+        writes = dedupedWrites
+        let absentDirectories = absentDirectories(for: writes.map(\.destination), upTo: root)
 
-        // Multi-file extras are written by the caller (StoreModel.install) after
-        // this method returns. This method writes the primary file only.
+        var written: [WrittenPluginFile] = []
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            for write in writes {
+                try fileManager.createDirectory(
+                    at: write.destination.deletingLastPathComponent(),
+                    withIntermediateDirectories: true
+                )
+                let resolvedTarget = replacer.resolvedFileURL(for: write.destination)
+                var isDirectory: ObjCBool = false
+                let targetExists = fileManager.fileExists(atPath: resolvedTarget.path, isDirectory: &isDirectory)
+                let replacedExistingFile = targetExists && !isDirectory.boolValue
+                var originalContents: Data?
+                var backupURL: URL?
+                var existingPermissions: NSNumber?
+                if replacedExistingFile {
+                    existingPermissions = (try? fileManager.attributesOfItem(atPath: resolvedTarget.path))?[.posixPermissions] as? NSNumber
+                    originalContents = try? Data(contentsOf: resolvedTarget)
+                    backupURL = try backup.backup(fileURL: write.destination, rootURL: root)
+                }
+                written.append(WrittenPluginFile(
+                    destination: write.destination,
+                    resolvedTarget: resolvedTarget,
+                    wasDirectory: isDirectory.boolValue,
+                    replacedExistingFile: replacedExistingFile,
+                    originalContents: originalContents,
+                    backupURL: backupURL,
+                    existingPermissions: existingPermissions
+                ))
+                try replacer.writeAtomicallyPreservingSymlinks(write.contents, to: write.destination)
+                if let existingPermissions {
+                    try? fileManager.setAttributes([.posixPermissions: existingPermissions], ofItemAtPath: resolvedTarget.path)
+                }
+            }
+        } catch {
+            rollbackPluginWrites(written, absentDirectories: absentDirectories)
+            throw error
+        }
 
         let relativePath = isMultiFile
             ? "\(Self.pluginDirectoryName)/\(entry.id)/\(entryFileName)"
@@ -243,14 +296,24 @@ struct StoreInstallService {
         do {
             try manifest.append(record, configRoot: root, configID: configID)
         } catch {
-            // The file and the loader line are already on disk. A manifest
+            // The files and the loader line are already on disk. A manifest
             // that cannot be written must not leave an install the app
-            // cannot see, so both are put back before the error escapes.
-            try? fileManager.removeItem(at: entryTarget)
-            if isMultiFile {
-                try? fileManager.removeItem(at: directory)
+            // cannot see, so all of it is put back before the error escapes.
+            // If the loader rollback also fails, surface both failures
+            // instead of hiding the leftover loader line.
+            var rollbackError: Error?
+            do {
+                try rollbackLoader(loader, root: root)
+            } catch {
+                rollbackError = error
             }
-            try? rollbackLoader(loader, root: root)
+            rollbackPluginWrites(written, absentDirectories: absentDirectories)
+            // Sibling: ConfigActivationService.restore (phase-2 catch) — same rollbackIncomplete contract, different domain (plugin/loader writes vs entrypoint restore).
+            if let rollbackError {
+                throw ActivationUpdateError.rollbackIncomplete(
+                    "\(error.localizedDescription); rollback: \(rollbackError.localizedDescription)"
+                )
+            }
             throw error
         }
         return StoreInstallOutcome(record: record, installedURL: entryDestination, loader: loader)
@@ -296,7 +359,14 @@ struct StoreInstallService {
             installedAt: .now
         )
         let root = configRoot.standardizedFileURL
-        try manifest.append(record, configRoot: root, configID: configID)
+        do {
+            try manifest.append(record, configRoot: root, configID: configID)
+        } catch {
+            // The profile is already on disk. A manifest that cannot be
+            // written must not leave an invisible profile behind.
+            try? fileManager.removeItem(at: profileURL)
+            throw error
+        }
         return StoreInstallOutcome(record: record, installedURL: profileURL, loader: nil)
     }
 
@@ -365,23 +435,6 @@ struct StoreInstallService {
         }
     }
 
-    // MARK: - Loader line
-
-    /// `require("plugins.datetime")` for a Lua file,
-    /// `source "$CONFIG_DIR/plugins/x.sh"` for a shell file.
-    static func loaderLine(forFileNamed fileName: String) -> String? {
-        let nsName = fileName as NSString
-        let base = nsName.deletingPathExtension
-        switch nsName.pathExtension.lowercased() {
-        case "lua":
-            return "require(\"plugins.\(base)\")"
-        case "sh", "bash", "zsh":
-            return "source \"$CONFIG_DIR/plugins/\(fileName)\""
-        default:
-            return nil
-        }
-    }
-
     private func insertLoaderLine(for relativePath: String, root: URL) -> StoreLoaderOutcome {
         // The loader path is the relative path with the leading "plugins/"
         // stripped, so a multi-file plugin at plugins/<id>/<file> becomes
@@ -413,7 +466,7 @@ struct StoreInstallService {
               let text = try? String(contentsOf: entrypoint, encoding: .utf8) else {
             return .manual(
                 line: line,
-                reason: "No init.lua or sketchybarrc entrypoint was found, so the line must be added by hand."
+                reason: "No entrypoint was found, so the line must be added by hand."
             )
         }
 
@@ -446,9 +499,25 @@ struct StoreInstallService {
     }
 
     private func entrypoint(in root: URL) -> URL? {
-        ["init.lua", "sketchybarrc", ".sketchybarrc"]
+        ConfigGraphService.entrypointNames
             .map { root.appendingPathComponent($0) }
             .first { fileManager.fileExists(atPath: $0.path) }
+    }
+
+    private struct PluginFileWrite {
+        let destination: URL
+        let contents: Data
+    }
+
+    /// State of one destination before it was overwritten, for rollback.
+    private struct WrittenPluginFile {
+        let destination: URL
+        let resolvedTarget: URL
+        let wasDirectory: Bool
+        let replacedExistingFile: Bool
+        let originalContents: Data?
+        let backupURL: URL?
+        let existingPermissions: NSNumber?
     }
 
     private struct LoaderRevertPlan {
@@ -461,11 +530,11 @@ struct StoreInstallService {
     private func loaderRevertPlan(_ edit: StoreLoaderEdit, root: URL) throws -> LoaderRevertPlan {
         let url = try validatedRelativeURL(edit.entrypointPath, root: root)
         let data = try Data(contentsOf: url)
-        let mark = data.starts(with: [0xEF, 0xBB, 0xBF]) ? "\u{FEFF}" : ""
+        let mark = ByteOrderMark.mark(of: data)
         guard let text = String(data: data, encoding: .utf8) else {
             throw StoreError.unsupportedContent
         }
-        let contents = text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text
+        let contents = ByteOrderMark.stripping(from: text)
         var lines = contents.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         let matches = lines.indices.filter {
             lines[$0].trimmingCharacters(in: .whitespaces) == edit.line.trimmingCharacters(in: .whitespaces)
@@ -489,20 +558,56 @@ struct StoreInstallService {
     // MARK: - Path checks
 
     private func validatedRelativeURL(_ relativePath: String, root: URL) throws -> URL {
+        try validatedContainedURL(
+            relativePath,
+            effectiveRelativePath: relativePath,
+            root: root,
+            rejectDotAndEmptyComponents: false
+        ) { StoreInstallError.manifestTampered($0) }
+    }
+
+    /// Containment-checked destination for an extra file. Catalogue paths
+    /// are repository-rooted, so one leading `plugins/` component is
+    /// stripped and the remainder is preserved: `plugins/helper.sh` lands
+    /// beside the primary file, other paths keep every component.
+    private func validatedPluginDestination(_ relativePath: String, in directory: URL) throws -> URL {
+        // Catalogue paths are repository-rooted, and upstream helpers sit
+        // under `plugins/` in their repo while addressing siblings via
+        // `$DIR/plugins/<name>` from this plugin's folder. Drop exactly
+        // one leading `plugins/` component; keep all other paths verbatim.
+        let effectiveRelativePath = relativePath.hasPrefix("plugins/")
+            ? String(relativePath.dropFirst("plugins/".count))
+            : relativePath
+        return try validatedContainedURL(
+            relativePath,
+            effectiveRelativePath: effectiveRelativePath,
+            root: directory,
+            rejectDotAndEmptyComponents: true
+        ) { _ in StoreError.invalidEntry("Multi-file entry has an unsafe path: \(relativePath)") }
+    }
+
+    private func validatedContainedURL(
+        _ relativePath: String,
+        effectiveRelativePath: String,
+        root: URL,
+        rejectDotAndEmptyComponents: Bool,
+        makeError: (String) -> Error
+    ) throws -> URL {
         guard !relativePath.isEmpty,
               !relativePath.hasPrefix("/"),
               !relativePath.contains("\\"),
               !relativePath.contains("\0") else {
-            throw StoreInstallError.manifestTampered("an absolute or empty path")
+            throw makeError("an absolute or empty path")
         }
-        let components = relativePath.split(separator: "/", omittingEmptySubsequences: false)
-        guard !components.isEmpty, !components.contains("..") else {
-            throw StoreInstallError.manifestTampered("a path with .. components")
+        let components = effectiveRelativePath.split(separator: "/", omittingEmptySubsequences: false)
+        guard !components.isEmpty,
+              !components.contains(".."),
+              !(rejectDotAndEmptyComponents && (components.contains(".") || components.contains(""))) else {
+            throw makeError("a path with .. components")
         }
-
-        let url = root.appendingPathComponent(relativePath).standardizedFileURL
+        let url = root.appendingPathComponent(effectiveRelativePath).standardizedFileURL
         guard replacer.isDescendant(url, of: root) else {
-            throw StoreInstallError.manifestTampered("a path outside the config folder")
+            throw makeError("a path outside the config folder")
         }
         return url
     }
@@ -513,13 +618,61 @@ struct StoreInstallService {
         }
         let url = URL(fileURLWithPath: absolutePath).standardizedFileURL
         let profilesRoot = profiles.profilesRoot(for: configID).standardizedFileURL
-        guard url.deletingLastPathComponent().pathComponents == profilesRoot.pathComponents else {
+        // A profile path is a file directly in the profile folder.
+        guard let relative = ConfigPath.relativePath(of: url, from: profilesRoot),
+              !relative.contains("/") else {
             throw StoreInstallError.manifestTampered("a profile path outside the profile folder")
         }
         return url
     }
 
     // MARK: - Helpers
+
+    /// Directories missing before the install, deepest first, so rollback
+    /// can remove the ones this call created and no others.
+    private func absentDirectories(for destinations: [URL], upTo boundary: URL) -> [URL] {
+        let boundary = boundary.standardizedFileURL
+        var result: [URL] = []
+        var seen = Set<String>()
+        for destination in destinations {
+            var current = destination.standardizedFileURL.deletingLastPathComponent()
+            while ConfigPath.relativePath(of: current, from: boundary) != nil {
+                if replacer.itemExists(at: current) { break }
+                if seen.insert(current.path).inserted {
+                    result.append(current)
+                }
+                current = current.deletingLastPathComponent()
+            }
+        }
+        return result.sorted { $0.pathComponents.count > $1.pathComponents.count }
+    }
+
+    /// Puts every file written by one install call back: overwritten files
+    /// get their original bytes back, created files are removed (through a
+    /// symlink, its target is removed so the link itself survives).
+    private func rollbackPluginWrites(_ written: [WrittenPluginFile], absentDirectories: [URL]) {
+        for file in written.reversed() {
+            if file.wasDirectory { continue }
+            if file.replacedExistingFile {
+                if let originalContents = file.originalContents {
+                    try? replacer.writeAtomicallyPreservingSymlinks(originalContents, to: file.destination)
+                } else if let backupURL = file.backupURL, let data = try? Data(contentsOf: backupURL) {
+                    try? replacer.writeAtomicallyPreservingSymlinks(data, to: file.destination)
+                }
+                // The atomic restore lands with default permissions, the
+                // same loss the success path repairs: put the pre-install
+                // mode back so an executable stays executable after rollback.
+                if let existingPermissions = file.existingPermissions {
+                    try? fileManager.setAttributes([.posixPermissions: existingPermissions], ofItemAtPath: file.resolvedTarget.path)
+                }
+            } else {
+                try? fileManager.removeItem(at: file.resolvedTarget)
+            }
+        }
+        for directory in absentDirectories {
+            try? fileManager.removeItem(at: directory)
+        }
+    }
 
     static func pluginFileName(from path: String) -> String? {
         let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

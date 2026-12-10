@@ -44,7 +44,7 @@ struct ConfigValidator: Sendable {
         for file in SketchyBarConfigLocator().configFiles(in: root) {
             let ext = file.pathExtension.lowercased()
             let contents = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
-            let isLua = ext == "lua" || LuaSourceDetection.isLua(contents)
+            let isLua = LuaSourceDetection.isLuaFile(at: file, contents: contents)
             let isShell = ext == "sh" || ext == "bash" || ext == "zsh" || (!isLua && ext.isEmpty)
 
             if isLua {
@@ -180,7 +180,7 @@ struct ConfigValidator: Sendable {
         guard let contents = try? String(contentsOf: file, encoding: .utf8) else { return [] }
 
         var diagnostics: [ConfigDiagnostic] = []
-        let lines = LineMap(contents)
+        let lines = SourceLineMap(contents)
 
         if let line = Self.unbalancedLine(in: contents) {
             diagnostics.append(
@@ -207,7 +207,7 @@ struct ConfigValidator: Sendable {
                 if kind == "item" {
                     let alias = names.count > 1 ? names[1] : ""
                     if !alias.isEmpty {
-                        let line = lines.line(for: call.range.start)
+                        let line = lines.lineNumber(atCharacterOffset: call.range.start)
                         aliases.append(AliasDeclaration(alias: alias, file: file, line: line))
                     }
                 }
@@ -273,7 +273,7 @@ struct ConfigValidator: Sendable {
     private func optionDiagnostics(
         table: LuaTable,
         file: URL,
-        lines: LineMap,
+        lines: SourceLineMap,
         isItemTable: Bool,
         isBarTable: Bool = false
     ) -> [ConfigDiagnostic] {
@@ -284,7 +284,7 @@ struct ConfigValidator: Sendable {
             guard !entry.path.isEmpty else { continue }
             let path = entry.path.joined(separator: ".")
             let keyPath = isBarTable ? SketchyBarOptionCatalog.barKeyPath(for: path) : path
-            let line = lines.line(for: entry.keyRange.start)
+            let line = lines.lineNumber(atCharacterOffset: entry.keyRange.start)
 
             // The same option twice in one table. The last value wins and
             // the first one is lost.
@@ -362,7 +362,7 @@ struct ConfigValidator: Sendable {
 
             let first = declarations[0]
             let locations = declarations.map {
-                "\(relativePath($0.file, root: root)):\($0.line)"
+                "\(ConfigPath.relativePath(of: $0.file, from: root) ?? $0.file.lastPathComponent):\($0.line)"
             }
 
             diagnostics.append(
@@ -499,7 +499,7 @@ struct ConfigValidator: Sendable {
 
     /// The words that SketchyBar reads as true or as false.
     private static func isBooleanWord(_ value: String) -> Bool {
-        ["true", "false", "yes", "no", "1", "0"].contains(value.lowercased())
+        SketchyBarBoolean.booleanWords.contains(value.lowercased())
     }
 
     /// The known name that is closest to the given name, when it is close
@@ -573,11 +573,9 @@ struct ConfigValidator: Sendable {
     private static func isItemFile(_ file: URL, root: URL) -> Bool {
         if file.lastPathComponent.lowercased().hasPrefix("item") { return true }
 
-        let rootComponents = root.standardizedFileURL.pathComponents
-        let fileComponents = file.standardizedFileURL.pathComponents
-        guard fileComponents.count > rootComponents.count else { return false }
+        guard let relative = ConfigPath.relativePath(of: file, from: root) else { return false }
 
-        for component in fileComponents.dropFirst(rootComponents.count).dropLast() {
+        for component in relative.split(separator: "/").dropLast() {
             let name = component.lowercased()
             if name == "items" || name == "item" { return true }
         }
@@ -585,14 +583,6 @@ struct ConfigValidator: Sendable {
         return false
     }
 
-    /// The path of a file inside the config.
-    private static func relativePath(_ url: URL, root: URL) -> String {
-        let rootPath = root.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard path.hasPrefix(prefix) else { return url.lastPathComponent }
-        return String(path.dropFirst(prefix.count))
-    }
 
     // MARK: - Brackets
 
@@ -622,7 +612,7 @@ struct ConfigValidator: Sendable {
             } else {
                 let character = characters[index]
                 if character == "\"" || character == "'" {
-                    next = endOfQuotedString(characters, from: index, quote: character)
+                    next = QuotedStringScanner.endOfQuotedString(characters, from: index, quote: character)
                 } else if character == "{" || character == "[" || character == "(" {
                     stack.append((character, line))
                 } else if character == "}" || character == "]" || character == ")" {
@@ -649,27 +639,6 @@ struct ConfigValidator: Sendable {
         case "(": return close == ")"
         default: return false
         }
-    }
-
-    /// The index after a quoted string. A string that is never closed covers
-    /// the rest of the file.
-    private static func endOfQuotedString(
-        _ characters: [Character],
-        from start: Int,
-        quote: Character
-    ) -> Int {
-        var index = start + 1
-        while index < characters.count {
-            if characters[index] == "\\" {
-                index += 2
-                continue
-            }
-            if characters[index] == quote {
-                return index + 1
-            }
-            index += 1
-        }
-        return characters.count
     }
 
     // MARK: - Order
@@ -709,42 +678,3 @@ private struct AliasDeclaration {
     let line: Int
 }
 
-/// The line of every character offset of a file.
-private struct LineMap {
-    private let starts: [Int]
-
-    init(_ source: String) {
-        var starts = [0]
-        var previousWasCarriageReturn = false
-        for (index, character) in source.enumerated() {
-            if character == "\n", previousWasCarriageReturn {
-                previousWasCarriageReturn = false
-                continue
-            }
-            if character.isNewline {
-                starts.append(index + 1)
-            }
-            previousWasCarriageReturn = character == "\r"
-        }
-        self.starts = starts
-    }
-
-    /// The line the offset sits on.
-    func line(for offset: Int) -> Int {
-        var low = 0
-        var high = starts.count - 1
-        var line = 0
-
-        while low <= high {
-            let middle = (low + high) / 2
-            if starts[middle] <= offset {
-                line = middle
-                low = middle + 1
-            } else {
-                high = middle - 1
-            }
-        }
-
-        return line + 1
-    }
-}

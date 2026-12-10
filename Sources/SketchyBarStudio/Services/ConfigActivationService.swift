@@ -87,7 +87,9 @@ struct ConfigActivationService {
         var matchesByFile: [String: [ActivationMatch]] = [:]
         var ambiguities: [AmbiguousLoaderReference] = []
 
-        for entrypoint in entrypoints(in: rootURL) {
+        let entrypointURLs = ConfigGraphService.entrypoints(in: rootURL)
+            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        for entrypoint in entrypointURLs {
             guard let contents = try? readText(entrypoint) else { continue }
             let isLua = LuaSourceDetection.isLua(contents)
 
@@ -398,39 +400,92 @@ struct ConfigActivationService {
     /// Puts the previous content back on every entrypoint an activation
     /// change touched.
     ///
-    /// The write goes through the same guards as every other loader write:
-    /// the file must still hold the content the change produced, a backup is
-    /// made first, and a symlinked file keeps its link. Every file is
-    /// checked before any file is written, so a change that cannot be
-    /// applied does not leave half of the loaders changed.
+    /// The restore runs in two phases. Phase 1 reads every entrypoint,
+    /// checks that it still holds the content the change produced, plans
+    /// the restored contents for each, and checks that every file lies
+    /// inside the config root, so
+    /// the backup in phase 2 cannot refuse it. Phase 1 writes nothing and
+    /// throws the first failure it finds, so a change that cannot be
+    /// applied leaves every entrypoint untouched.
+    ///
+    /// Phase 2 then backs up and writes each entrypoint in order, through
+    /// the same guards as every other loader write: the file is read again
+    /// immediately before its write, a backup is made first, and a
+    /// symlinked file keeps its link. If a phase 2 write fails,
+    /// entrypoints already written are put back to the content they held
+    /// before the restore, which is the content their phase 2 backups
+    /// hold. That rollback is best effort: a failure to roll back is
+    /// reported as `rollbackIncomplete` together with the original error.
     func restore(_ changes: [ActivationChange], rootURL: URL) throws {
-        var failures: [String] = []
+        // Phase 1: read and validate everything, write nothing.
+        var planned: [(change: ActivationChange, restoredContents: String)] = []
         for change in changes {
-            do {
-                let contents = try readText(change.entrypointURL)
-                guard contents == change.newContents else {
-                    throw ActivationUpdateError.referenceChanged(change.entrypointURL)
-                }
-                _ = try backupService.backup(fileURL: change.entrypointURL, rootURL: rootURL)
-                let finalText = try readTextWithMark(change.entrypointURL)
-                guard finalText.contents == change.newContents else {
-                    throw ActivationUpdateError.referenceChanged(change.entrypointURL)
-                }
-                // The byte-order mark is not part of the parsed text, so it is
-                // put back here.
-                try replacer.writeAtomicallyPreservingSymlinks(
-                    finalText.mark + change.previousContents,
-                    to: change.entrypointURL
-                )
-            } catch {
-                // One entrypoint that changed on disk must not stop the
-                // others from being put back. The failure is reported after
-                // the best effort.
-                failures.append("\(change.entrypointURL.lastPathComponent): \(error.localizedDescription)")
+            let text = try readTextWithMark(change.entrypointURL)
+            guard text.contents == change.newContents else {
+                throw ActivationUpdateError.referenceChanged(change.entrypointURL)
             }
+            // Same inside-root rule ConfigBackupService.backup applies,
+            // checked now so phase 2 cannot fail a backup after earlier
+            // entrypoints were already written.
+            try assertInsideConfigRoot(change.entrypointURL, rootURL: rootURL)
+            planned.append((change, change.previousContents))
         }
-        if !failures.isEmpty {
-            throw ActivationUpdateError.rollbackIncomplete(failures.joined(separator: "; "))
+
+        // Phase 2: back up and write each entrypoint in order.
+        var written: [ActivationChange] = []
+        do {
+            for item in planned {
+                _ = try backupService.backup(
+                    fileURL: item.change.entrypointURL,
+                    rootURL: rootURL
+                )
+                let current = try readTextWithMark(item.change.entrypointURL)
+                guard current.contents == item.change.newContents else {
+                    throw ActivationUpdateError.referenceChanged(item.change.entrypointURL)
+                }
+                // The byte-order mark is not part of the parsed text, so it
+                // is put back here.
+                try replacer.writeAtomicallyPreservingSymlinks(
+                    current.mark + item.restoredContents,
+                    to: item.change.entrypointURL
+                )
+                written.append(item.change)
+            }
+        } catch {
+            // Put entrypoints written so far back to the content they held
+            // before the restore. No backup is taken here: the phase 2
+            // backup already holds that content, and backing up again
+            // would overwrite it with the restored text.
+            var rollbackFailures: [String] = []
+            for change in written.reversed() {
+                do {
+                    let current = try readTextWithMark(change.entrypointURL)
+                    guard current.contents == change.previousContents else {
+                        throw ActivationUpdateError.referenceChanged(change.entrypointURL)
+                    }
+                    try replacer.writeAtomicallyPreservingSymlinks(
+                        current.mark + change.newContents,
+                        to: change.entrypointURL
+                    )
+                } catch {
+                    rollbackFailures.append("\(change.entrypointURL.lastPathComponent): \(error.localizedDescription)")
+                }
+            }
+            // Sibling: StoreInstallService.installPlugin (manifest-append catch) — same rollbackIncomplete contract, different domain (entrypoint restore vs plugin/loader writes).
+            if !rollbackFailures.isEmpty {
+                throw ActivationUpdateError.rollbackIncomplete(
+                    "\(error.localizedDescription); rollback: \(rollbackFailures.joined(separator: "; "))"
+                )
+            }
+            throw error
+        }
+    }
+
+    /// Throws when `fileURL` lies outside `rootURL`, following the same
+    /// prefix rule `ConfigBackupService.backup` applies.
+    private func assertInsideConfigRoot(_ fileURL: URL, rootURL: URL) throws {
+        guard ConfigPath.isInside(fileURL, root: rootURL) else {
+            throw ConfigBackupError.fileOutsideRoot(fileURL.path)
         }
     }
 
@@ -515,23 +570,11 @@ struct ConfigActivationService {
     /// it, so a decoded string can never show it.
     private func readTextWithMark(_ url: URL) throws -> EntryPointText {
         let data = try Data(contentsOf: url)
-        let mark = data.starts(with: [0xEF, 0xBB, 0xBF]) ? "\u{FEFF}" : ""
+        let mark = ByteOrderMark.mark(of: data)
         guard let text = String(data: data, encoding: .utf8) else {
             throw CocoaError(.fileReadInapplicableStringEncoding)
         }
-        return EntryPointText(contents: text.strippingByteOrderMark(), mark: mark)
-    }
-
-    private func entrypoints(in rootURL: URL) -> [URL] {
-        [
-            rootURL.appendingPathComponent("init.lua"),
-            rootURL.appendingPathComponent("sketchybarrc"),
-            rootURL.appendingPathComponent(".sketchybarrc"),
-            rootURL.appendingPathComponent("init.sh"),
-            rootURL.appendingPathComponent("loader.sh")
-        ]
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
-            .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
+        return EntryPointText(contents: ByteOrderMark.stripping(from: text), mark: mark)
     }
 
     private func isCommented(_ line: String, isLua: Bool) -> Bool {
@@ -573,7 +616,7 @@ struct ConfigActivationService {
     /// in the config root: SketchyBar resolves `require("battery")` to
     /// `<root>/battery.lua`, never to `items/battery.lua`.
     private func matchTargets(fileURL: URL, rootURL: URL) -> Set<String> {
-        let relative = relativePath(for: fileURL, rootURL: rootURL)
+        let relative = ConfigPath.relativePath(of: fileURL, from: rootURL) ?? fileURL.lastPathComponent
         let noExtension = (relative as NSString).deletingPathExtension
         let dotted = noExtension.replacingOccurrences(of: "/", with: ".")
 
@@ -603,7 +646,7 @@ struct ConfigActivationService {
         let components = relative.split(separator: "/").map(String.init)
         guard components.count > 1 else { return nil }
         let last = components[components.count - 1].lowercased()
-        guard last == "init.lua" || last == "init.sh" else { return nil }
+        guard ConfigGraphService.folderInitNames.contains(last) else { return nil }
         let folder = components.dropLast().joined(separator: ".").lowercased()
         return folder.isEmpty ? nil : folder
     }
@@ -636,41 +679,22 @@ struct ConfigActivationService {
         return nil
     }
 
+    /// The names a loader target can match, folded to lower case.
+    ///
+    /// The loader text is stripped of the config root and the
+    /// config-location variables by `LoaderTarget`, then folded because the
+    /// names it is compared against (`matchTargets`) are folded too.
     private func normalizedTargetForms(_ loaderTarget: String, rootURL: URL) -> Set<String> {
-        var target = loaderTarget.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        var raw = loaderTarget.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A Lua literal can carry a shell-looking command; the old matching
+        // dropped it, so it stays dropped.
         let commandPrefixes = ["source ", ". ", "bash ", "zsh ", "sh "]
-        if let prefix = commandPrefixes.first(where: { target.hasPrefix($0) }) {
-            target.removeFirst(prefix.count)
-            target = target.trimmingCharacters(in: .whitespaces)
+        if let prefix = commandPrefixes.first(where: { raw.lowercased().hasPrefix($0) }) {
+            raw.removeFirst(prefix.count)
+            raw = raw.trimmingCharacters(in: .whitespaces)
         }
 
-        if (target.hasPrefix("\"") && target.hasSuffix("\"")) ||
-            (target.hasPrefix("'") && target.hasSuffix("'")) {
-            target = String(target.dropFirst().dropLast())
-        }
-
-        let rootPath = rootURL.standardizedFileURL.path.lowercased()
-        let rootPrefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        if target.hasPrefix(rootPrefix) {
-            target.removeFirst(rootPrefix.count)
-        }
-
-        let configPrefixes = [
-            "$config_dir/",
-            "${config_dir}/",
-            "$sketchybar_config_dir/",
-            "${sketchybar_config_dir}/",
-            "$home/.config/sketchybar/",
-            "${home}/.config/sketchybar/",
-            "~/.config/sketchybar/"
-        ]
-        if let prefix = configPrefixes.first(where: { target.hasPrefix($0) }) {
-            target.removeFirst(prefix.count)
-        }
-        while target.hasPrefix("./") {
-            target.removeFirst(2)
-        }
-
+        let target = LoaderTarget.relativeTarget(raw, rootURL: rootURL).lowercased()
         guard !target.isEmpty else { return [] }
         var forms: Set<String> = [target]
         let pathExtension = (target as NSString).pathExtension
@@ -681,39 +705,15 @@ struct ConfigActivationService {
     }
 
     private func canToggle(fileURL: URL, rootURL: URL) -> Bool {
-        let relative = relativePath(for: fileURL, rootURL: rootURL).lowercased()
-        let coreFiles: Set<String> = [
-            "init.lua",
-            "bar.lua",
-            "colors.lua",
-            "theme.lua",
-            "themes.lua",
-            "sketchybarrc",
-            ".sketchybarrc",
-            "init.sh",
-            "loader.sh"
-        ]
+        let relative = (ConfigPath.relativePath(of: fileURL, from: rootURL) ?? fileURL.lastPathComponent).lowercased()
+        let coreFiles = Set(ConfigGraphService.entrypointNames)
+            .union(["bar.lua", "colors.lua", "theme.lua", "themes.lua"])
 
         return !coreFiles.contains(relative)
     }
-
-    private func relativePath(for fileURL: URL, rootURL: URL) -> String {
-        let rootPath = rootURL.standardizedFileURL.path
-        let filePath = fileURL.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard filePath.hasPrefix(prefix) else { return fileURL.lastPathComponent }
-        return String(filePath.dropFirst(prefix.count))
-    }
-
 }
 
 private struct ActivationLookupCandidate {
     let fileURL: URL
     let targets: Set<String>
-}
-
-private extension String {
-    func strippingByteOrderMark() -> String {
-        hasPrefix("\u{FEFF}") ? String(dropFirst()) : self
-    }
 }

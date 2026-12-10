@@ -104,7 +104,6 @@ struct StoreTree {
 
     /// Files of the staged subtree, relative and sorted, for the preview.
     func fileList(fileManager: FileManager = .default) throws -> [StoreStagedFile] {
-        let rootComponents = contents.standardizedFileURL.pathComponents
         let keys: [URLResourceKey] = [.isRegularFileKey, .fileSizeKey, .isSymbolicLinkKey]
         guard let enumerator = fileManager.enumerator(
             at: contents,
@@ -118,10 +117,9 @@ struct StoreTree {
         for case let url as URL in enumerator {
             let values = try url.resourceValues(forKeys: Set(keys))
             guard values.isSymbolicLink != true, values.isRegularFile == true else { continue }
-            let components = url.standardizedFileURL.pathComponents
-            guard components.count > rootComponents.count else { continue }
+            guard let path = ConfigPath.relativePath(of: url, from: contents) else { continue }
             files.append(StoreStagedFile(
-                path: components.dropFirst(rootComponents.count).joined(separator: "/"),
+                path: path,
                 size: Int64(values.fileSize ?? 0)
             ))
         }

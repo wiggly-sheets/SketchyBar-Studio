@@ -37,19 +37,8 @@ struct ShellConfigScanner {
         // A `sketchybarrc` can hold Lua code. The Lua scanner knows the Lua
         // syntax, so the shell quoting never touches it.
         // Check extension first to avoid misrouting .sh files with "require(".
-        let ext = fileURL.pathExtension.lowercased()
-        let fileName = fileURL.lastPathComponent.lowercased()
-        let isLuaFile: Bool
-            if ext == "lua" {
-                isLuaFile = true
-            } else if ext == "sh" || ext == "bash" || ext == "zsh" {
-                isLuaFile = false
-            } else if fileName == "sketchybarrc" || fileName == ".sketchybarrc" {
-                isLuaFile = LuaSourceDetection.isLua(contents)
-            } else {
-                isLuaFile = LuaSourceDetection.isLua(contents)
-            }
-        if isLuaFile {
+        let luaFile = LuaSourceDetection.isLuaFile(at: fileURL, contents: contents)
+        if luaFile {
             return LuaConfigScanner().scan(fileURL: fileURL, contents: contents)
         }
 
@@ -157,19 +146,8 @@ struct ShellConfigScanner {
         let changedValues = values.filter { $0.draftValue != $0.originalValue && !$0.isMissingFromFile }
         guard !changedValues.isEmpty else { return }
         var contents = try String(contentsOf: fileURL, encoding: .utf8)
-        let ext = fileURL.pathExtension.lowercased()
-        let fileName = fileURL.lastPathComponent.lowercased()
-        let isLuaFile: Bool
-            if ext == "lua" {
-                isLuaFile = true
-            } else if ext == "sh" || ext == "bash" || ext == "zsh" {
-                isLuaFile = false
-            } else if fileName == "sketchybarrc" || fileName == ".sketchybarrc" {
-                isLuaFile = LuaSourceDetection.isLua(contents)
-            } else {
-                isLuaFile = LuaSourceDetection.isLua(contents)
-            }
-        if isLuaFile {
+        let luaFile = LuaSourceDetection.isLuaFile(at: fileURL, contents: contents)
+        if luaFile {
             try LuaConfigScanner().save(values: values, to: fileURL, rootURL: rootURL)
             return
         }
@@ -541,14 +519,14 @@ struct ShellConfigCommandParser {
                 }
                 warnings.append(contentsOf: dynamic.map { PreviewWarning.dynamicValue($0.key) })
                 declarations[index].properties.append(contentsOf: literal.map {
-                    value(alias: alias, key: $0.key, text: $0.value, range: $0.range)
+                    value(key: $0.key, text: $0.value, range: $0.range)
                 })
             case .defaultItem(let properties, _):
                 warnings.append(contentsOf: properties.filter(\.dynamic).map { PreviewWarning.dynamicValue($0.key) })
-                defaultValues.append(contentsOf: properties.filter { !$0.dynamic }.map { value(alias: "default", key: $0.key, text: $0.value, range: $0.range) })
+                defaultValues.append(contentsOf: properties.filter { !$0.dynamic }.map { value(key: $0.key, text: $0.value, range: $0.range) })
             case .bar(let properties, _):
                 warnings.append(contentsOf: properties.filter(\.dynamic).map { PreviewWarning.dynamicValue($0.key) })
-                barValues.append(contentsOf: properties.filter { !$0.dynamic }.map { value(alias: "bar", key: $0.key, text: $0.value, range: $0.range) })
+                barValues.append(contentsOf: properties.filter { !$0.dynamic }.map { value(key: $0.key, text: $0.value, range: $0.range) })
             }
         }
 
@@ -573,9 +551,8 @@ struct ShellConfigCommandParser {
     }
 
     /// One value of a command, in the model of the app.
-    private static func value(alias: String, key: String, text: String, range: Range<Int>) -> StructuredItemValue {
+    private static func value(key: String, text: String, range: Range<Int>) -> StructuredItemValue {
         StructuredItemValue(
-            alias: alias,
             keyPath: key,
             rawValue: text,
             value: text,

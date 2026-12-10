@@ -115,9 +115,8 @@ struct BarRenderResult: @unchecked Sendable {
     /// growing downwards from the top of the display.
     ///
     /// This is the value the C API answers
-    /// (`include/sketchybar_preview.h`), and the value the differential
-    /// test of stage 8 compares with the `bounding_rects` of
-    /// `sketchybar --query`.
+    /// (`include/sketchybar_preview.h`), and the value the pane and
+    /// golden-image tests pin.
     let itemRects: [String: CGRect]
     /// The rectangle of every item, relative to the bar, with the y
     /// growing downwards from the top of the bar.
@@ -175,10 +174,7 @@ actor BarRendererService {
 
     /// The resolved plans of the roots the pane rendered, so a draft of the
     /// app does not run the Lua of the config again.
-    ///
-    /// It is not private, so a test can tell a render that reused its
-    /// resolution from a render that ran the Lua again.
-    static let resolvedPlans = ResolvedPlanCache()
+    private static let resolvedPlans = ResolvedPlanCache()
 
     /// The biggest width of the virtual display the render accepts, in
     /// points.
@@ -269,7 +265,7 @@ actor BarRendererService {
             // gets the script of the daemon (`src/bar_item.c:428-431`), and
             // the key of the values holds it.
             let scripts = PreviewScriptRunner.scripts(of: plan, in: handle)
-            runner.noteRequest(scripts: scripts)
+            runner.touch()
             let outcome = runner.values(for: scripts, in: handle)
             warnings += outcome.warnings
             for assignment in outcome.assignments {
@@ -419,14 +415,6 @@ actor BarRendererService {
         runner.touch()
     }
 
-    /// The values the scripts of the items produced.
-    ///
-    /// The pane of the preview does not read them yet: the view may not
-    /// change in this stage. A later stage shows them in the pane.
-    var liveValues: PreviewScriptRunner.Outcome? {
-        runner.lastOutcome
-    }
-
     /// Refuses a display the render cannot draw.
     ///
     /// The width and the height of the display are the size of the bitmap
@@ -565,7 +553,7 @@ actor BarRendererService {
                                      root: URL?) -> [String: BarRenderOrigin] {
         var origins: [String: BarRenderOrigin] = [:]
         for entry in files {
-            let relative = root.map { PreviewConfigBridge.relativePath(of: entry.file.url, in: $0) }
+            let relative = root.map { ConfigPath.relativePath(of: entry.file.url, from: $0) ?? entry.file.url.lastPathComponent }
                 ?? entry.file.url.lastPathComponent
             let adds = ShellConfigCommandParser.addCommands(in: entry.contents)
             for (index, add) in adds.enumerated() where origins[add.alias] == nil {
@@ -587,15 +575,7 @@ actor BarRendererService {
     /// until another file changes. Upgrade when a config that reads such a
     /// file is common.
     private static func diskSignature(of files: [BarRenderFile]) -> Int {
-        var hasher = Hasher()
-        for file in files {
-            hasher.combine(file.url.standardizedFileURL.path)
-            let values = try? file.url.resourceValues(forKeys: [.contentModificationDateKey,
-                                                               .fileSizeKey])
-            hasher.combine(values?.contentModificationDate)
-            hasher.combine(values?.fileSize)
-        }
-        return hasher.finalize()
+        FileSignature.of(files.map(\.url))
     }
 
     /// The tree of the parser: the plan of every file is combined, so the
@@ -615,16 +595,17 @@ actor BarRendererService {
         for file in files {
             guard let contents = contents(of: file) else { continue }
             readable += 1
-            // A `.lua` file is Lua. A file without an extension, such as the
-            // `sketchybarrc` of the sketchybar-package, is decided by its
-            // text, the same way the bridge decides it.
-            let isLua = file.kind == .lua || LuaSourceDetection.isLua(contents)
+            // A `.lua` file is Lua, a shell file is not. A file without
+            // an extension, such as the `sketchybarrc` of the
+            // sketchybar-package, is decided by its text, the same way the
+            // bridge decides it.
+            let isLua = LuaSourceDetection.isLuaFile(at: file.url, contents: contents)
             if !isLua {
                 shellFiles.append((file, contents))
                 continue
             }
             let filePlan = PreviewConfigBridge.plan(forLua: contents)
-            let relative = root.map { PreviewConfigBridge.relativePath(of: file.url, in: $0) }
+            let relative = root.map { ConfigPath.relativePath(of: file.url, from: $0) ?? file.url.lastPathComponent }
                 ?? file.url.lastPathComponent
             let withOrigins = BarRenderPlan(
                 defaults: filePlan.defaults,
@@ -643,29 +624,7 @@ actor BarRendererService {
         }
 
         if !shellFiles.isEmpty {
-            // A shell config can add an item in one file and set it in
-            // another. The parser resolves a `--set` against the adds of the
-            // text it reads, so the whole shell config is read as one text.
-            let shellPlan = PreviewConfigBridge.plan(forShell: shellFiles.map(\.contents).joined(separator: "\n"))
-            let origins = shellOrigins(for: shellFiles, root: root)
-            let withOrigins = BarRenderPlan(
-                defaults: shellPlan.defaults,
-                bar: shellPlan.bar,
-                items: shellPlan.items.enumerated().map { index, item in
-                    BarRenderItemModel(alias: item.alias,
-                                       properties: item.properties,
-                                       addPosition: item.addPosition,
-                                       type: item.type,
-                                       argument: item.argument,
-                                       origin: origins[item.alias] ?? BarRenderOrigin(
-                                           file: root.map { PreviewConfigBridge.relativePath(of: shellFiles[0].file.url, in: $0) }
-                                               ?? shellFiles[0].file.url.lastPathComponent,
-                                           index: index
-                                       ))
-                },
-                warnings: shellPlan.warnings
-            )
-            combined = combined.combined(with: withOrigins)
+            combined = combined.combined(with: shellPlan(for: shellFiles, root: root))
         }
 
         // A source without a readable file paints an empty bar, so the
@@ -678,6 +637,38 @@ actor BarRendererService {
         }
 
         return combined
+    }
+
+    /// The plan of the whole shell config, read as one text.
+    ///
+    /// A shell config can add an item in one file and set it in
+    /// another. The parser resolves a `--set` against the adds of the
+    /// text it reads, so the whole shell config is read as one text.
+    /// Every item carries the origin of the file that added it.
+    ///
+    /// The live push reads its shell files the same way, so a `--set`
+    /// in one file reaches the `--add` in another file there too.
+    static func shellPlan(for shellFiles: [(file: BarRenderFile, contents: String)],
+                          root: URL?) -> BarRenderPlan {
+        let parsed = PreviewConfigBridge.plan(forShell: shellFiles.map(\.contents).joined(separator: "\n"))
+        let origins = shellOrigins(for: shellFiles, root: root)
+        return BarRenderPlan(
+            defaults: parsed.defaults,
+            bar: parsed.bar,
+            items: parsed.items.enumerated().map { index, item in
+                BarRenderItemModel(alias: item.alias,
+                                   properties: item.properties,
+                                   addPosition: item.addPosition,
+                                   type: item.type,
+                                   argument: item.argument,
+                                   origin: origins[item.alias] ?? BarRenderOrigin(
+                                       file: root.map { ConfigPath.relativePath(of: shellFiles[0].file.url, from: $0) ?? shellFiles[0].file.url.lastPathComponent }
+                                           ?? shellFiles[0].file.url.lastPathComponent,
+                                       index: index
+                                   ))
+            },
+            warnings: parsed.warnings
+        )
     }
 
     /// The text of a file: the draft of the app, or the file on disk.
@@ -699,85 +690,6 @@ actor BarRendererService {
                       y: rect.origin.y - frame.origin.y,
                       width: rect.width,
                       height: rect.height)
-    }
-}
-
-/// Keeps the resolved plan of a config root between renders.
-///
-/// The Lua of a config is expensive to run and the pane renders again on
-/// every keystroke of a draft, so the plan of a run is kept until the files
-/// of the config change on disk. The key of an entry is the root of the
-/// config, and the signature is the state of the files of the root on disk.
-///
-/// A run that fails is kept as well: a config that runs into the deadline
-/// of the sandbox would otherwise stop the pane on every keystroke. A
-/// change to a file of the config is a new signature, so a config the user
-/// fixed on disk is resolved again.
-///
-/// Only successful runs and timeout failures are cached. A timeout failure
-/// is cached to avoid hammering the sandbox on every keystroke. Other
-/// failures (syntax errors, etc.) are not cached, so a config the user
-/// fixed on disk (even with the same mtime+size) is resolved again on the
-/// next render.
-final class ResolvedPlanCache: @unchecked Sendable {
-    private struct Entry {
-        let signature: Int
-        let result: Result<BarRenderPlan, Error>
-    }
-
-    private let lock = NSLock()
-    private var entries: [String: Entry] = [:]
-    private var runsByRoot: [String: Int] = [:]
-
-    /// The plan of a root, or the result of the run that built it.
-    ///
-    /// The run happens outside of the lock, so a slow config does not hold
-    /// the cache. Two renders of the same changed root can therefore run
-    /// the Lua twice; they are the same request, so the second run only
-    /// replaces the first.
-    func plan(for root: String,
-              signature: Int,
-              run: () throws -> BarRenderPlan) throws -> BarRenderPlan {
-        if let entry = stored(root: root, signature: signature) {
-            return try entry.result.get()
-        }
-
-        let result = Result { try run() }
-
-        let shouldCache: Bool
-        switch result {
-        case .success:
-            shouldCache = true
-        case .failure(let error):
-            shouldCache = (error as? LuaConfigRunner.Failure)?.isTimeout == true
-        }
-
-        if shouldCache {
-            lock.lock()
-            runsByRoot[root, default: 0] += 1
-            entries[root] = Entry(signature: signature, result: result)
-            lock.unlock()
-        }
-
-        return try result.get()
-    }
-
-    /// The number of runs of a root that the cache did not answer.
-    ///
-    /// The app does not read it: a test reads it to tell a render that
-    /// reused its resolution from a render that ran the Lua again.
-    func runs(of root: String) -> Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return runsByRoot[root] ?? 0
-    }
-
-    /// The stored plan of a root, when the files on disk are the same.
-    private func stored(root: String, signature: Int) -> Entry? {
-        lock.lock()
-        defer { lock.unlock() }
-        guard let entry = entries[root], entry.signature == signature else { return nil }
-        return entry
     }
 }
 
@@ -881,94 +793,3 @@ struct BarRenderLayout {
     }
 }
 
-extension SketchyBarStore {
-    /// The files the preview renders for a source, in the order of the bar.
-    ///
-    /// The files of the config the app has open carry the drafts of the
-    /// app, so the preview shows the unsaved edits. Every other config and
-    /// every profile is read from disk.
-    ///
-    /// Only the files with a draft carry their text: a file without a
-    /// draft is already in the resolved config, and the app has nothing to
-    /// put on top of it.
-    func barRenderFiles(for source: BarRenderSource) -> [BarRenderFile] {
-        if case .config(let id) = source, id == selectedConfig?.id {
-            return filesInPreviewOrder
-                .filter(\.isActive)
-                .map { file in
-                    BarRenderFile(url: file.url,
-                                  kind: file.kind,
-                                  contents: hasUnsavedChanges(fileID: file.id) ? effectiveContents(for: file) : nil)
-                }
-        }
-
-        guard let root = barRenderRoot(for: source) else { return [] }
-        let locator = SketchyBarConfigLocator()
-        return locator.configFiles(in: root).compactMap { url in
-            guard let kind = locator.kind(for: url) else { return nil }
-            return BarRenderFile(url: url, kind: kind, contents: nil)
-        }
-    }
-
-    /// The folder a source renders: the folder of the config or of the
-    /// profile.
-    func barRenderRoot(for source: BarRenderSource) -> URL? {
-        switch source {
-        case .config(let id):
-            return configs.first { $0.id == id }?.url
-        case .profile(let profilePath):
-            return libraryProfiles.first { $0.profile.id == profilePath }?.profile.url
-        }
-    }
-
-    /// The files of a source in the order of the loader, when the source is
-    /// the config the app has open.
-    ///
-    /// A staged reorder is not on disk, so the render needs the order the
-    /// sidebar shows. A config or profile that is not open has no staged
-    /// order, and its Lua tree already comes in the order of its files.
-    func barRenderFileOrder(for source: BarRenderSource) -> [String]? {
-        guard case .config(let id) = source, id == selectedConfig?.id else { return nil }
-        // Without a staged order the Lua tree is already in the order of the
-        // load, which is the order of the daemon. Reordering it by the app's
-        // approximation of the loader would move items that the loader does
-        // not name.
-        guard hasStagedLoaderOrder else { return nil }
-        return filesInPreviewOrder.map {
-            PreviewConfigBridge.relativePath(of: $0.url, in: configRoot)
-        }
-    }
-
-    /// The file of the open config that declared an item of the rendered
-    /// bar, when the render knows the declaration.
-    ///
-    /// The simulation maps an item of the rendered bar back to the file the
-    /// user edits through this lookup. A file is matched by its path relative
-    /// to the root of the config; a render without a root falls back to the
-    /// file name, and only when that name is unique.
-    func configFile(for origin: BarRenderOrigin?) -> ConfigFile? {
-        guard let origin else { return nil }
-        let byPath = files.filter {
-            PreviewConfigBridge.relativePath(of: $0.url, in: configRoot) == origin.file
-        }
-        if byPath.count == 1 { return byPath[0] }
-        let byName = files.filter { $0.url.lastPathComponent == origin.file }
-        return byName.count == 1 ? byName[0] : nil
-    }
-
-    /// The value of a setting of the bar, such as `bar.height`.
-    ///
-    /// The bar values carry the `bar.` prefix, so a plain `height` of an item
-    /// is never mistaken for the height of the bar. SketchyBar applies the
-    /// last assignment of a key, so the last value wins here too.
-    func barValue(_ key: String) -> LuaEditableValue? {
-        let wanted = "bar.\(key)".lowercased()
-        var value: LuaEditableValue?
-        for file in filesInPreviewOrder where file.isActive {
-            for candidate in file.values where candidate.keyPath.lowercased() == wanted {
-                value = candidate
-            }
-        }
-        return value
-    }
-}

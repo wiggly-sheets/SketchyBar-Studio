@@ -137,29 +137,12 @@ public struct ShellDiagnosticService: Sendable {
             }
         }
 
-        // Duplicate aliases: check across all commands
-        var aliasLines: [String: [Int]] = [:]
-        let addCommands = ShellConfigCommandParser.addCommands(in: contents)
-        for (alias, line) in addCommands {
-            aliasLines[alias, default: []].append(line)
-        }
-
-        for (alias, lines) in aliasLines where lines.count > 1 {
-            let firstLine = lines[0]
-            diagnostics.append(Diagnostic(
-                id: "duplicateAlias:\(file.path):\(firstLine):\(alias)",
-                severity: .error,
-                kind: .duplicateAlias,
-                title: "Duplicate alias '\(alias)'",
-                detail: "The alias is added at lines \(lines.map(String.init).joined(separator: ", ")).",
-                fileURL: file,
-                line: firstLine,
-                keyPath: alias
-            ))
-        }
+        // A duplicate alias is reported by the validator, once for the whole
+        // config, so this service does not report it a second time.
 
         // Check for missing file references in script paths
         // Look for script= or background.script= in the parsed items
+        let lineMap = SourceLineMap(contents)
         for item in commands.items {
             for (index, value) in item.values.enumerated() {
                 if value.keyPath.hasSuffix("script") || value.keyPath.hasSuffix("background.script") {
@@ -172,7 +155,7 @@ public struct ShellDiagnosticService: Sendable {
                             title: "Missing script file '\(scriptPath)'",
                             detail: "The script path points at a file that does not exist.",
                             fileURL: file,
-                            line: value.valueStartOffset > 0 ? lineNumberAtOffset(contents, offset: value.valueStartOffset) : nil,
+                            line: value.valueStartOffset > 0 ? lineMap.lineNumber(atCharacterOffset: value.valueStartOffset) : nil,
                             keyPath: value.keyPath
                         ))
                     }
@@ -212,15 +195,9 @@ public struct ShellDiagnosticService: Sendable {
 
             guard let target = path, !target.isEmpty else { continue }
 
-            // Check if the file exists
-            let targetURL: URL
-            if target.hasPrefix("/") {
-                targetURL = URL(fileURLWithPath: target)
-            } else {
-                targetURL = file.deletingLastPathComponent().appendingPathComponent(target)
-            }
-
-            if !FileManager.default.fileExists(atPath: targetURL.path) {
+            // A path the shell builds ("$CONFIG_DIR/items/clock.sh") cannot be
+            // resolved here, so it is not a broken loader.
+            if isMissingFile(target, relativeTo: file) {
                 diagnostics.append(Diagnostic(
                     id: "brokenLoader:\(file.path):\(index + 1):\(target)",
                     severity: .error,
@@ -268,10 +245,4 @@ public struct ShellDiagnosticService: Sendable {
         return String(string[captureRange])
     }
 
-    /// Returns the 1-based line number of the character at the given offset in the source.
-    private func lineNumberAtOffset(_ source: String, offset: Int) -> Int {
-        guard offset >= 0, offset <= source.count else { return 1 }
-        let prefix = source.prefix(offset)
-        return prefix.filter { $0 == "\n" }.count + 1
-    }
 }

@@ -10,10 +10,7 @@ struct ConfigLibraryService {
     }
 
     private static func defaultLibraryURL(fileManager: FileManager) -> URL {
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support
-            .appendingPathComponent("SketchyBarStudio")
+        SafeFileReplacer.defaultAppSupportRoot(fileManager: fileManager)
             .appendingPathComponent("config-library.json")
     }
 

@@ -7,14 +7,8 @@ struct ProfileArchiveService {
 
     init(fileManager: FileManager = .default, appSupportRoot: URL? = nil) {
         self.fileManager = fileManager
-        self.appSupportRoot = appSupportRoot ?? Self.defaultAppSupportRoot(fileManager: fileManager)
+        self.appSupportRoot = appSupportRoot ?? SafeFileReplacer.defaultAppSupportRoot(fileManager: fileManager)
         self.replacer = SafeFileReplacer(fileManager: fileManager, appSupportRoot: self.appSupportRoot)
-    }
-
-    private static func defaultAppSupportRoot(fileManager: FileManager) -> URL {
-        let support = fileManager.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? fileManager.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("SketchyBarStudio")
     }
 
     func profilesRoot(for configID: String) -> URL {

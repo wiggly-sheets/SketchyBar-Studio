@@ -29,7 +29,7 @@ struct SketchyBarConfigLocator {
                 continue
             }
 
-            guard let relativePath = relativePath(of: url, from: enumeratedRoot) else {
+            guard let relativePath = ConfigPath.relativePath(of: url, from: enumeratedRoot) else {
                 continue
             }
             urls.append(rootURL.appendingPathComponent(relativePath))
@@ -53,22 +53,10 @@ struct SketchyBarConfigLocator {
     /// `items/backups` is skipped as well. The graph of the config holds
     /// the same rule, so a backup never shows up in the sidebar.
     private func isBackupDirectory(_ url: URL, rootURL: URL) -> Bool {
-        let rootPath = rootURL.standardizedFileURL.path
-        let filePath = url.standardizedFileURL.path
-        let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-        guard filePath.hasPrefix(prefix) else { return false }
-        let relativePath = String(filePath.dropFirst(prefix.count))
+        guard let relativePath = ConfigPath.relativePath(of: url, from: rootURL) else { return false }
         return relativePath.split(separator: "/").contains("backups")
     }
 
-    private func relativePath(of url: URL, from rootURL: URL) -> String? {
-        let rootComponents = rootURL.standardizedFileURL.pathComponents
-        let fileComponents = url.standardizedFileURL.pathComponents
-        guard fileComponents.starts(with: rootComponents), fileComponents.count > rootComponents.count else {
-            return nil
-        }
-        return fileComponents.dropFirst(rootComponents.count).joined(separator: "/")
-    }
 
     func kind(for url: URL) -> ConfigFileKind? {
         let name = url.lastPathComponent.lowercased()

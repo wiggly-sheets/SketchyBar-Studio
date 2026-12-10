@@ -142,14 +142,14 @@ private enum LuaTokenizer {
             }
 
             // A long string. The body of a long string is never code.
-            if character == "[", let end = endOfLongString(characters, from: index) {
+            if character == "[", let end = LuaLexing.endOfLongBracket(characters, from: index) {
                 tokens.append(LuaToken(kind: .longString, start: index, end: end, text: text(characters, from: index, to: end)))
                 index = end
                 continue
             }
 
             if character == "\"" || character == "'" {
-                let end = endOfQuotedString(characters, from: index, quote: character)
+                let end = QuotedStringScanner.endOfQuotedString(characters, from: index, quote: character)
                 tokens.append(LuaToken(kind: .string, start: index, end: end, text: text(characters, from: index, to: end)))
                 index = end
                 continue
@@ -197,59 +197,12 @@ private enum LuaTokenizer {
     private static func endOfComment(_ characters: [Character], from start: Int) -> Int {
         var index = start + 2
         if index < characters.count, characters[index] == "[" {
-            return endOfLongString(characters, from: index) ?? characters.count
+            return LuaLexing.endOfLongBracket(characters, from: index) ?? characters.count
         }
         while index < characters.count, !characters[index].isNewline {
             index += 1
         }
         return index
-    }
-
-    /// The index after a long string, or nil when the bracket does not open
-    /// one. A long string that is never closed covers the rest of the file.
-    private static func endOfLongString(_ characters: [Character], from start: Int) -> Int? {
-        var index = start + 1
-        var level = 0
-        while index < characters.count, characters[index] == "=" {
-            level += 1
-            index += 1
-        }
-        guard index < characters.count, characters[index] == "[" else { return nil }
-        index += 1
-
-        while index < characters.count {
-            guard characters[index] == "]" else {
-                index += 1
-                continue
-            }
-            var close = index + 1
-            var count = 0
-            while close < characters.count, characters[close] == "=" {
-                count += 1
-                close += 1
-            }
-            if count == level, close < characters.count, characters[close] == "]" {
-                return close + 1
-            }
-            index += 1
-        }
-        return characters.count
-    }
-
-    private static func endOfQuotedString(_ characters: [Character], from start: Int, quote: Character) -> Int {
-        var index = start + 1
-        while index < characters.count {
-            let character = characters[index]
-            if character == "\\" {
-                index += 2
-                continue
-            }
-            if character == quote {
-                return index + 1
-            }
-            index += 1
-        }
-        return characters.count
     }
 
     private static func endOfNumber(_ characters: [Character], from start: Int) -> Int {

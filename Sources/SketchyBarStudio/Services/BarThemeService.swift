@@ -251,9 +251,7 @@ struct BarThemeService {
         var files: [URL] = []
         for case let url as URL in enumerator {
             guard url.pathExtension.lowercased() == "lua" else { continue }
-            guard url.standardizedFileURL.path.hasPrefix(root.path + "/") else { continue }
-
-            let relative = url.standardizedFileURL.path.dropFirst(root.path.count + 1)
+            guard let relative = ConfigPath.relativePath(of: url, from: root) else { continue }
             guard let first = relative.split(separator: "/").first?.lowercased(),
                   first != "themes", first != "backups" else {
                 continue
@@ -288,26 +286,32 @@ struct BarThemeService {
     private func ambiguityReason(for candidates: [BarThemeSelection]) -> String {
         let paths = Set(candidates.map { $0.fileURL.standardizedFileURL.path })
         if paths.count > 1 {
-            let names = Array(Set(candidates.map { relativePath(of: $0.fileURL) })).sorted()
+            let names = Array(Set(candidates.map { ConfigPath.relativePath(of: $0.fileURL, from: configRoot) ?? $0.fileURL.lastPathComponent })).sorted()
             return "More than one file selects a theme: \(names.joined(separator: ", ")). Refusing to guess."
         }
 
-        let name = candidates.first.map { relativePath(of: $0.fileURL) } ?? "the config"
+        let name = candidates.first.map { ConfigPath.relativePath(of: $0.fileURL, from: configRoot) ?? $0.fileURL.lastPathComponent } ?? "the config"
         return "More than one literal in \(name) selects a theme. Refusing to guess."
     }
 
-    private func relativePath(of url: URL) -> String {
-        let root = configRoot.standardizedFileURL.path
-        let path = url.standardizedFileURL.path
-        guard path.hasPrefix(root + "/") else { return url.lastPathComponent }
-        return String(path.dropFirst(root.count + 1))
-    }
 
+    /// The shell entrypoint, if the config has one. A `sketchybarrc` that
+    /// holds Lua code is a Lua config, not a shell config: the kernel
+    /// honours its shebang (`LuaConfigRunner.entrypoint`), so the same
+    /// `LuaSourceDetection.isLuaFile(at:contents:)` check decides here.
+    /// An unreadable file stays a shell entrypoint, as before.
     private func shellEntrypoint() -> URL? {
         let names = ["sketchybarrc", ".sketchybarrc"]
         return names
             .map { configRoot.appendingPathComponent($0) }
-            .first { fileManager.fileExists(atPath: $0.path) }
+            .first { url in
+                guard fileManager.fileExists(atPath: url.path) else { return false }
+                if let contents = try? String(contentsOf: url, encoding: .utf8),
+                   LuaSourceDetection.isLuaFile(at: url, contents: contents) {
+                    return false
+                }
+                return true
+            }
     }
 
     private struct SelectionLiteral: Hashable {
@@ -435,6 +439,14 @@ struct BarThemeService {
             }
         }
 
+        // The theme file is written first: a pointer that names a theme file
+        // that could not be written would point at nothing.
+        var wroteThemeFile = false
+        if !replacer.itemExists(at: targetURL) {
+            try write(contents, to: targetURL, permissionsFrom: active.url)
+            wroteThemeFile = true
+        }
+
         var wrotePointer = false
         var wroteSelection = false
 
@@ -461,12 +473,6 @@ struct BarThemeService {
                 defaults.removeObject(forKey: previousPointerKey)
                 wroteSelection = true
             }
-        }
-
-        var wroteThemeFile = false
-        if !replacer.itemExists(at: targetURL) {
-            try write(contents, to: targetURL, permissionsFrom: active.url)
-            wroteThemeFile = true
         }
 
         return BarThemeApplyResult(

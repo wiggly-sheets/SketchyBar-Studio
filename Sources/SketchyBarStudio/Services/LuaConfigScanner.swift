@@ -46,11 +46,11 @@ struct LuaConfigScanner {
         let bars = declarations.bars
         guard !items.isEmpty || !bars.isEmpty else { return ([], []) }
 
-        let lineStarts = Self.lineStarts(in: contents)
+        let lineMap = SourceLineMap(contents)
         var results: [LuaEditableValue] = []
 
         for value in items.flatMap(\.values) + bars.flatMap(\.values) {
-            let lineNumber = Self.lineNumber(for: value.valueStartOffset, lineStarts: lineStarts)
+            let lineNumber = lineMap.lineNumber(atCharacterOffset: value.valueStartOffset)
             let displayValue = SketchyBarValueRules.normalizedDisplayValue(
                 SketchyBarValueRules.displayValue(for: value.rawValue, keyPath: value.keyPath),
                 keyPath: value.keyPath
@@ -150,28 +150,6 @@ struct LuaConfigScanner {
         return results
     }
 
-    /// The character offset of the start of every line.
-    ///
-    /// A CRLF pair is one line break, not two, so the lines of a file that
-    /// was written on Windows keep the number the rest of the editor shows.
-    private static func lineStarts(in contents: String) -> [Int] {
-        var starts = [0]
-        var offset = 0
-        var previousWasCarriageReturn = false
-        for character in contents {
-            offset += 1
-            if character == "\n", previousWasCarriageReturn {
-                previousWasCarriageReturn = false
-                continue
-            }
-            if character.isNewline {
-                starts.append(offset)
-            }
-            previousWasCarriageReturn = character == "\r"
-        }
-        return starts
-    }
-
     /// True when a range is already covered by one of the claimed ranges.
     ///
     /// The claimed ranges are sorted by their start and never overlap, so
@@ -236,23 +214,6 @@ struct LuaConfigScanner {
         }
         if last == "=" { return nil }
         return String(last)
-    }
-
-    /// The line a character offset belongs to.
-    private static func lineNumber(for offset: Int, lineStarts: [Int]) -> Int {
-        var low = 0
-        var high = lineStarts.count - 1
-        var line = 0
-        while low <= high {
-            let middle = (low + high) / 2
-            if lineStarts[middle] <= offset {
-                line = middle
-                low = middle + 1
-            } else {
-                high = middle - 1
-            }
-        }
-        return line + 1
     }
 
     func save(values: [LuaEditableValue], to fileURL: URL, rootURL: URL) throws {

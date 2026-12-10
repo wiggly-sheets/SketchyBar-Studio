@@ -11,15 +11,11 @@ import Foundation
 /// binary is not on the `PATH` at all. A script of the preview therefore
 /// cannot change the live bar of the user.
 ///
-/// There are two routes, and they keep their results apart:
-///
-/// * the render route runs the scripts of the items of a preview through
-///   the vendored core, so the child gets the environment of the item
-///   itself: its name, its variables and the sender
-///   (`src/bar_item.c:142-161`). The gate of the daemon decides whether a
-///   script runs at all (`src/bar_item.c:127-139`).
-/// * the timer route runs the scripts by their text, for a caller that has
-///   no tree of items. The child gets the name of the item and the sender.
+/// The runner runs the scripts of the items of a preview through the
+/// vendored core, so the child gets the environment of the item itself:
+/// its name, its variables and the sender (`src/bar_item.c:142-161`). The
+/// gate of the daemon decides whether a script runs at all
+/// (`src/bar_item.c:127-139`).
 ///
 /// The runner keeps one run at a time, because the vendored core keeps the
 /// children of the scripts in one place.
@@ -71,33 +67,14 @@ final class PreviewScriptRunner: @unchecked Sendable {
     /// The lock that keeps two runs apart.
     private let lock = NSLock()
 
-    /// The scripts of the items of the last request.
-    private var scripts: [Script] = []
-
     /// The time of the last request.
     private var lastRequest: Date?
 
-    /// The last run of the render route.
-    ///
-    /// The render route is the one that runs the scripts of the items
-    /// through the vendored core. The timer route keeps its own result, so
-    /// the result of the timer never replaces the result of the render:
-    /// the two routes do not run the same scripts in the same environment.
+    /// The last run of the scripts of the items.
     private var lastRenderRun: Run?
-
-    /// The last run of the timer route.
-    private var lastTimerRun: Run?
 
     /// Whether a tick of the timer is running.
     private var tickInProgress = false
-
-    /// Records the scripts of a request, so the timer can run them again.
-    func noteRequest(scripts: [Script]) {
-        lock.lock()
-        defer { lock.unlock() }
-        self.scripts = scripts
-        self.lastRequest = Date()
-    }
 
     /// Marks the preview as still in use, without changing its scripts.
     ///
@@ -138,16 +115,14 @@ final class PreviewScriptRunner: @unchecked Sendable {
         tickInProgress = false
     }
 
-    // MARK: - The render route
+    // MARK: - The values of the items
 
     /// The values of the items: the ones of the last run of the render
     /// route when they are fresh, or a new run of the scripts of the items.
     ///
     /// The fresh run uses the scripts the vendored core knows: the script
     /// of the item, with the variables of the item, its name and the sender
-    /// (`src/bar_item.c:114-171`). The result of the timer route is never
-    /// used here: the two routes do not run the same scripts in the same
-    /// environment.
+    /// (`src/bar_item.c:114-171`).
     func values(for scripts: [Script], in handle: OpaquePointer?) -> Outcome {
         lock.lock()
         defer { lock.unlock() }
@@ -199,42 +174,6 @@ final class PreviewScriptRunner: @unchecked Sendable {
         return outcome
     }
 
-    /// The values of the last run of the render route.
-    var lastOutcome: Outcome? {
-        lock.lock()
-        defer { lock.unlock() }
-        return lastRenderRun?.outcome
-    }
-
-    // MARK: - The timer route
-
-    /// Runs the scripts of the last request again, by their text.
-    ///
-    /// The timer of the preview used this: the timer has no preview of its
-    /// own, so it runs the scripts the way the daemon runs them, with the
-    /// name of the item and the sender. The whole batch is forked at once
-    /// and the wait happens once, so the batch has one deadline and not one
-    /// deadline per script.
-    func runCurrentScripts() -> Outcome {
-        lock.lock()
-        defer { lock.unlock() }
-
-        guard !scripts.isEmpty else {
-            return Outcome(assignments: [], warnings: [])
-        }
-
-        let outcome = Self.runScripts(scripts)
-        lastTimerRun = Run(scripts: scripts, outcome: outcome, date: Date())
-        return outcome
-    }
-
-    /// The values of the last run of the timer route.
-    var lastTimerOutcome: Outcome? {
-        lock.lock()
-        defer { lock.unlock() }
-        return lastTimerRun?.outcome
-    }
-
     // MARK: - The scripts of a tree
 
     /// The scripts of the items of a plan, as the vendored core knows them.
@@ -267,28 +206,6 @@ final class PreviewScriptRunner: @unchecked Sendable {
 
         let code = SketchyBarPreviewC.runItemScripts(handle)
         return outcome(of: code, scripts: scripts, installation: installation)
-    }
-
-    /// Runs the scripts of the items by their text.
-    private static func runScripts(_ scripts: [Script]) -> Outcome {
-        guard let installation = try? PreviewScriptShim.Installation() else {
-            return Outcome(assignments: [],
-                           warnings: ["The scripts of the items could not run, because the directory of the shim could not be created."])
-        }
-        defer { installation.remove() }
-
-        SketchyBarPreviewC.setScriptEnvironment(shimDirectory: installation.directory.path,
-                                                sinkPath: installation.sinkURL.path,
-                                                logDirectory: installation.logDirectory.path)
-
-        // Every script is forked at once and the wait happens once: the
-        // batch has one deadline, so N scripts that hang cost one timeout
-        // and not N of them.
-        let code = SketchyBarPreviewC.runScripts(aliases: scripts.map(\.alias),
-                                                  scripts: scripts.map(\.script))
-
-        return Outcome(assignments: installation.assignments(),
-                       warnings: runWarnings(of: code, scripts: scripts))
     }
 
     /// What one run produced: the messages of the run, the warnings of the

@@ -16,6 +16,9 @@ struct ConfigGraphService: Sendable {
         "loader.sh"
     ]
 
+    /// The init file of a folder, in Lua or in shell.
+    static let folderInitNames = ["init.lua", "init.sh"]
+
     /// Modules SketchyBar and SbarLua bring themselves. A loader line that
     /// names one of them does not point at a file in the config.
     private static let runtimeModules: Set<String> = [
@@ -61,7 +64,7 @@ struct ConfigGraphService: Sendable {
         var missingTargets: [ConfigGraphMissingTarget] = []
         var dynamicRequireFiles: [URL] = []
         var visited: Set<String> = []
-        let entrypoints = entrypoints(in: root)
+        let entrypoints = Self.entrypoints(in: root).sorted { $0.path < $1.path }
         var queue = entrypoints
 
         while let file = queue.first {
@@ -72,7 +75,7 @@ struct ConfigGraphService: Sendable {
             guard visited.insert(key).inserted else { continue }
 
             guard let contents = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            let isLua = Self.isLuaSource(url: file, contents: contents)
+            let isLua = LuaSourceDetection.isLuaFile(at: file, contents: contents)
             let references = loaderReferences(in: contents, isLua: isLua)
             if references.hasDynamicRequire {
                 dynamicRequireFiles.append(file)
@@ -115,11 +118,15 @@ struct ConfigGraphService: Sendable {
 
     // MARK: - Entrypoints
 
-    private func entrypoints(in rootURL: URL) -> [URL] {
-        Self.entrypointNames
+    /// The entrypoint files of a config root that exist, in the priority
+    /// order of `entrypointNames`.
+    ///
+    /// The order is a priority list, not a display order: callers that show
+    /// or scan the list sort it themselves.
+    static func entrypoints(in rootURL: URL) -> [URL] {
+        entrypointNames
             .map { rootURL.appendingPathComponent($0) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
-            .sorted { $0.path < $1.path }
     }
 
     // MARK: - Loader lines
@@ -260,17 +267,6 @@ struct ConfigGraphService: Sendable {
         text.contains(".") || text.contains("/")
     }
 
-    /// A file is Lua when it ends in `.lua`, when its first line asks for
-    /// Lua, or when it requires Lua modules.
-    private static func isLuaSource(url: URL, contents: String) -> Bool {
-        if url.pathExtension.lowercased() == "lua" { return true }
-
-        let firstLine = contents.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
-        if firstLine.hasPrefix("#!") { return firstLine.lowercased().contains("lua") }
-
-        return contents.contains("require(")
-    }
-
     /// True when the text is one plain quoted string.
     private static func isPlainLiteral(_ text: String) -> Bool {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
@@ -322,7 +318,7 @@ struct ConfigGraphService: Sendable {
         isLua: Bool,
         canonicalByKey: [String: URL]
     ) -> ResolvedTarget {
-        let target = normalize(rawTarget, rootURL: rootURL)
+        let target = LoaderTarget.relativeTarget(rawTarget, rootURL: rootURL)
         guard !target.isEmpty else { return .external }
         if Self.runtimeModules.contains(target.lowercased()) { return .external }
         guard !target.hasPrefix("/"), !target.hasPrefix("~") else { return .external }
@@ -340,49 +336,6 @@ struct ConfigGraphService: Sendable {
         }
 
         return .missing
-    }
-
-    /// Strips the parts of a target that only say where the config lives.
-    private func normalize(_ rawTarget: String, rootURL: URL) -> String {
-        var target = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if (target.hasPrefix("\"") && target.hasSuffix("\"")) ||
-            (target.hasPrefix("'") && target.hasSuffix("'")) {
-            target = String(target.dropFirst().dropLast())
-        }
-
-        for root in [rootURL, rootURL.resolvingSymlinksInPath()] {
-            let rootPath = root.standardizedFileURL.path
-            let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"
-            if target.hasPrefix(prefix) {
-                target.removeFirst(prefix.count)
-                break
-            }
-        }
-
-        let configPrefixes = [
-            "$config_dir/",
-            "${config_dir}/",
-            "$CONFIG_DIR/",
-            "${CONFIG_DIR}/",
-            "$sketchybar_config_dir/",
-            "${sketchybar_config_dir}/",
-            "$SKETCHYBAR_CONFIG_DIR/",
-            "${SKETCHYBAR_CONFIG_DIR}/",
-            "$home/.config/sketchybar/",
-            "${home}/.config/sketchybar/",
-            "$HOME/.config/sketchybar/",
-            "${HOME}/.config/sketchybar/",
-            "~/.config/sketchybar/"
-        ]
-        if let prefix = configPrefixes.first(where: { target.hasPrefix($0) }) {
-            target.removeFirst(prefix.count)
-        }
-        while target.hasPrefix("./") {
-            target.removeFirst(2)
-        }
-
-        return target
     }
 
     /// The paths a target can point at, most likely first.
@@ -492,12 +445,10 @@ struct ConfigGraphService: Sendable {
     }
 
     private func relativeComponents(of url: URL, from rootURL: URL) -> [String] {
-        let rootComponents = rootURL.standardizedFileURL.pathComponents
-        let fileComponents = url.standardizedFileURL.pathComponents
-        guard fileComponents.starts(with: rootComponents), fileComponents.count > rootComponents.count else {
+        guard let relative = ConfigPath.relativePath(of: url, from: rootURL) else {
             return [url.lastPathComponent]
         }
-        return Array(fileComponents.dropFirst(rootComponents.count))
+        return relative.split(separator: "/").map(String.init)
     }
 
     /// The path a file is known by, with the symlinks resolved. The name is

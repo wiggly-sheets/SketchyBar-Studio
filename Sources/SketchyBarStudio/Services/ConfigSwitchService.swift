@@ -19,9 +19,7 @@ struct ConfigSwitchService {
         if let configuredLiveSketchyBarConfigURL {
             return configuredLiveSketchyBarConfigURL
         }
-        return fileManager.homeDirectoryForCurrentUser
-            .appendingPathComponent(".config")
-            .appendingPathComponent("sketchybar")
+        return SketchyBarConfigLocator().defaultConfigRoot
     }
 
     func isLive(config: ConfigWorkspace) -> Bool {

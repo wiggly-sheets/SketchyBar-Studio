@@ -35,68 +35,6 @@ enum PreviewConfigBridge {
                     warnings: parsed.warnings)
     }
 
-    /// The tree of a config root.
-    ///
-    /// The bridge reads every file of the root and combines the plans, so
-    /// the defaults of one file reach the items of another. It never
-    /// writes: it only reads the files.
-    static func plan(forConfigRoot root: URL) -> BarRenderPlan {
-        var combined = BarRenderPlan(defaults: [], bar: [], items: [], warnings: [])
-
-        for file in SketchyBarConfigLocator().configFiles(in: root) {
-            guard let contents = try? String(contentsOf: file, encoding: .utf8) else { continue }
-            // A `.lua` file is Lua. A file without an extension, such as
-            // the `sketchybarrc` of the sketchybar-package, is decided by
-            // its text.
-            let isLua = file.pathExtension.lowercased() == "lua" || LuaSourceDetection.isLua(contents)
-            let filePlan = isLua ? plan(forLua: contents) : plan(forShell: contents)
-            combined = combined.combined(with: filePlan)
-        }
-
-        return combined
-    }
-
-    /// The tree of a config root that a real Lua interpreter resolved.
-    ///
-    /// The parser reads the text of a config. It cannot read a value that
-    /// an expression builds, such as `colors.white`, and it cannot know
-    /// the order the config loads its files in. This path runs the config
-    /// in a real Lua interpreter (`LuaConfigRunner`), so the values are
-    /// the values of the config and the order is the order of the load.
-    ///
-    /// The path is additive: the existing `plan(forConfigRoot:)` stays
-    /// the same, and it is the fallback. When the Lua run fails, the plan
-    /// of the parser is used and a warning says so.
-    static func plan(forLuaConfigRoot root: URL) -> BarRenderPlan {
-        guard let entrypoint = LuaConfigRunner.entrypoint(in: root) else {
-            return fallback(
-                for: root,
-                reason: PreviewWarning.noLuaEntrypoint()
-            )
-        }
-
-        do {
-            let resolved = try LuaConfigRunner.resolve(configRoot: root, entrypoint: entrypoint)
-            return plan(fromResolved: resolved)
-        } catch {
-            return fallback(
-                for: root,
-                reason: "The config could not be resolved with Lua: \(Self.reason(of: error))"
-            )
-        }
-    }
-
-    /// The plan of the parser, with a warning that says why it is used.
-    private static func fallback(for root: URL, reason: String) -> BarRenderPlan {
-        let parsed = plan(forConfigRoot: root)
-        return BarRenderPlan(
-            defaults: parsed.defaults,
-            bar: parsed.bar,
-            items: parsed.items,
-            warnings: parsed.warnings + [PreviewWarning.luaFallback(reason)]
-        )
-    }
-
     /// The reason of a failed run.
     static func reason(of error: Error) -> String {
         if let failure = error as? LuaConfigRunner.Failure {
@@ -165,12 +103,12 @@ enum PreviewConfigBridge {
 
         for file in files {
             guard let contents = file.contents else { continue }
-            // A `.lua` file is Lua. A file without an extension, such as
-            // the `sketchybarrc` of the sketchybar-package, is decided by
-            // its text.
-            guard file.kind == .lua || LuaSourceDetection.isLua(contents) else { continue }
+            // A `.lua` file is Lua, a shell file is not. A file without
+            // an extension, such as the `sketchybarrc` of the
+            // sketchybar-package, is decided by its text.
+            guard LuaSourceDetection.isLuaFile(at: file.url, contents: contents) else { continue }
 
-            let relative = relativePath(of: file.url, in: root)
+            let relative = ConfigPath.relativePath(of: file.url, from: root) ?? file.url.lastPathComponent
             let disk = SbarLuaItemParser.draftItems(in: diskText(of: file) ?? "")
 
             for declaration in SbarLuaItemParser.draftItems(in: contents) {
@@ -194,15 +132,6 @@ enum PreviewConfigBridge {
     /// The text of a file on disk.
     private static func diskText(of file: BarRenderFile) -> String? {
         try? String(contentsOf: file.url, encoding: .utf8)
-    }
-
-    /// The path of a file relative to the root of the config, the way the
-    /// sidebar names a file.
-    static func relativePath(of url: URL, in root: URL) -> String {
-        let prefix = root.path.hasSuffix("/") ? root.path : root.path + "/"
-        let path = url.standardizedFileURL.path
-        guard path.hasPrefix(prefix) else { return url.lastPathComponent }
-        return String(path.dropFirst(prefix.count))
     }
 
     /// The tree of a parsed config.
