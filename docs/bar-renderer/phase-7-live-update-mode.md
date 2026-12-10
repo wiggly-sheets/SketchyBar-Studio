@@ -47,6 +47,8 @@ Plus an explicit **Restore** action that puts the live bar back.
 
 **Create.** `Sources/SketchyBarStudio/Services/LiveBarService.swift`.
 
+**Added during implementation.** `Sources/SketchyBarStudio/Services/LiveBarDebouncer.swift` — throttles the live push so a run of changes is one push, including while the user keeps typing. `Sources/SketchyBarStudio/Services/LiveBarSnapshotStore.swift` — the snapshot file of the live bar, in the Application Support of the app, never under the config of the user. `Sources/SketchyBarStudio/Views/LiveUpdateModePicker.swift` — the picker of the live-update mode, always enabled so the user can return to `Never` at any time. `Sources/SketchyBarStudio/Stores/SketchyBarStore+LiveBar.swift` — the live-bar part of the store: the preview source, the live-config guard and its blocked reason, and the files and tree a push carries. `Sources/SketchyBarStudio/Services/LiveBarPushModels.swift` — what a push would change: the preview counts and notes, one bar-property change, and a push pending the confirmation of the user.
+
 **Modify.** `Sources/SketchyBarStudio/Models/BarRenderModels.swift`, `Sources/SketchyBarStudio/Views/SettingsView.swift`, `Sources/SketchyBarStudio/Stores/SketchyBarStore.swift`.
 
 **Do not touch.** `Sources/CSketchyBar/**` (the vendored code does not push anything), `Sources/SketchyBarStudio/Views/DetailView.swift`, `dist/`, and any file under a user config root. The snapshot of the live bar is written under the app's own support directory, not under the user's config root.

@@ -35,7 +35,7 @@
 
 SketchyBar Studio helps you explore and edit the SketchyBar setup you already have, without turning your configuration into an app-owned project. It follows your folder structure, provides native controls for common values, and keeps writes narrow and backed up.
 
-What you can do now: render any config or profile in the library as a live bar preview with real item values, run item scripts inside the preview so the bar shows live values, switch bar themes across 27 palettes with a preview and one-click revert, browse and install 14 verified MIT-licensed plugins and setups, and edit shell and Lua configs on the same surface with shared diagnostics, highlighting, cloning, and duplication finding.
+What you can do now: render any config or profile in the library as a live bar preview with real item values, run item scripts inside the preview so the bar shows live values, switch bar themes across 27 palettes with a preview and one-click revert, browse and install 13 verified MIT-licensed plugins and setups, and edit shell and Lua configs on the same surface with shared diagnostics, highlighting, cloning, and duplication finding.
 
 > [!NOTE]
 > Your configuration remains ordinary Lua, `sketchybarrc`, and shell files. Studio does not replace the files or take ownership of them.
@@ -259,7 +259,7 @@ make release VERSION=1.0.3
 - Unusual loader patterns may require future activation-detection support.
 - The preview renderer cannot produce window-server content: `alias` items, `space` items, the front-app icon, and `media.artwork` render as placeholders with the same geometry.
 - Popups are not rendered. The Simulation pane is interactive for the config the app has open: click to select, double-click to open the file, drag to move, and use the width handle. A shell item keeps its position in its `--add` line, so its position is changed through the source editor.
-- The differential test only claims geometry it can check; window-server-backed item types are excluded.
+- The renderer's geometry is checked against stored golden images, not against the running bar; window-server-backed item types are excluded.
 
 ## Inspiration
 

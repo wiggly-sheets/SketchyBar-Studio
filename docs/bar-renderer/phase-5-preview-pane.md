@@ -42,6 +42,8 @@ The current preview is `Sources/SketchyBarStudio/Views/BarPreviewView.swift`. It
 
 **Create.** `Sources/SketchyBarStudio/Views/BarRenderView.swift`, `Sources/SketchyBarStudio/Views/BarRenderProfilePicker.swift`, `Sources/SketchyBarStudio/Services/BarRendererService.swift`.
 
+**Added during implementation.** `Sources/SketchyBarStudio/Views/BarRenderState.swift` — the state of the rendered bar, with the render off the main actor and numbered results that drop a stale render. `Sources/SketchyBarStudio/Views/SimulationGeometry.swift` — converts between bar points and points and rectangles of the drawn image for the interactive simulation layer.
+
 **Modify.** `Sources/SketchyBarStudio/Views/DetailView.swift`, `Sources/SketchyBarStudio/Stores/SketchyBarStore.swift` (state for the toggle and the picker), `Sources/SketchyBarStudio/Views/BarPreviewView.swift` only where it has to hand the draft to the new pane.
 
 **Do not touch.** `Sources/SketchyBarStudio/Services/SbarLuaItemParser.swift`, `Sources/SketchyBarStudio/Services/LuaTableParser.swift`, `dist/`, and any file under a user config root.

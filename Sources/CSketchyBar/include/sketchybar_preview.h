@@ -235,24 +235,6 @@ SB_API int sb_preview_set_script_environment(const char* shim_directory,
    that read clears the messages of the properties. */
 SB_API int sb_preview_run_item_scripts(sb_preview_t* preview);
 
-/* Runs several scripts, by their text, the way the daemon runs the script
-   of an item.
-
-   The aliases and the scripts hold one entry per script, and the count is
-   the number of the entries. Every child is forked first and the call
-   waits for all of them once, so the whole batch has one deadline: N
-   scripts that hang cost one timeout and not N of them.
-
-   The scripts of this route run with the name of the item and the sender
-   only. The route that runs the scripts of the items themselves,
-   sb_preview_run_item_scripts, gives the child the environment of the
-   item.
-
-   The call answers the same codes as sb_preview_run_item_scripts. */
-SB_API int sb_preview_run_scripts(const char* const* aliases,
-                                   const char* const* scripts,
-                                   size_t count);
-
 /* The script of the item with that alias, or NULL when the item has none.
 
    The script can be one the config does not set: a space item gets the
@@ -305,8 +287,8 @@ SB_API const char* sb_preview_script_messages(void);
    the item and the preview never shows it
    (PreviewWarning.unsupportedType). The Lua path reads the type and
    sends it to the preview, so the item reaches the preview as a
-   placeholder. The type of sb_preview_add_item is there for the
-   differential test of stage 8.
+   placeholder. The type of sb_preview_add_item tells the preview
+   which placeholder to draw.
 
    The contract of the messages.
 

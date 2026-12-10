@@ -6,6 +6,27 @@ This project follows a human-readable changelog style and aims to use semantic v
 
 ## [Unreleased]
 
+### Changed
+
+- Build script: the `--debug`, `--logs`, `--telemetry`, and `--verify` flags are removed. The default bundle is now written to `dist/debug/`, and the `--package` bundle to `dist/package/`.
+
+### Removed
+
+- Removed the internal `SketchyBarQueryParser` and the dead preview timer route. No user-visible change.
+
+### Fixed
+
+- Fixed the order in which applying a bar theme writes the theme file and the theme pointer.
+- Diagnostics no longer report false broken-loader warnings for loader targets that use `$CONFIG_DIR`.
+- Fixed duplicate diagnostic ids, so each finding in the diagnostics sheet is listed once.
+- Popup-prefixed label values are now included in live pushes; they were previously skipped.
+- Live pushes no longer include toggled-off items: both push paths now filter on `isActive`.
+- A queued live push no longer leaks across a config switch and applies to the newly selected config.
+- Store install is now transactional with rollback, and multi-file extras are handled in the service layer.
+- Dependency install failures now abort the plugin install instead of letting it continue.
+- Activation restore is now two-phase and atomic.
+- Stricter decode error handling in the Lua shim, so malformed values are reported instead of silently accepted.
+
 ## [1.1.0] - 2026-11-23
 
 ### Added

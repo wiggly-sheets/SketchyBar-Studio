@@ -239,9 +239,9 @@ display. The menu bar of the machine is a property of the machine, not of
 the config, so the preview models it and lets the caller set it:
 `sb_preview_set_menu_bar(heightPoints)` in `include/sketchybar_preview.h`.
 The call comes after `sb_preview_set_display`, because the menu bar does
-not change the geometry of the display. The differential test of stage 8
-needs it, so that the vertical origin of the bar of the preview is the
-vertical origin of the bar of the machine.
+not change the geometry of the display. The geometry tests set it, so that
+the vertical origin of the bar of the preview is the vertical origin of the
+bar of the machine.
 
 The id of the display is the fake id 1. The bar never asks CoreGraphics
 whether the display is built-in, so the notch width of the bar is 0 on
@@ -335,9 +335,6 @@ The API of the scripts of the preview:
 * `sb_preview_run_item_scripts` runs the script of every item of the
   preview that has one, the way the daemon runs it: the routine of the item
   and nothing else (`src/bar_manager.c:554`).
-* `sb_preview_run_scripts` runs several scripts by their text, for a caller
-  that has no tree of items. The whole batch is forked at once and the wait
-  happens once.
 * `sb_preview_item_script` answers the script of an item, which can be one
   the config does not set: a space item gets the script of the daemon
   (`src/bar_item.c:428-431`).
@@ -435,7 +432,7 @@ item before it reaches the preview. The parser path of the app cannot read the
 type of an item, so it drops the item and the preview never shows it
 (`PreviewWarning.unsupportedType`). The Lua path reads the type and sends it
 to the preview, so the item reaches the preview as a placeholder. The type of
-`sb_preview_add_item` is there for the differential test of stage 8.
+`sb_preview_add_item` tells the preview which placeholder to draw.
 
 ## The decisions of stage 6
 
@@ -453,8 +450,7 @@ of the user.
 | L6 | The counter of an item and the fact that it was on a bar are kept between the trees, because the preview rebuilds its item tree on every render and on every tick. The cadence of the daemon therefore survives the rebuild. | `shim/sketchybar_preview_state.c` |
 | L7 | The messages of a run of the scripts are separate from the messages of the properties, because the properties of an item are read after the scripts ran, and that read clears the messages of the properties. | `include/sketchybar_preview.h` |
 | L8 | A script that calls the binary of the daemon by its absolute path is not intercepted: it reaches the live bar. A script that sets its own `PATH` can put the real binary in front of the shim. The preview warns about both, and the warning is the only thing the preview can do about them. | `Sources/SketchyBarStudio/Services/PreviewScriptRunner.swift` (`PreviewScriptWarning.absolutePath`, `PreviewScriptWarning.pathOverride`) |
-| L9 | The route that runs the scripts by their text forks every script at once and waits once, so the batch has one deadline and not one deadline per script. | `shim/sketchybar_preview_fork.c` (`preview_run_scripts`), `preview/sketchybar_preview.c` (`sb_preview_run_scripts`) |
-| L10 | `sync_exec` does not run the command in the process of the app: the daemon replaces its own process with the command, and the preview must not replace the app. The command runs in a child and the parent waits for it. | `shim/sketchybar_preview_fork.c` (`sync_exec`) |
+| L9 | `sync_exec` does not run the command in the process of the app: the daemon replaces its own process with the command, and the preview must not replace the app. The command runs in a child and the parent waits for it. | `shim/sketchybar_preview_fork.c` (`sync_exec`) |
 
 ### L1 in detail
 

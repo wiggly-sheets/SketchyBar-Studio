@@ -82,6 +82,8 @@ The bridge names every value it cannot read, so the user learns what the preview
 
 **Create.** `Sources/SketchyBarStudio/Services/PreviewConfigBridge.swift`, `Sources/SketchyBarStudio/Models/BarRenderModels.swift`, `Sources/SketchyBarStudio/Models/BarRenderItemModel.swift`.
 
+**Added during implementation.** `Sources/SketchyBarStudio/Services/ResolvedPlanCache.swift` (Stage 3d) — keeps the resolved plan of a config root between renders, keyed by the root and a signature of the files on disk, so the Lua of a config is not re-run on every keystroke.
+
 **Modify.** `Sources/SketchyBarStudio/Services/SbarLuaItemParser.swift` (or a new defaults parser next to it), `Sources/SketchyBarStudio/Services/ShellConfigScanner.swift`, `Sources/SketchyBarStudio/Models/StructuredItem.swift`, `Sources/CSketchyBar/include/sketchybar_preview.h` and `Sources/CSketchyBar/preview/sketchybar_preview_test.c` (the test-only accessor that serializes an item, so the tests can read the tree of the core). The app parses neither `sbar.default` nor `--default` today: `SbarLuaItemParser.swift:18` reads only `sbar.add` and `SbarLuaItemParser.swift:60` reads only `sbar.bar`, `ConfigScaffolder.swift:116` writes `sbar.bar({…})`, and `ShellConfigScanner.swift:82` and `ShellConfigScanner.swift:289-296` handle the `--bar` flag. The defaults need their own parse path, and it has to reach the default-item domain.
 
 **Do not touch.** `Sources/SketchyBarStudio/Views/**`, `Sources/SketchyBarStudio/Stores/**`, `Sources/SketchyBarStudio/Services/LuaTableParser.swift`, and any file under a user config root.

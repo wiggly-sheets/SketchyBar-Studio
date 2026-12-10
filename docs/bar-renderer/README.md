@@ -7,7 +7,7 @@ Audience: orchestrating agents and coding agents picking this work up.
 
 SketchyBar Studio will render a SketchyBar bar inside the app, exactly as SketchyBar itself would draw it, for any config or profile in the library, not only the live one. The renderer is a vendored subset of SketchyBar's own C code, compiled into the app as a SwiftPM C target and driven headlessly: it lays items out and paints them into a `CGBitmapContext`, so no window server, no screen recording permission and no running SketchyBar daemon are required. The app's existing SbarLua parser is the config bridge: it reads the Lua of a config into item aliases and qualified key paths, and the app hands the equivalent property assignments to the vendored SketchyBar. SbarLua itself is not vendored; a vendored Lua interpreter ([Stage 3b](phase-3-config-bridge.md)) resolves the expressions of a config, so a colour, a font or a padding that a config builds with an expression reaches the preview as the value of the config and not as the default of SketchyBar. Item scripts can be executed inside the preview so the bar shows live values; a `sketchybar` shim placed first on `PATH` captures the `--set` calls those scripts make, so a preview can never touch the user's live bar. Pushing a draft into the running SketchyBar becomes an opt-in live-update mode (`Never`, `On Apply`, `While Editing`) with an explicit Restore. Vendoring SketchyBar's GPL-3.0 code forces the whole app to GPL-3.0; the owner accepted that.
 
-Reference implementation: `/Users/Zeb/Developer/SketchyBar`, checkout `v2.24.0-50-gf23f4f4`. The installed `sketchybar` 2.24.1 is the same wiggly-sheets fork. Every claim about SketchyBar behaviour in these documents cites `file:line` in that checkout unless it is marked UNVERIFIED. The full citation list lives in [reference.md](reference.md).
+Reference implementation: `~/Developer/SketchyBar`, checkout `v2.24.0-50-gf23f4f4`. The installed `sketchybar` 2.24.1 is the same wiggly-sheets fork. Every claim about SketchyBar behaviour in these documents cites `file:line` in that checkout unless it is marked UNVERIFIED. The full citation list lives in [reference.md](reference.md).
 
 ## Decisions
 
@@ -61,10 +61,10 @@ The stages below are the scope. Each stage file states its own in scope and out 
 | 5 | [phase-5-preview-pane.md](phase-5-preview-pane.md) | The in-app preview pane, profile picker and scaling | 4 | M |
 | 6 | [phase-6-live-values.md](phase-6-live-values.md) | The item scripts run inside the preview, isolated from the real bar | 5 | M |
 | 7 | [phase-7-live-update-mode.md](phase-7-live-update-mode.md) | The user-configurable live-update mode and Restore, so a push to the running bar stays opt-in and can always be undone | 5 | M |
-| 8 | [phase-8-exactness-and-diff.md](phase-8-exactness-and-diff.md) | Golden images and the differential test against `sketchybar --query` | 6 | L |
+| 8 | [phase-8-exactness-and-diff.md](phase-8-exactness-and-diff.md) | Golden images and exactness hardening (the `--query` differential was removed) | 6 | L |
 | 9 | [phase-9-docs-and-release.md](phase-9-docs-and-release.md) | README claims, CHANGELOG, release checklist | 8 | S |
 
-The original plan had nine phases, and its Phase 1 was an XL task. It is split here into Stage 1 (vendor the subset, get it to compile and link) and Stage 2 (the headless item tree and the C API). Every other phase is renumbered to match the file names above. Stage 7 does not depend on Stage 6: it only needs Stage 5. Stage 8 needs Stage 6, because the differential test checks the item rectangles that live values change.
+The original plan had nine phases, and its Phase 1 was an XL task. It is split here into Stage 1 (vendor the subset, get it to compile and link) and Stage 2 (the headless item tree and the C API). Every other phase is renumbered to match the file names above. Stage 7 does not depend on Stage 6: it only needs Stage 5. Stage 8 needs Stage 6, because the exactness fixes cover the item rectangles that live values change.
 
 Stages 3b and 3c were added later, and both exist because of the config of the owner: 3b because 141 of the values of that config are built by Lua expressions that no parser can resolve (its fonts, its colours and its paddings among them), and 3c because the resolver of Stage 3b found 36 components that are not plain items and the bridge was dropping them.
 
@@ -110,7 +110,23 @@ upstream code and not a replacement of a dropped upstream file, so it never
 lives in `src/`: the vendor script empties `src/` on every run and would
 delete it there.
 
-Every file on the Swift side, with the stage that owns it, is in the **Files** section of that stage file. The new files are `Models/BarRenderModels.swift` and `Models/BarRenderItemModel.swift` (Stage 3), `Services/PreviewConfigBridge.swift` (Stage 3), `Support/SketchyBarPreviewC.swift` (Stage 1), `Services/BarRendererService.swift` and `Views/BarRenderView.swift` and `Views/BarRenderProfilePicker.swift` (Stage 5), `Services/PreviewScriptShim.swift` and `Services/PreviewScriptRunner.swift` (Stage 6), `Services/LiveBarService.swift` (Stage 7), `Services/SketchyBarQueryParser.swift` (Stage 8), and `Support/LuaConfigRunner.swift` and `Support/LuaSketchyBarShim.swift` (Stage 3b). The test files are in the stage that adds them, and the test files that already exist in the repository are listed in [reference.md](reference.md#the-repository-files-this-plan-touches).
+The stage-owned files on the Swift side are in the **Files** section of that stage file. Files that implementation added or moved after those lists were written are listed in the paragraph that follows, so the listing stays complete without rewriting the historical stage lists. The new files are `Models/BarRenderModels.swift` and `Models/BarRenderItemModel.swift` (Stage 3), `Services/PreviewConfigBridge.swift` (Stage 3), `Support/SketchyBarPreviewC.swift` (Stage 1), `Services/BarRendererService.swift` and `Views/BarRenderView.swift` and `Views/BarRenderProfilePicker.swift` (Stage 5), `Services/PreviewScriptShim.swift` and `Services/PreviewScriptRunner.swift` (Stage 6), `Services/LiveBarService.swift` (Stage 7), `Services/LiveBarQuery.swift` (Stage 8 tolerant `--query` reader), and `Support/LuaConfigRunner.swift` and `Support/LuaSketchyBarShim.swift` (Stage 3b). The test files are in the stage that adds them, and the test files that already exist in the repository are listed in [reference.md](reference.md#the-repository-files-this-plan-touches).
+
+Files added or moved during implementation, after the stage Files lists were written:
+
+* `Services/LiveBarDebouncer.swift` (Stage 7) — throttles the live push so a run of changes is one push, and the throttle keeps running while the user keeps typing.
+* `Services/LiveBarQuery.swift` (Stage 8) — the tolerant reader of the `sketchybar --query` reply; already named in [Stage 8](phase-8-exactness-and-diff.md), included here so this list is complete in one place.
+* `Services/LiveBarSnapshotStore.swift` (Stage 7) — the snapshot file of the live bar, in the Application Support of the app, never under the config of the user.
+* `Services/LiveBarPushModels.swift` (Stage 7) — what a push would change: the preview counts and notes, one bar-property change, and a push pending the confirmation of the user.
+* `Services/ResolvedPlanCache.swift` (Stage 3d) — keeps the resolved plan of a config root between renders, keyed by the root and a signature of the files on disk.
+* `Views/BarRenderState.swift` (Stage 5) — the state of the rendered bar; the render runs off the main actor and numbered results drop a stale render.
+* `Views/SimulationGeometry.swift` (Stage 5) — converts between bar points and points and rectangles of the drawn image for the interactive simulation layer.
+* `Views/LiveUpdateModePicker.swift` (Stage 7) — the picker of the live-update mode, always enabled so the user can return to `Never` at any time.
+* `Stores/SketchyBarStore+LiveBar.swift` (Stage 7) — the live-bar part of the store: the preview source, the live-config guard and its blocked reason, and the files and tree a push carries.
+* `Support/ConfigPath.swift` — the path of a file relative to a config root, standardized, with the root also tried resolved so a symlinked root counts.
+* `Support/SourceLineMap.swift` — the line starts of a source text in UTF-16 units (for `NSTextView`) and in character units (for the Lua and shell parsers, CRLF as one break).
+* `Stores/ConfigScanCache.swift` — the parsed form of the config files between reloads, keyed by path, modification date and size.
+* `Views/StoreModel.swift` — the model of the Store pane and the rendering of README markdown (`StoreMarkdown`); moved from `Services/StoreModel.swift` to the Views layer during implementation.
 
 Public API sketch of the Swift side. The C API and its contract are in [Stage 2](phase-2-headless-core.md).
 
@@ -233,12 +249,12 @@ Shell configs no longer fall outside the diagnostic surface. `ShellDiagnosticSer
 | `src/symbol.m` (Objective-C) does not fit a SwiftPM C target. | SF Symbols cannot be drawn, so the render is not exact. | Verify in Stage 1, first. Fallback: build the subset as a static library and link it with `.unsafeFlags`. | [Stage 1](phase-1-vendor-core.md) |
 | Private frameworks leak back into the link. | The app would need the same private entitlements as SketchyBar, and the bundle would break. | Acceptance criterion in Stage 1: `otool -L` shows no SkyLight, DisplayServices or MediaRemote. | [Stage 1](phase-1-vendor-core.md) |
 | The app was MIT and the vendored code is GPL-3.0. | The app cannot ship as MIT. | Stage 0 switched the licence before any GPL code landed. The decision is already taken by the owner. | [Stage 0](phase-0-license.md) |
-| The renderer is not exact for the item types the app cannot produce. | The user sees a preview that differs from the real bar. | The window-server limits are stated in the app and in the README, and the differential test only claims the geometry it can check. | [Stage 8](phase-8-exactness-and-diff.md) |
+| The renderer is not exact for the item types the app cannot produce. | The user sees a preview that differs from the real bar. | The window-server limits are stated in the app and in the README, and the golden-image tests cover the geometry the renderer can check. | [Stage 8](phase-8-exactness-and-diff.md) |
 | A preview script reaches the live bar. | The user's real bar changes without consent. | The PATH shim, the patched child environment, the "no live-bar mutation" test, and the rule that the shim never forwards an unknown command. A script that calls the binary by absolute path is a known limit; the child `PATH` is scrubbed so it cannot reach the real binary, and the preview warns when a script references an absolute `sketchybar` path. | [Stage 6](phase-6-live-values.md) |
 | Whether a value with a space survives the per-property parse is **UNVERIFIED**. | Live values with spaces are wrong, or a push fails. | Open question 1. The transport and the `=` split preserve spaces; confirm `bar_item_parse_set_message` and the text parser by experiment before the live-values and live-update stages rely on it. | [Stage 6](phase-6-live-values.md) |
 | The preview leaks memory or file descriptors over a long session. | The app slows down or crashes. | The preview is created and destroyed per render; Stage 2 runs a soak test of a thousand create / destroy cycles, and Stage 6 runs a soak test of the live-value loop. | [Stage 2](phase-2-headless-core.md), [Stage 6](phase-6-live-values.md) |
 | The vendored code drifts from the SketchyBar release the user runs. | The preview matches an older SketchyBar. | Stage 1 records the upstream commit in `Sources/CSketchyBar/UPSTREAM.md`, and Stage 9 shows it in the About panel or the release notes. | [Stage 1](phase-1-vendor-core.md), [Stage 9](phase-9-docs-and-release.md) |
-| The renderer pushes the wrong item order, so the preview is misleading. | The user trusts a wrong preview. | The differential test compares the rectangles per alias, not just the count. | [Stage 8](phase-8-exactness-and-diff.md) |
+| The renderer pushes the wrong item order, so the preview is misleading. | The user trusts a wrong preview. | The pane tests compare the rectangles per alias, not just the count. | [Stage 8](phase-8-exactness-and-diff.md) |
 
 ## Open questions
 
@@ -258,4 +274,4 @@ The `icon` prefix semantics are a separate question to confirm, written up in [r
 
 Read this file, then read the stage file you were given, then execute that stage. Nothing else needs to be read first.
 
-Status: Stage 7 (the live update mode) is done — this document lands with its merge. The next stage to run is Stage 8 (exactness and the differential test) — see docs/bar-renderer/phase-8-exactness-and-diff.md.
+Status: Stage 8 (exactness) is done and merged, with Stages 0-8 merged (including Stage 3d). The next stage to run is Stage 9 (docs and release prep) — see docs/bar-renderer/phase-9-docs-and-release.md.

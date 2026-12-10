@@ -9,7 +9,7 @@ Run the suite with `swift test` from the repository root. A stage is done when i
 * `PreviewConfigBridgeTests.swift`: the bridge maps key paths to properties, applies the defaults to the default item before the items are added, handles several items per file, and never writes.
 * `LuaConfigRunnerTests.swift`: the Lua path resolves the values of a config in the vendored Lua interpreter, names the items without a name like the daemon does, and keeps the sandbox in place: the globals a config must not use are gone, the debug library is out of reach, `io.open` only reads, `io.output` cannot create a file, a file outside of the config root is reported, and an endless loop aborts with the deadline.
 * `PreviewScriptShimTests.swift`: the shim parses `--set <alias> <prop>=<value>` with several pairs, with a value that contains a space, with a value that contains an `=`, it parses the `-m --set` form the same way, and it rejects a command it does not handle.
-* `SketchyBarQueryParserTests.swift`: the tolerant parser reads the query reply, survives a value that holds a backslash, and detects the `"[!] …"` error prefix.
+* `LiveBarQueryReaderTests.swift`: `LiveBarQuery` in `Services/LiveBarQuery.swift` is the tolerant `--query` reader: it reads the query reply keyed by path, leaves out a value that holds a backslash (the daemon does not escape it, so the value cannot be read back with certainty), and `LiveBarCommandResult.failure(in:)` detects the `"[!] …"` error prefix.
 
 The fixtures are the existing parser fixtures. The bridge and shim tests need no SketchyBar and no daemon. The Lua tests use their own fixtures under `Tests/SketchyBarStudioTests/Fixtures/`, one directory per case, and they need no SketchyBar and no daemon either. The test of the real config of the user is skipped when the config is not on the machine.
 
@@ -41,20 +41,13 @@ The expected PNG is regenerated per macOS major version, and the macOS major ver
 
 The golden files are regenerated deliberately, never silently. A golden file that changes in a diff is a review item, not a merge detail. Regenerate it on purpose and say so in the commit message. The test never writes the file of the tree: `SKETCHYBAR_STUDIO_GOLDEN=write` writes the file to a temporary directory and prints that path, so the file of the tree is only replaced on purpose.
 
-## The differential test against the installed binary
+## The differential against the installed binary
 
-`BarRenderDifferentialTests.swift` runs the real `sketchybar --query <item>` against the installed daemon and compares the `bounding_rects` with the rectangles of the vendored renderer. The `bounding_rects` block is the computed layout: the origin and the size of the item per display (`src/bar_item.c:1080-1094`). That makes it the ground truth for the layout. Those values are in **points**, so the comparison is in points, and the criterion is a match within one point.
+There is no automated differential test. The daemon runs the config of the user, so it never has the items of a fixture config, and a test cannot load a fixture into it without changing the bar the user is running. A test that renders a fixture and queries the daemon therefore always skips, and it was removed instead of kept as a net that verifies nothing. The renderer's geometry is covered by the golden-image tests and the pane tests, and the live daemon is covered by `LiveBarLiveDaemonTests.swift` (the push and restore round trip) and `PreviewIsolationTests.swift` (the preview scripts cannot change the live bar).
 
-The fixture config is `Tests/SketchyBarStudioTests/Fixtures/differential.sketchybarrc`. It is a config of the app's own directory, not a user config.
+The `--query` reply stays relevant to `LiveBarQuery`, and it is **close to valid JSON but not always valid JSON**: tab indent is legal JSON whitespace, `"on"` / `"off"` are quoted strings (`src/misc/helpers.h:79-81`) and parse fine, and there are no trailing commas before the closing braces. The two real breakers are `escape_string` (`src/misc/helpers.h:83-103`), which escapes `"` and newline but **not** the backslash, so a value holding a backslash emits an invalid escape, and the error path, which returns `"[!] …"` (`src/message.c:512`, `src/message.c:529`) and is not JSON at all. The reader is tolerant of both, and it detects the `"[!]"` error prefix.
 
-Rules for this test:
-
-* It is **read-only**. It never calls `--set`, and it never changes the live bar.
-* The daemon must already be running. The test is skipped when the daemon is not running, and it never fails the build because the daemon is missing. Skip it when `sketchybar --query bar` fails.
-* The reply is **close to valid JSON but not always valid JSON**. Tab indent is legal JSON whitespace, `"on"` / `"off"` are quoted strings (`src/misc/helpers.h:79-81`) and parse fine, and there are no trailing commas before the closing braces. The two real breakers are `escape_string` (`src/misc/helpers.h:83-103`), which escapes `"` and newline but **not** the backslash, so a value holding a backslash emits an invalid escape, and the error path, which returns `"[!] …"` (`src/message.c:512`, `src/message.c:529`) and is not JSON at all. The parser has to be tolerant of both, and it has to detect the `"[!]"` error prefix.
-* The comparison is per alias, not just a count, so a wrong item order is caught.
-
-The optional differential against a captured screenshot of the real bar needs Screen Recording permission. Screen capture has been **blocked on this machine**, so that test is to be treated as unavailable. The `--query` differential is the replacement.
+The differential against a captured screenshot of the real bar needs Screen Recording permission. Screen capture has been **blocked on this machine**, so that check is unavailable too.
 
 ## Parser fuzzing
 
@@ -75,10 +68,9 @@ The live-bar test needs a running daemon. It is skipped when `sketchybar --query
 
 * A fixture config directory that holds a Lua config, a shell config and an `sbar.default({...})` block, used by the bridge tests and by the golden tests.
 * One fixture directory per case of the Lua path, under `Tests/SketchyBarStudioTests/Fixtures/`, each with its own `sketchybarrc` and `init.lua`: the sandbox, the endless loop, the generated names, the shared counter of the names, an unsupported type, the text of a number and the last argument of an add.
-* The differential fixture config `Tests/SketchyBarStudioTests/Fixtures/differential.sketchybarrc`, used by the differential test.
 * A fake `sketchybar` on `PATH` for the shim tests: a script that records what it was called with, so the tests can assert that the real binary was never invoked.
 * A stub daemon for the query parser tests: a saved `--query` reply with a value that holds a backslash, and a saved `"[!] …"` error reply, so the parser is tested without a running daemon.
 
 ## What each stage has to add
 
-The per-stage list is in the stage file itself. In short: [Stage 3](phase-3-config-bridge.md) adds the bridge unit tests, [Stage 4](phase-4-layout-and-render.md) adds the first golden test, [Stage 6](phase-6-live-values.md) adds the shim unit tests, the isolation test and the live-value soak test, [Stage 7](phase-7-live-update-mode.md) adds the mode and the snapshot/restore round trip, and [Stage 8](phase-8-exactness-and-diff.md) adds the differential test and the query parser tests.
+The per-stage list is in the stage file itself. In short: [Stage 3](phase-3-config-bridge.md) adds the bridge unit tests, [Stage 4](phase-4-layout-and-render.md) adds the first golden test, [Stage 6](phase-6-live-values.md) adds the shim unit tests, the isolation test and the live-value soak test, [Stage 7](phase-7-live-update-mode.md) adds the mode and the snapshot/restore round trip, and [Stage 8](phase-8-exactness-and-diff.md) adds the query reader tests and the exactness fixes.

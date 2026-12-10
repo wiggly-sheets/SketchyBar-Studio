@@ -1,5 +1,7 @@
 # Stage 8 — Exactness hardening and differential testing
 
+> **Status update.** The differential test was removed after the stage: the daemon runs the config of the user, so it never has the items of a fixture config, and a test cannot load a fixture into it without changing the bar the user is running. The test always skipped and verified nothing. The exactness fixes it drove are kept, and the renderer is covered by the golden-image tests and the pane tests. Every mention of the differential test below is the plan of the stage, not a description of the current tree. See [testing.md](testing.md).
+
 **Dependencies satisfied.** The four platform features that landed before this stage are: shell parity (`ShellDiagnosticService`, shell clone, shell configs on the same diagnostic and preview surface as Lua), editor highlighting (`SourceSyntaxHighlighter` tokeniser plus native find bar), bar theme switching (27 palettes, three detection patterns — pointer file, Lua variable plus computed require, literal require — preview, byte-identical revert via `UserDefaults`), and the plugin/Setup store (14 verified MIT entries, README preview, staged setup install, dependency policy, manifest uninstall). Stage 8 builds on all of them: the differential test compares the rectangles of every item type the shell and Lua paths can reach, the highlighter colours the code preview the editor writes, the theme switching keeps the previewed bar in the palette the user applied, and the store installs the setups and plugins the fixtures use.
 
 ## Goal
@@ -28,7 +30,7 @@ The semantics that decide each of these are listed in [reference.md](reference.m
 
 ## Files
 
-**Create.** `Tests/SketchyBarStudioTests/BarRenderDifferentialTests.swift`, `Tests/SketchyBarStudioTests/Fixtures/differential.sketchybarrc` (the fixture config the differential test renders), `Sources/SketchyBarStudio/Services/SketchyBarQueryParser.swift`, `Tests/SketchyBarStudioTests/SketchyBarQueryParserTests.swift`.
+**Create.** Nothing: the differential test and its fixture were removed (see the status update). The tolerant query reader is `LiveBarQuery` in the production `Sources/SketchyBarStudio/Services/LiveBarQuery.swift`, covered by `Tests/SketchyBarStudioTests/LiveBarQueryReaderTests.swift`; there is no separate query-parser file.
 
 **Modify.** `Sources/CSketchyBar/**` (the fixes), `Sources/CSketchyBar/MODIFICATIONS.md`, `Sources/SketchyBarStudio/Views/BarRenderView.swift` (the limit warnings).
 
@@ -45,7 +47,7 @@ The semantics that decide each of these are listed in [reference.md](reference.m
 
 ## Tests
 
-The differential test itself, plus the golden-image tests. The differential test is read-only, needs the daemon running, and is skipped when the daemon is missing; it never fails the build because the daemon is missing. The optional differential against a captured screenshot of the real bar is unavailable on this machine; see [testing.md](testing.md#the-differential-test-against-the-installed-binary).
+The differential test itself, plus the golden-image tests. The differential test is read-only, needs the daemon running, and is skipped when the daemon is missing; it never fails the build because the daemon is missing. The optional differential against a captured screenshot of the real bar is unavailable on this machine; see [testing.md](testing.md#the-differential-against-the-installed-binary).
 
 ## Risks and unknowns
 

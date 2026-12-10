@@ -1,6 +1,6 @@
 # Reference
 
-The factual appendix for the bar renderer. Every claim about SketchyBar behaviour cites `file:line` in the reference checkout `/Users/Zeb/Developer/SketchyBar` at `v2.24.0-50-gf23f4f4`, unless it is marked UNVERIFIED. The installed `sketchybar` 2.24.1 is the same wiggly-sheets fork.
+The factual appendix for the bar renderer. Every claim about SketchyBar behaviour cites `file:line` in the reference checkout `~/Developer/SketchyBar` at `v2.24.0-50-gf23f4f4`, unless it is marked UNVERIFIED. The installed `sketchybar` 2.24.1 is the same wiggly-sheets fork.
 
 ## How SketchyBar renders today
 
