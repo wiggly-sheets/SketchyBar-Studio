@@ -133,8 +133,6 @@ void preview_set_current_script(const char* alias);
 
    The arrays hold one alias and one script per entry, and the count is
    the number of entries. */
-bool preview_run_scripts(char** aliases, char** scripts, size_t count);
-
 /* The state of the items between two runs of the scripts. The item tree
    of the preview is rebuilt on every render and on every tick of the
    timer, so the counter of an item and the fact that it was on a bar are

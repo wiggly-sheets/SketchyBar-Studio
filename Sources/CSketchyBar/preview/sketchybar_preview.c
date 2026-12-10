@@ -570,41 +570,6 @@ int sb_preview_run_item_scripts(sb_preview_t* preview) {
   return preview_script_status_code();
 }
 
-int sb_preview_run_scripts(const char* const* aliases,
-                            const char* const* scripts,
-                            size_t count) {
-  if (!aliases || !scripts) return SB_ERR_INVALID_ARGUMENT;
-  if (!preview_script_environment_ready()) {
-    return SB_ERR_INVALID_ARGUMENT;
-  }
-
-  char** alias_buffer = calloc(count ? count : 1, sizeof(char*));
-  char** script_buffer = calloc(count ? count : 1, sizeof(char*));
-  if (!alias_buffer || !script_buffer) {
-    free(alias_buffer);
-    free(script_buffer);
-    return SB_ERR_OUT_OF_MEMORY;
-  }
-
-  for (size_t i = 0; i < count; i++) {
-    alias_buffer[i] = (char*)aliases[i];
-    script_buffer[i] = (char*)scripts[i];
-  }
-
-  bool started = preview_run_scripts(alias_buffer, script_buffer, count);
-
-  free(alias_buffer);
-  free(script_buffer);
-
-  /* One wait for the whole batch: the batch has one deadline, so N
-     scripts that hang cost one timeout and not N of them. */
-  preview_wait_for_scripts(PREVIEW_SCRIPT_TIMEOUT * 1000);
-  if (!started && preview_script_status() == PREVIEW_SCRIPT_OUTCOME_OK) {
-    return SB_ERR_SCRIPT_FAILED;
-  }
-  return preview_script_status_code();
-}
-
 const char* sb_preview_item_script(sb_preview_t* preview, const char* alias) {
   if (!preview || !alias) return NULL;
 

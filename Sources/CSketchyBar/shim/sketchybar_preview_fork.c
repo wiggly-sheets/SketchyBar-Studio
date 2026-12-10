@@ -653,36 +653,6 @@ void preview_wait_for_scripts(int timeout_milliseconds) {
   preview_free_children();
 }
 
-/* Runs several scripts the way the daemon runs the script of an item: the
-   same child, the same environment, the same timeout.
-
-   Every child is forked first and the wait happens once, in the caller:
-   the whole batch has one deadline, so N scripts that hang cost one
-   timeout and not N of them. */
-bool preview_run_scripts(char** aliases, char** scripts, size_t count) {
-  if (!aliases || !scripts) return false;
-
-  bool started = true;
-  for (size_t i = 0; i < count; i++) {
-    const char* alias = aliases[i];
-    const char* script = scripts[i];
-    if (!alias || !script) continue;
-
-    preview_set_current_script(alias);
-
-    struct env_vars env_vars;
-    env_vars_init(&env_vars);
-    env_vars_set(&env_vars, string_copy("NAME"), string_copy((char*)alias));
-    env_vars_set(&env_vars, string_copy("SENDER"), string_copy("routine"));
-
-    bool forked = fork_exec((char*)script, &env_vars);
-    env_vars_destroy(&env_vars);
-    if (!forked) started = false;
-  }
-
-  return started;
-}
-
 /* --- The child of the script ---------------------------------------------- */
 
 bool sync_exec(char* command, struct env_vars* env_vars) {
