@@ -4,6 +4,16 @@ enum ConfigFileKind: String, Hashable {
     case lua = "Lua"
     case shell = "Shell"
     case sketchybarRC = "sketchybarrc"
+
+    /// Reads the values of a file of this kind with its scanner.
+    func scanValues(fileURL: URL, contents: String) -> [LuaEditableValue] {
+        switch self {
+        case .lua:
+            return LuaConfigScanner().scan(fileURL: fileURL, contents: contents)
+        case .shell, .sketchybarRC:
+            return ShellConfigScanner().scan(fileURL: fileURL, contents: contents)
+        }
+    }
 }
 
 /// One loader line that references a config file.
@@ -41,8 +51,7 @@ struct ConfigFile: Identifiable, Hashable {
     var id: String { url.path }
 
     var displayName: String {
-        let relative = url.path.replacingOccurrences(of: rootURL.path + "/", with: "")
-        return relative.isEmpty ? url.lastPathComponent : relative
+        ConfigPath.relativePath(of: url, from: rootURL) ?? url.lastPathComponent
     }
 
     var editableCount: Int {

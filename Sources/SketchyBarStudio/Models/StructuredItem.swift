@@ -2,8 +2,6 @@ import Foundation
 
 /// One value of a parsed SbarLua item.
 struct StructuredItemValue: Hashable {
-    /// The alias of the item the value belongs to.
-    let alias: String
     /// The key path inside the item table, such as `icon.font.size`.
     let keyPath: String
     /// The raw text of the value in the file. A string keeps its quotes.

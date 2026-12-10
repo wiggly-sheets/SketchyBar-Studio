@@ -229,34 +229,93 @@ enum LuaConfigRunner {
     }
 
     /// Reads the JSON document of the shim.
-    private static func decode(_ json: String, configRoot: URL, entrypoint: URL) throws -> ResolvedConfig {
+    ///
+    /// The shim writes every field of an item and of a property, so a
+    /// missing or mistyped field is a broken result, not a value to
+    /// invent: an invented alias, type or index would name a declaration
+    /// that never happened. Only two kept defaults stay, both fields the
+    /// shim itself may leave empty: `argument` is null for most items
+    /// (kept as nil), and `file` is "" when the shim does not know the
+    /// module that declared the item (kept as a present empty string;
+    /// a missing `file` still fails).
+    static func decode(_ json: String, configRoot: URL, entrypoint: URL) throws -> ResolvedConfig {
         guard let data = json.data(using: .utf8),
               let root = try? JSONSerialization.jsonObject(with: data),
               let document = root as? [String: Any] else {
             throw Failure.unreadable("the result of the Lua config is not a JSON document")
         }
 
-        let items = (document["items"] as? [[String: Any]] ?? []).map { entry -> ResolvedItem in
-            ResolvedItem(
-                alias: entry["alias"] as? String ?? "",
-                type: entry["type"] as? String ?? "item",
-                argument: entry["argument"] as? String,
-                file: entry["file"] as? String ?? "",
-                index: entry["index"] as? Int ?? 0,
-                properties: properties(of: entry["properties"])
-            )
+        guard let rawItems = document["items"] as? [[String: Any]] else {
+            throw Failure.unreadable("the result of the Lua config is malformed: items has no valid value")
+        }
+        // The types the shim emits: it refuses every other `sbar.add`.
+        let supportedTypes: Set<String> = ["item", "alias", "space", "event", "slider", "graph", "bracket"]
+        var items: [ResolvedItem] = []
+        for (position, entry) in rawItems.enumerated() {
+            let path = "items[\(position)]"
+            let alias = try requiredString(in: entry, key: "alias", path: path, allowEmpty: false)
+            let type = try requiredString(in: entry, key: "type", path: path, allowEmpty: false)
+            guard supportedTypes.contains(type) else {
+                throw Failure.unreadable("the result of the Lua config is malformed: \(path).type has no valid value")
+            }
+            let argument: String?
+            if let rawArgument = entry["argument"] {
+                if rawArgument is NSNull {
+                    argument = nil
+                } else if let text = rawArgument as? String {
+                    argument = text
+                } else {
+                    throw Failure.unreadable("the result of the Lua config is malformed: \(path).argument has no valid value")
+                }
+            } else {
+                argument = nil
+            }
+            let file = try requiredString(in: entry, key: "file", path: path, allowEmpty: true)
+            guard let index = entry["index"] as? Int, index >= 0 else {
+                throw Failure.unreadable("the result of the Lua config is malformed: \(path).index has no valid value")
+            }
+            items.append(ResolvedItem(
+                alias: alias,
+                type: type,
+                argument: argument,
+                file: file,
+                index: index,
+                properties: try properties(of: entry["properties"], path: "\(path).properties")
+            ))
         }
 
-        var warnings = document["warnings"] as? [String] ?? []
-        warnings += readWarnings(for: document["reads"] as? [String] ?? [], in: configRoot)
+        var warnings = try requiredStringList(document["warnings"], path: "warnings")
+        warnings += readWarnings(for: try requiredStringList(document["reads"], path: "reads"), in: configRoot)
 
         return ResolvedConfig(
             items: items,
-            defaults: properties(of: document["defaults"]),
-            bar: properties(of: document["bar"]),
+            defaults: try properties(of: document["defaults"], path: "defaults"),
+            bar: try properties(of: document["bar"], path: "bar"),
             warnings: warnings,
             entrypoint: entrypoint.lastPathComponent
         )
+    }
+
+    /// A string field the shim always writes, with the field path in the
+    /// error when the value is absent, mistyped, or unexpectedly empty.
+    private static func requiredString(
+        in entry: [String: Any],
+        key: String,
+        path: String,
+        allowEmpty: Bool
+    ) throws -> String {
+        guard let value = entry[key] as? String, allowEmpty || !value.isEmpty else {
+            throw Failure.unreadable("the result of the Lua config is malformed: \(path).\(key) has no valid value")
+        }
+        return value
+    }
+
+    /// A list of strings the shim always writes.
+    private static func requiredStringList(_ value: Any?, path: String) throws -> [String] {
+        guard let list = value as? [String] else {
+            throw Failure.unreadable("the result of the Lua config is malformed: \(path) has no valid value")
+        }
+        return list
     }
 
     /// The warning of every file the config opened outside of the config
@@ -275,19 +334,20 @@ enum LuaConfigRunner {
         }
     }
 
-    /// True when a path is inside the config root.
+    /// True when a path is inside the config root, root itself included.
     ///
     /// The root can be a symlink into a dotfiles repository, and the config
     /// can use the other name of the same directory, so the real path of
-    /// the file and the real path of the root count as well.
+    /// the file and the real path of the root count as well. Delegates to
+    /// the canonical containment checks in ConfigPath, plus the equality
+    /// cases those strict checks leave out.
     private static func isInsideRoot(_ path: String, root: URL) -> Bool {
         let full = path.hasPrefix("/") ? path : root.path + "/" + path
         let file = URL(fileURLWithPath: full)
-        let roots = [root.standardizedFileURL.path, root.resolvingSymlinksInPath().path]
-        let files = [file.standardizedFileURL.path, file.resolvingSymlinksInPath().path]
-        return roots.contains { base in
-            files.contains { $0 == base || $0.hasPrefix(base + "/") }
-        }
+        return ConfigPath.isInside(file, root: root)
+            || ConfigPath.resolvedRelativePath(of: file, from: root) != nil
+            || file.standardizedFileURL.path == root.standardizedFileURL.path
+            || file.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
     }
 
     /// The absolute path of a path of the config.
@@ -299,18 +359,25 @@ enum LuaConfigRunner {
         return URL(fileURLWithPath: full).standardizedFileURL.path
     }
 
-    /// The properties of a JSON list.
-    private static func properties(of value: Any?) -> [ResolvedProperty] {
-        guard let entries = value as? [[String: Any]] else { return [] }
-        return entries.map { entry in
-            let type = entry["type"] as? String ?? "string"
-            var text = entry["value"] as? String ?? ""
+    /// The properties of a JSON list. The shim writes key, type and value
+    /// of every property, so a missing field fails with its path instead
+    /// of inventing a key or a type; an empty `value` stays valid, since
+    /// a property may hold an empty string.
+    private static func properties(of value: Any?, path: String) throws -> [ResolvedProperty] {
+        guard let entries = value as? [[String: Any]] else {
+            throw Failure.unreadable("the result of the Lua config is malformed: \(path) has no valid value")
+        }
+        return try entries.enumerated().map { position, entry in
+            let propertyPath = "\(path)[\(position)]"
+            let key = try requiredString(in: entry, key: "key", path: propertyPath, allowEmpty: false)
+            let type = try requiredString(in: entry, key: "type", path: propertyPath, allowEmpty: false)
+            var text = try requiredString(in: entry, key: "value", path: propertyPath, allowEmpty: true)
             if type == "boolean" {
                 // SbarLua sends "on" and "off"; the app writes "true" and
                 // "false", so the two paths say the same thing.
                 text = SketchyBarBoolean.normalized(text) ?? text
             }
-            return ResolvedProperty(key: entry["key"] as? String ?? "", type: type, text: text)
+            return ResolvedProperty(key: key, type: type, text: text)
         }
     }
 }

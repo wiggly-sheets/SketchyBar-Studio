@@ -40,13 +40,13 @@ enum SourceRegions {
         while index < characters.count {
             let character = characters[index]
             if character == "\"" {
-                let end = endOfQuoted(characters, from: index, quote: "\"")
+                let end = QuotedStringScanner.endOfQuotedString(characters, from: index, quote: "\"")
                 if includesQuotedStrings {
                     regions.append(Region(start: index, end: end))
                 }
                 index = end
             } else if character == "'" {
-                let end = endOfQuoted(characters, from: index, quote: "'")
+                let end = QuotedStringScanner.endOfQuotedString(characters, from: index, quote: "'")
                 if includesQuotedStrings {
                     regions.append(Region(start: index, end: end))
                 }
@@ -54,7 +54,7 @@ enum SourceRegions {
             } else if character == "-", index + 1 < characters.count, characters[index + 1] == "-" {
                 // A block comment covers every line until its end.
                 if index + 2 < characters.count, characters[index + 2] == "[",
-                   let end = endOfLongBracket(characters, from: index + 2) {
+                   let end = LuaLexing.endOfLongBracket(characters, from: index + 2) {
                     regions.append(Region(start: index, end: end))
                     index = end
                     continue
@@ -62,7 +62,7 @@ enum SourceRegions {
                 let end = indexOfLineEnd(characters, from: index)
                 regions.append(Region(start: index, end: end))
                 index = end
-            } else if character == "[", let end = endOfLongBracket(characters, from: index) {
+            } else if character == "[", let end = LuaLexing.endOfLongBracket(characters, from: index) {
                 regions.append(Region(start: index, end: end))
                 index = end
             } else {
@@ -92,7 +92,7 @@ enum SourceRegions {
             while quoteIndex < line.count {
                 let character = line[quoteIndex]
                 if character == "\"" || character == "'" {
-                    let end = endOfQuoted(line, from: quoteIndex, quote: character)
+                    let end = QuotedStringScanner.endOfQuotedString(line, from: quoteIndex, quote: character)
                     regions.append(Region(start: index + quoteIndex, end: index + end))
                     quoteIndex = end
                 } else {
@@ -132,22 +132,6 @@ enum SourceRegions {
 
     // MARK: - Helpers
 
-    private static func endOfQuoted(_ characters: [Character], from start: Int, quote: Character) -> Int {
-        var index = start + 1
-        while index < characters.count {
-            let character = characters[index]
-            if character == "\\" {
-                index += 2
-                continue
-            }
-            if character == quote {
-                return index + 1
-            }
-            index += 1
-        }
-        return characters.count
-    }
-
     private static func indexOfLineEnd(_ characters: [Character], from start: Int) -> Int {
         var index = start
         while index < characters.count, characters[index] != "\n" {
@@ -156,48 +140,17 @@ enum SourceRegions {
         return index
     }
 
-    /// The index after a long bracket, such as `]]` or `]==]`. The bracket
-    /// must open a long bracket, otherwise the end of the file is returned.
-    private static func endOfLongBracket(_ characters: [Character], from start: Int) -> Int? {
-        var index = start + 1
-        var level = 0
-        while index < characters.count, characters[index] == "=" {
-            level += 1
-            index += 1
-        }
-        guard index < characters.count, characters[index] == "[" else { return nil }
-        index += 1
-
-        while index < characters.count {
-            guard characters[index] == "]" else {
-                index += 1
-                continue
-            }
-            var close = index + 1
-            var count = 0
-            while close < characters.count, characters[close] == "=" {
-                count += 1
-                close += 1
-            }
-            if count == level, close < characters.count, characters[close] == "]" {
-                return close + 1
-            }
-            index += 1
-        }
-        return characters.count
-    }
-
     /// A `#` outside quotes starts a comment when it begins a new word.
     private static func shellCommentStart(_ line: [Character]) -> Int? {
         var index = 0
         while index < line.count {
             let character = line[index]
             if character == "\"" {
-                index = endOfQuoted(line, from: index, quote: "\"")
+                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "\"")
                 continue
             }
             if character == "'" {
-                index = endOfQuoted(line, from: index, quote: "'")
+                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "'")
                 continue
             }
             if character == "#" {
@@ -216,11 +169,11 @@ enum SourceRegions {
         while index < line.count {
             let character = line[index]
             if character == "\"" {
-                index = endOfQuoted(line, from: index, quote: "\"")
+                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "\"")
                 continue
             }
             if character == "'" {
-                index = endOfQuoted(line, from: index, quote: "'")
+                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "'")
                 continue
             }
             if character == "<", index + 1 < line.count, line[index + 1] == "<" {

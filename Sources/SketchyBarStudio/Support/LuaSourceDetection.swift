@@ -22,7 +22,7 @@ enum LuaSourceDetection {
     /// A Lua shebang decides it. Without a shebang the file is only Lua when
     /// it calls a Lua module and does not claim to be a shell script.
     static func isLua(_ contents: String) -> Bool {
-        let text = contents.hasPrefix("\u{FEFF}") ? String(contents.dropFirst()) : contents
+        let text = ByteOrderMark.stripping(from: contents)
         let firstLine = text.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
 
         if matches(luaShebangRegex, firstLine) { return true }
@@ -44,6 +44,17 @@ enum LuaSourceDetection {
         // A `require(` inside a comment or a string does not make a shell
         // file Lua, so the call is only read where it is code.
         return matchesOutsideIgnoredRegions(luaCallRegex, text, regions: regions)
+    }
+
+    /// True when the file at the given URL holds Lua code.
+    ///
+    /// A `.lua` file is Lua and a shell file is not; anything else,
+    /// including `sketchybarrc`, is decided by its contents.
+    static func isLuaFile(at url: URL, contents: String) -> Bool {
+        let ext = url.pathExtension.lowercased()
+        if ext == "lua" { return true }
+        if ext == "sh" || ext == "bash" || ext == "zsh" { return false }
+        return isLua(contents)
     }
 
     private static func matches(_ regex: NSRegularExpression?, _ text: String) -> Bool {

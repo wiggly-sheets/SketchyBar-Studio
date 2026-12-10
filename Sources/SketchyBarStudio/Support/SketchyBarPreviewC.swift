@@ -135,7 +135,9 @@ enum SketchyBarPreviewC {
     /// Sets the height of the menu bar above the bar, in points. Zero means
     /// there is no menu bar and the bar starts at the top of the display.
     /// The call comes after `setDisplay` and before the render: the menu
-    /// bar moves the bar down.
+    /// bar moves the bar down. The app itself never
+    /// sets it (the preview defaults to a plain display); it models the
+    /// machine and the tests pin the bar geometry with it.
     @discardableResult
     static func setMenuBar(_ handle: OpaquePointer?, heightPoints: Double) -> Int32 {
         sb_preview_set_menu_bar(handle, heightPoints)
@@ -149,7 +151,8 @@ enum SketchyBarPreviewC {
     /// preview has no window server, so the answer is a parameter of the
     /// virtual display. The width, the offset and the height of the notch
     /// are the bar properties `notch_width`, `notch_offset` and
-    /// `notch_display_height`, exactly as in the daemon.
+    /// `notch_display_height`, exactly as in the daemon. The app itself
+    /// never sets it; the tests pin the notch geometry with it.
     @discardableResult
     static func setNotch(_ handle: OpaquePointer?, hasNotch: Bool) -> Int32 {
         sb_preview_set_notch(handle, hasNotch ? 1 : 0)
@@ -234,37 +237,6 @@ enum SketchyBarPreviewC {
     /// say which item failed and why.
     static func runItemScripts(_ handle: OpaquePointer?) -> Int32 {
         sb_preview_run_item_scripts(handle)
-    }
-
-    /// Runs several scripts, by their text, the way the daemon runs the
-    /// script of an item.
-    ///
-    /// Every child is forked first and the call waits for all of them
-    /// once, so the whole batch has one deadline.
-    static func runScripts(aliases: [String], scripts: [String]) -> Int32 {
-        guard !aliases.isEmpty, aliases.count == scripts.count else {
-            return Code.invalidArgument
-        }
-
-        var aliasCopies: [UnsafeMutablePointer<CChar>] = []
-        var scriptCopies: [UnsafeMutablePointer<CChar>] = []
-        defer {
-            for pointer in aliasCopies { free(pointer) }
-            for pointer in scriptCopies { free(pointer) }
-        }
-
-        for text in aliases {
-            guard let copy = strdup(text) else { return Code.outOfMemory }
-            aliasCopies.append(copy)
-        }
-        for text in scripts {
-            guard let copy = strdup(text) else { return Code.outOfMemory }
-            scriptCopies.append(copy)
-        }
-
-        let aliasPointers = aliasCopies.map { Optional(UnsafePointer($0)) }
-        let scriptPointers = scriptCopies.map { Optional(UnsafePointer($0)) }
-        return sb_preview_run_scripts(aliasPointers, scriptPointers, aliasPointers.count)
     }
 
     /// The script of the item with that alias, or nil when the item has

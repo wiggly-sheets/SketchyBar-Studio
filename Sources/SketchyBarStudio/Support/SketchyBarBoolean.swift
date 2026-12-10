@@ -1,16 +1,27 @@
 import Foundation
 
 enum SketchyBarBoolean {
+    /// The words SketchyBar reads as a boolean, in lower case, with the
+    /// value each one means. `normalized` accepts these words after the
+    /// trimming and case-folding it does, and `booleanWords` is their set.
+    private static let wordValues: [String: String] = [
+        "true": "true",
+        "yes": "true",
+        "on": "true",
+        "1": "true",
+        "false": "false",
+        "no": "false",
+        "off": "false",
+        "0": "false"
+    ]
+
     static func normalized(_ value: String) -> String? {
-        switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
-        case "true", "yes", "on", "1":
-            return "true"
-        case "false", "no", "off", "0":
-            return "false"
-        default:
-            return nil
-        }
+        wordValues[value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()]
     }
+
+    /// The words that SketchyBar reads as true or as false, in lower
+    /// case.
+    static let booleanWords: Set<String> = Set(wordValues.keys)
 
     /// The properties that SketchyBar reads with `evaluate_boolean_state`.
     ///
