@@ -29,10 +29,10 @@ ROOT := $(patsubst %/,%,$(dir $(abspath $(lastword $(MAKEFILE_LIST)))))
 VERSION ?=
 
 # The targets that name a file need the version on the command line.
-VERSION_TARGETS := dmg dmg-arm dmg-intel dmg-universal release-artifacts release
+VERSION_TARGETS := dmg dmg-arm dmg-intel dmg-universal release-artifacts release release-names
 
 ifneq ($(strip $(VERSION)),)
-VERSION_OK := $(shell printf '%s' '$(VERSION)' | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$$' && echo yes)
+VERSION_OK := $(shell "$(ROOT)/script/check-version.sh" '$(VERSION)' && echo yes)
 ifneq ($(VERSION_OK),yes)
 $(error the version "$(VERSION)" is not X.Y.Z, for example: make release VERSION=1.0.3)
 endif
@@ -46,7 +46,7 @@ endif
 
 .PHONY: help build test verify run install app app-arm app-intel app-universal \
 	dmg dmg-arm dmg-intel dmg-universal release-artifacts release-notes release \
-	clean
+	release-names clean
 
 .DEFAULT_GOAL := help
 
@@ -158,54 +158,41 @@ run: install
 
 app: app-arm app-intel
 
-## app-arm — the Apple silicon bundle
+## app-arm, app-intel, app-universal — one bundle each
 
-app-arm:
-	cd "$(ROOT)" && SKETCHYBAR_STUDIO_VERSION="$(VERSION)" bash ./script/build_and_run.sh --arm-package
+# Each target names the flag of the script; one static pattern rule runs it.
+app-arm: FLAG := --arm-package
+app-intel: FLAG := --intel-package
+app-universal: FLAG := --universal-package
 
-## app-intel — the Intel bundle
-
-app-intel:
-	cd "$(ROOT)" && SKETCHYBAR_STUDIO_VERSION="$(VERSION)" bash ./script/build_and_run.sh --intel-package
-
-## app-universal — the one universal bundle
-
-app-universal:
-	cd "$(ROOT)" && SKETCHYBAR_STUDIO_VERSION="$(VERSION)" bash ./script/build_and_run.sh --universal-package
+app-arm app-intel app-universal: app-%:
+	cd "$(ROOT)" && SKETCHYBAR_STUDIO_VERSION="$(VERSION)" bash ./script/build_and_run.sh $(FLAG)
 
 ## dmg — both per-architecture disk images
 
 dmg: dmg-arm dmg-intel
 
-## dmg-arm — the Apple silicon disk image
+## dmg-arm, dmg-intel, dmg-universal — one disk image each
 
-dmg-arm: app-arm
+# Each target names its bundle, the folder create-dmg works in and the name the
+# disk image ends up with; one static pattern rule builds the bundle and runs create-dmg.
+dmg-arm: BUNDLE := $(BUNDLE_ARM)
+dmg-arm: DMG_DIR := $(DIST_DIR)/arm64
+dmg-arm: DMG := $(DMG_ARM)
+dmg-intel: BUNDLE := $(BUNDLE_INTEL)
+dmg-intel: DMG_DIR := $(DIST_DIR)/x86_64
+dmg-intel: DMG := $(DMG_INTEL)
+dmg-universal: BUNDLE := $(BUNDLE_UNIVERSAL)
+dmg-universal: DMG_DIR := $(DIST_DIR)
+dmg-universal: DMG := $(DMG_UNIVERSAL)
+
+dmg-arm dmg-intel dmg-universal: dmg-%: app-%
 	@mkdir -p "$(ROOT)/$(RELEASE_DIR)"
 	cd "$(ROOT)" && npx --yes create-dmg@8.1.0 --overwrite --no-code-sign \
 		--no-version-in-filename --dmg-title="$(APP_TITLE)" \
-		"$(BUNDLE_ARM)" "$(DIST_DIR)/arm64"
-	mv "$(ROOT)/$(DIST_DIR)/arm64/$(APP_TITLE).dmg" "$(ROOT)/$(DMG_ARM)"
-	@echo "Built $(DMG_ARM)"
-
-## dmg-intel — the Intel disk image
-
-dmg-intel: app-intel
-	@mkdir -p "$(ROOT)/$(RELEASE_DIR)"
-	cd "$(ROOT)" && npx --yes create-dmg@8.1.0 --overwrite --no-code-sign \
-		--no-version-in-filename --dmg-title="$(APP_TITLE)" \
-		"$(BUNDLE_INTEL)" "$(DIST_DIR)/x86_64"
-	mv "$(ROOT)/$(DIST_DIR)/x86_64/$(APP_TITLE).dmg" "$(ROOT)/$(DMG_INTEL)"
-	@echo "Built $(DMG_INTEL)"
-
-## dmg-universal — the universal disk image
-
-dmg-universal: app-universal
-	@mkdir -p "$(ROOT)/$(RELEASE_DIR)"
-	cd "$(ROOT)" && npx --yes create-dmg@8.1.0 --overwrite --no-code-sign \
-		--no-version-in-filename --dmg-title="$(APP_TITLE)" \
-		"$(BUNDLE_UNIVERSAL)" "$(DIST_DIR)"
-	mv "$(ROOT)/$(DIST_DIR)/$(APP_TITLE).dmg" "$(ROOT)/$(DMG_UNIVERSAL)"
-	@echo "Built $(DMG_UNIVERSAL)"
+		"$(BUNDLE)" "$(DMG_DIR)"
+	mv "$(ROOT)/$(DMG_DIR)/$(APP_TITLE).dmg" "$(ROOT)/$(DMG)"
+	@echo "Built $(DMG)"
 
 ## release-artifacts — both disk images and the checksums a tap can verify
 
@@ -213,6 +200,14 @@ release-artifacts: dmg
 	cd "$(ROOT)/$(RELEASE_DIR)" && shasum -a 256 "$(notdir $(DMG_ARM))" "$(notdir $(DMG_INTEL))" > "$(notdir $(CHECKSUMS))"
 	cd "$(ROOT)/$(RELEASE_DIR)" && shasum -a 256 -c "$(notdir $(CHECKSUMS))"
 	@cat "$(ROOT)/$(CHECKSUMS)"
+
+## release-names — print the arm/intel disk image file names for VERSION
+#
+# The release workflow reads the names from here instead of hardcoding
+# them, so the DMG naming lives in exactly one place: DMG_ARM/DMG_INTEL.
+
+release-names:
+	@printf '%s\n%s\n' "$(notdir $(DMG_ARM))" "$(notdir $(DMG_INTEL))"
 
 ## release-notes — print the changelog section of a version
 

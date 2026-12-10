@@ -21,9 +21,23 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git fetch --quiet origin master
-          if ! git merge-base --is-ancestor HEAD origin/master; then
-            echo "::error::The tag ${GITHUB_REF_NAME} is not on origin/master; cut it from the default branch"
+          BRANCH="$(git symbolic-ref --quiet --short refs/remotes/origin/HEAD 2>/dev/null || true)"
+          BRANCH="${BRANCH#origin/}"
+          if [[ -z "$BRANCH" ]]; then
+            for candidate in main master; do
+              if [[ -n "$(git ls-remote --heads origin "refs/heads/$candidate" 2>/dev/null)" ]]; then
+                BRANCH="$candidate"
+                break
+              fi
+            done
+          fi
+          if [[ -z "$BRANCH" ]]; then
+            echo "::error::Cannot determine the default branch: origin/HEAD is unset and neither origin/main nor origin/master exists"
+            exit 1
+          fi
+          git fetch --quiet origin "$BRANCH"
+          if ! git merge-base --is-ancestor HEAD "origin/$BRANCH"; then
+            echo "::error::The tag ${GITHUB_REF_NAME} is not on origin/$BRANCH; cut it from the default branch"
             exit 1
           fi
 
@@ -31,14 +45,22 @@ jobs:
         id: version
         shell: bash
         run: |
+          set -euo pipefail
           VERSION="${GITHUB_REF_NAME#v}"
-          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Release tags must use vX.Y.Z" >&2
+          if ! ./script/check-version.sh "$VERSION"; then
+            echo "Release versions must use X.Y.Z[-suffix]" >&2
             exit 2
           fi
+          NAMES="$(make -s release-names VERSION="$VERSION")"
+          DMG_ARM="$(sed -n '1p' <<<"$NAMES")"
+          DMG_INTEL="$(sed -n '2p' <<<"$NAMES")"
+          if [[ -z "$DMG_ARM" || -z "$DMG_INTEL" ]]; then
+            echo "::error::make release-names returned no DMG names for version $VERSION" >&2
+            exit 1
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
-          echo "dmg_arm=SketchyBarStudio-$VERSION-arm64.dmg" >> "$GITHUB_OUTPUT"
-          echo "dmg_intel=SketchyBarStudio-$VERSION-x86_64.dmg" >> "$GITHUB_OUTPUT"
+          echo "dmg_arm=$DMG_ARM" >> "$GITHUB_OUTPUT"
+          echo "dmg_intel=$DMG_INTEL" >> "$GITHUB_OUTPUT"
 
       - name: Show toolchain
         run: |
@@ -46,13 +68,7 @@ jobs:
           xcodebuild -version
 
       - name: Require the macOS 26 SDK
-        run: |
-          SDK="$(xcrun --sdk macosx --show-sdk-version)"
-          MAJOR="${SDK%%.*}"
-          if (( MAJOR < 26 )); then
-            echo "This build needs the macOS 26 SDK or later; found $SDK." >&2
-            exit 1
-          fi
+        run: ./script/build_and_run.sh --check-sdk
 
       - name: Test
         run: make test

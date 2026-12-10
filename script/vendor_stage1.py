@@ -5,19 +5,22 @@ Copies the upstream subset into Sources/CSketchyBar/src and applies the
 patched changes of this file. Every patch is recorded in
 Sources/CSketchyBar/MODIFICATIONS.md.
 
-Usage: script/vendor_stage1.py [upstream-checkout]
+Usage: SKETCHYBAR_UPSTREAM=<upstream-checkout> script/vendor_stage1.py [upstream-checkout]
 """
 
+import os
 import pathlib
 import shutil
 import subprocess
 import sys
+import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-UPSTREAM = pathlib.Path(
-    sys.argv[1] if len(sys.argv) > 1 else "/Users/Zeb/Developer/SketchyBar"
-)
+UPSTREAM = None  # set in main() from SKETCHYBAR_UPSTREAM
 SRC = ROOT / "Sources" / "CSketchyBar" / "src"
+LICENSE_TARGET = ROOT / "Sources" / "CSketchyBar" / "LICENSE.md"
+PENDING_LICENSE = None  # staging LICENSE.md path while vendoring
+APPLIED_PATCHES = []
 
 # The code of the preview itself. It is not upstream code, so it is not
 # copied and never overwritten: only SRC is emptied and refilled below.
@@ -125,8 +128,8 @@ def copy_subset():
     if preview_path == src_path or src_path in preview_path.parents:
         sys.exit(f"the preview code must not live in {SRC}")
 
-    if SRC.exists():
-        shutil.rmtree(SRC)
+    # SRC is a fresh staging tree in main(); the real tree is swapped in
+    # only after every patch succeeds, so a failure changes nothing.
 
     for name in COMPILED + HEADERS:
         source = UPSTREAM / "src" / name
@@ -136,11 +139,10 @@ def copy_subset():
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(source, target)
 
-    license_target = ROOT / "Sources" / "CSketchyBar" / "LICENSE.md"
+    license_target = PENDING_LICENSE or LICENSE_TARGET
     shutil.copyfile(UPSTREAM / "LICENSE.md", license_target)
 
 
-copy_subset()
 
 
 def patch(path, old, new, count=1):
@@ -149,20 +151,22 @@ def patch(path, old, new, count=1):
     if text.count(old) != count:
         sys.exit(f"patch target not found exactly {count}x in {path}:\n{old}")
     file.write_text(text.replace(old, new))
+    APPLIED_PATCHES.append(path)
 
 
-# --- misc/helpers.h -------------------------------------------------------
-# The SkyLight space helpers become calls into the preview shim, and the
-# script runner moves to the shim as well.
-patch(
-    "misc/helpers.h",
-    '#include "env_vars.h"\n#include "defines.h"\n#include "extern.h"\n',
-    '#include "env_vars.h"\n#include "defines.h"\n#include "preview_shim.h"\n',
-)
+def apply_patches():
+    # --- misc/helpers.h -------------------------------------------------------
+    # The SkyLight space helpers become calls into the preview shim, and the
+    # script runner moves to the shim as well.
+    patch(
+        "misc/helpers.h",
+        '#include "env_vars.h"\n#include "defines.h"\n#include "extern.h"\n',
+        '#include "env_vars.h"\n#include "defines.h"\n#include "preview_shim.h"\n',
+    )
 
-patch(
-    "misc/helpers.h",
-    """static inline int mission_control_index(uint64_t sid) {
+    patch(
+        "misc/helpers.h",
+        """static inline int mission_control_index(uint64_t sid) {
   uint64_t result = 0;
   int desktop_cnt = 1;
 
@@ -247,7 +251,7 @@ static inline uint32_t display_id_for_space(uint32_t sid) {
   return id;
 }
 """,
-    """static inline int mission_control_index(uint64_t sid) {
+        """static inline int mission_control_index(uint64_t sid) {
   return preview_space_index(sid);
 }
 
@@ -263,11 +267,11 @@ static inline uint32_t display_id_for_space(uint32_t sid) {
   return preview_display_id_for_space(sid);
 }
 """,
-)
+    )
 
-patch(
-    "misc/helpers.h",
-    """static inline bool sync_exec(char *command, struct env_vars *env_vars) {
+    patch(
+        "misc/helpers.h",
+        """static inline bool sync_exec(char *command, struct env_vars *env_vars) {
   if (env_vars) {
     for (int i = 0; i < env_vars->count; i++) {
       setenv(env_vars->vars[i]->key, env_vars->vars[i]->value, 1);
@@ -290,31 +294,31 @@ static inline bool fork_exec(char *command, struct env_vars* env_vars) {
 }
 #pragma clang diagnostic pop
 """,
-    """bool sync_exec(char *command, struct env_vars *env_vars);
+        """bool sync_exec(char *command, struct env_vars *env_vars);
 bool fork_exec(char *command, struct env_vars *env_vars);
 """,
-)
+    )
 
-# The SkyLight connection id means nothing without a window server.
-patch(
-    "misc/helpers.h",
-    """#define FORK_TIMEOUT 60
+    # The SkyLight connection id means nothing without a window server.
+    patch(
+        "misc/helpers.h",
+        """#define FORK_TIMEOUT 60
 
 extern int g_connection;
 """,
-    """#define FORK_TIMEOUT 60
+        """#define FORK_TIMEOUT 60
 """,
-)
+    )
 
-# The preview runs the scripts of the items with a much shorter timeout than
-# the daemon: the preview is interactive, so a script that hangs must not
-# hold the app. Three seconds is the value this project chose.
-patch(
-    "misc/helpers.h",
-    """#define MAXLEN 512
+    # The preview runs the scripts of the items with a much shorter timeout than
+    # the daemon: the preview is interactive, so a script that hangs must not
+    # hold the app. Three seconds is the value this project chose.
+    patch(
+        "misc/helpers.h",
+        """#define MAXLEN 512
 #define FORK_TIMEOUT 60
 """,
-    """#define MAXLEN 512
+        """#define MAXLEN 512
 #define FORK_TIMEOUT 60
 
 /* The preview runs the scripts of the items with a much shorter timeout than
@@ -322,14 +326,14 @@ patch(
    hold the app. Three seconds is the value this project chose. */
 #define PREVIEW_SCRIPT_TIMEOUT 3
 """,
-)
+    )
 
-# respond() copies every answer to stdout, so a rejected property prints a
-# line in the app. The preview has no log: the answer goes to the reply
-# stream only.
-patch(
-    "misc/helpers.h",
-    """static inline void respond(FILE* rsp, char* response, ...) {
+    # respond() copies every answer to stdout, so a rejected property prints a
+    # line in the app. The preview has no log: the answer goes to the reply
+    # stream only.
+    patch(
+        "misc/helpers.h",
+        """static inline void respond(FILE* rsp, char* response, ...) {
   time_t t = time(NULL);
   struct tm ltime = *localtime(&t);
   printf("[%d-%02d-%02d %02d:%02d:%02d] ",
@@ -350,7 +354,7 @@ patch(
   va_end(args_stdout);
 }
 """,
-    """static inline void respond(FILE* rsp, char* response, ...) {
+        """static inline void respond(FILE* rsp, char* response, ...) {
   /* The daemon writes every answer to its log as well. The preview has no
      log, and the app would print a line on stdout for every rejected
      property. The answer goes to the reply stream only. */
@@ -360,73 +364,73 @@ patch(
   va_end(args_rsp);
 }
 """,
-)
+    )
 
-# --- event.h: the message machinery is gone -------------------------------
-# message.h pulls in mach.h, which declares the Mach bootstrap server the
-# preview does not have. display.h takes its place: it carries the display
-# declarations the kept code used to reach through message.h.
-patch(
-    "event.h",
-    """#include "bar_manager.h"
+    # --- event.h: the message machinery is gone -------------------------------
+    # message.h pulls in mach.h, which declares the Mach bootstrap server the
+    # preview does not have. display.h takes its place: it carries the display
+    # declarations the kept code used to reach through message.h.
+    patch(
+        "event.h",
+        """#include "bar_manager.h"
 #include "message.h"
 """,
-    """#include "bar_manager.h"
+        """#include "bar_manager.h"
 #include "display.h"
 """,
-)
+    )
 
-# --- bar.c / bar_manager.c: the space type --------------------------------
-patch(
-    "bar.c",
-    "  bar->shown = SLSSpaceGetType(g_connection, bar->dsid) != 4;",
-    "  bar->shown = preview_space_type(bar->dsid) != PREVIEW_SPACE_TYPE_FULLSCREEN;",
-)
+    # --- bar.c / bar_manager.c: the space type --------------------------------
+    patch(
+        "bar.c",
+        "  bar->shown = SLSSpaceGetType(g_connection, bar->dsid) != 4;",
+        "  bar->shown = preview_space_type(bar->dsid) != PREVIEW_SPACE_TYPE_FULLSCREEN;",
+    )
 
-# The daemon asks CoreGraphics whether the display is built-in, because the
-# notch of a built-in display is part of its layout. The preview has no
-# window server, and the id of its virtual display is 1, which is the id of
-# the built-in display of a real Mac: the answer would depend on the
-# machine. The notch of the virtual display is a parameter of the preview
-# (sb_preview_set_notch).
-patch(
-    "bar.c",
-    """static void bar_calculate_bounds_top_bottom(struct bar* bar) {
+    # The daemon asks CoreGraphics whether the display is built-in, because the
+    # notch of a built-in display is part of its layout. The preview has no
+    # window server, and the id of its virtual display is 1, which is the id of
+    # the built-in display of a real Mac: the answer would depend on the
+    # machine. The notch of the virtual display is a parameter of the preview
+    # (sb_preview_set_notch).
+    patch(
+        "bar.c",
+        """static void bar_calculate_bounds_top_bottom(struct bar* bar) {
   bool is_builtin = CGDisplayIsBuiltin(bar->did);
 """,
-    """static void bar_calculate_bounds_top_bottom(struct bar* bar) {
+        """static void bar_calculate_bounds_top_bottom(struct bar* bar) {
   /* The preview has no window server: the id of the virtual display is
      1, which is the id of the built-in display of a real Mac, so the answer
      of CoreGraphics would depend on the machine. The notch of the virtual
      display is a parameter of the preview. */
   bool is_builtin = preview_display_has_notch();
 """,
-)
+    )
 
-patch(
-    "bar.c",
-    """static CGRect bar_get_frame(struct bar *bar) {
+    patch(
+        "bar.c",
+        """static CGRect bar_get_frame(struct bar *bar) {
   bool is_builtin = CGDisplayIsBuiltin(bar->did);
 """,
-    """static CGRect bar_get_frame(struct bar *bar) {
+        """static CGRect bar_get_frame(struct bar *bar) {
   /* The preview has no window server: the id of the virtual display is
      1, which is the id of the built-in display of a real Mac, so the answer
      of CoreGraphics would depend on the machine. The notch of the virtual
      display is a parameter of the preview. */
   bool is_builtin = preview_display_has_notch();
 """,
-)
+    )
 
-patch(
-    "bar_manager.c",
-    "    bar_manager->bars[i]->shown = SLSSpaceGetType(g_connection, dsid) != 4 || bar_manager->show_in_fullscreen;",
-    "    bar_manager->bars[i]->shown = preview_space_type(dsid) != PREVIEW_SPACE_TYPE_FULLSCREEN || bar_manager->show_in_fullscreen;",
-)
+    patch(
+        "bar_manager.c",
+        "    bar_manager->bars[i]->shown = SLSSpaceGetType(g_connection, dsid) != 4 || bar_manager->show_in_fullscreen;",
+        "    bar_manager->bars[i]->shown = preview_space_type(dsid) != PREVIEW_SPACE_TYPE_FULLSCREEN || bar_manager->show_in_fullscreen;",
+    )
 
-# --- bar_item.c / bar_item.h / bar_manager.c: the Mach event port ---------
-patch(
-    "bar_item.c",
-    """    // Mach events
+    # --- bar_item.c / bar_item.h / bar_manager.c: the Mach event port ---------
+    patch(
+        "bar_item.c",
+        """    // Mach events
     if (bar_item->event_port) {
       uint32_t len = 0;
       char* message = env_vars_copy_serialized_representation(env_vars, &len);
@@ -435,68 +439,68 @@ patch(
       free(message);
     }
 """,
-    "",
-)
+        "",
+    )
 
-patch(
-    "bar_item.c",
-    """static void bar_item_set_event_port(struct bar_item* bar_item, char* bs_name) {
+    patch(
+        "bar_item.c",
+        """static void bar_item_set_event_port(struct bar_item* bar_item, char* bs_name) {
   mach_port_t port = mach_get_bs_port(bs_name);
   bar_item->event_port = port;
 }
 
 """,
-    "",
-)
+        "",
+    )
 
-patch(
-    "bar_item.c",
-    """  } else if (token_equals(property, PROPERTY_EVENT_PORT)) {
+    patch(
+        "bar_item.c",
+        """  } else if (token_equals(property, PROPERTY_EVENT_PORT)) {
     struct token token = get_token(&message);
     if (token.text && token.length > 0)
       bar_item_set_event_port(bar_item, token.text);
 """,
-    """  } else if (token_equals(property, PROPERTY_EVENT_PORT)) {
+        """  } else if (token_equals(property, PROPERTY_EVENT_PORT)) {
     respond(rsp, "[!] Item (%s): The event_port property is not available in the preview\\n", bar_item->name);
 """,
-)
+    )
 
-patch(
-    "bar_item.c",
-    """  bar_item->blur_radius = 0;
+    patch(
+        "bar_item.c",
+        """  bar_item->blur_radius = 0;
   bar_item->event_port = 0;
 """,
-    """  bar_item->blur_radius = 0;
+        """  bar_item->blur_radius = 0;
 """,
-)
+    )
 
-patch(
-    "bar_item.c",
-    """    if ((bar_item->script && strlen(bar_item->script) > 0)
+    patch(
+        "bar_item.c",
+        """    if ((bar_item->script && strlen(bar_item->script) > 0)
          || bar_item->event_port                          ) {
 """,
-    """    if (bar_item->script && strlen(bar_item->script) > 0) {
+        """    if (bar_item->script && strlen(bar_item->script) > 0) {
 """,
-)
+    )
 
-patch(
-    "bar_item.h",
-    """  // Popup
+    patch(
+        "bar_item.h",
+        """  // Popup
   struct popup popup;
   struct bar_item* parent;
 
   // Mach
   mach_port_t event_port;
 };""",
-    """  // Popup
+        """  // Popup
   struct popup popup;
   struct bar_item* parent;
 };""",
-)
+    )
 
-patch(
-    "bar_manager.c",
-    """  for (int i = 0; i < bar_manager->bar_item_count; i++) {
+    patch(
+        "bar_manager.c",
+        """  for (int i = 0; i < bar_manager->bar_item_count; i++) {
     struct bar_item* bar_item = bar_manager->bar_items[i];
     if (bar_item->event_port) {
       mach_send_message(bar_item->event_port, "k", 2, false);
@@ -504,17 +508,17 @@ patch(
   }
 
 """,
-    "",
-)
+        "",
+    )
 
-# --- animation.c: the display link of the daemon ----------------------------
-# The display link of the daemon drives the animations from the window
-# server. The preview has no window server: the link would only wake the app
-# up for nothing. The duration of the animator stays 0, so no animation is
-# ever created and the link is never needed.
-patch(
-    "animation.c",
-    """void animator_renew_display_link(struct animator* animator) {
+    # --- animation.c: the display link of the daemon ----------------------------
+    # The display link of the daemon drives the animations from the window
+    # server. The preview has no window server: the link would only wake the app
+    # up for nothing. The duration of the animator stays 0, so no animation is
+    # ever created and the link is never needed.
+    patch(
+        "animation.c",
+        """void animator_renew_display_link(struct animator* animator) {
   animator_destroy_display_link(animator);
   CVDisplayLinkCreateWithActiveCGDisplays(&animator->display_link);
 
@@ -526,7 +530,7 @@ patch(
   CVDisplayLinkStart(animator->display_link);
 }
 """,
-    """void animator_renew_display_link(struct animator* animator) {
+        """void animator_renew_display_link(struct animator* animator) {
   animator_destroy_display_link(animator);
 
   /* The preview has no display link. The daemon drives its animations from
@@ -544,14 +548,14 @@ patch(
   }
 }
 """,
-)
+    )
 
-# --- bar_manager.c: the clock of the daemon ---------------------------------
-# The clock of the daemon is a 1 Hz timer on the main run loop of the app.
-# The preview never creates it, so the removal of it has to be guarded.
-patch(
-    "bar_manager.c",
-    """  if (bar_manager->bars) free(bar_manager->bars);
+    # --- bar_manager.c: the clock of the daemon ---------------------------------
+    # The clock of the daemon is a 1 Hz timer on the main run loop of the app.
+    # The preview never creates it, so the removal of it has to be guarded.
+    patch(
+        "bar_manager.c",
+        """  if (bar_manager->bars) free(bar_manager->bars);
   CFRunLoopRemoveTimer(CFRunLoopGetMain(),
                        bar_manager->clock,
                        kCFRunLoopCommonModes);
@@ -559,7 +563,7 @@ patch(
   CFRunLoopTimerInvalidate(bar_manager->clock);
   CFRelease(bar_manager->clock);
 """,
-    """  if (bar_manager->bars) free(bar_manager->bars);
+        """  if (bar_manager->bars) free(bar_manager->bars);
 
   /* The preview never creates the clock of the daemon: it is a 1 Hz timer
      on the main run loop of the app (src/bar_manager.c:67-78). */
@@ -573,15 +577,15 @@ patch(
     bar_manager->clock = NULL;
   }
 """,
-)
+    )
 
-# --- alias.c: the window server ---------------------------------------------
-# The alias item finds the window of a menu bar item with the window server.
-# The preview has no window server, and the app must never ask for the Screen
-# Recording permission because a config holds an alias item.
-patch(
-    "alias.c",
-    """struct menu_item_list get_menu_item_list() {
+    # --- alias.c: the window server ---------------------------------------------
+    # The alias item finds the window of a menu bar item with the window server.
+    # The preview has no window server, and the app must never ask for the Screen
+    # Recording permission because a config holds an alias item.
+    patch(
+        "alias.c",
+        """struct menu_item_list get_menu_item_list() {
   CFArrayRef window_list = CGWindowListCopyWindowInfo(kCGWindowListOptionAll,
                                                       kCGNullWindowID        );
   int window_count = CFArrayGetCount(window_list);
@@ -648,7 +652,7 @@ patch(
   return menu_item_list;
 }
 """,
-    """struct menu_item_list get_menu_item_list() {
+        """struct menu_item_list get_menu_item_list() {
   /* The preview has no window server. The enumeration of the menu bar items
      would need the Screen Recording permission, and the app must never ask
      for it because a config holds an alias item. The preview has no menu
@@ -658,11 +662,11 @@ patch(
   return menu_item_list;
 }
 """,
-)
+    )
 
-patch(
-    "alias.c",
-    """void print_all_menu_items(FILE* rsp) {
+    patch(
+        "alias.c",
+        """void print_all_menu_items(FILE* rsp) {
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 110000
   if (__builtin_available(macOS 11.0, *)) {
     if (!CGRequestScreenCaptureAccess()) {
@@ -676,14 +680,14 @@ patch(
 #endif
   struct menu_item_list menu_item_list = get_menu_item_list();
 """,
-    """void print_all_menu_items(FILE* rsp) {
+        """void print_all_menu_items(FILE* rsp) {
   struct menu_item_list menu_item_list = get_menu_item_list();
 """,
-)
+    )
 
-patch(
-    "alias.c",
-    """void alias_get_permission(struct alias* alias) { 
+    patch(
+        "alias.c",
+        """void alias_get_permission(struct alias* alias) { 
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 110000 
   if (__builtin_available(macOS 11.0, *)) {
     alias->permission = CGRequestScreenCaptureAccess();
@@ -700,7 +704,7 @@ patch(
 #endif
 }
 """,
-    """void alias_get_permission(struct alias* alias) {
+        """void alias_get_permission(struct alias* alias) {
   /* The preview never asks for the Screen Recording permission: the app
      must not show a permission prompt because a config holds an alias
      item. The permission stays false, so the alias item draws its
@@ -708,6 +712,76 @@ patch(
   alias->permission = false;
 }
 """,
-)
+    )
 
-print(f"vendored subset copied from {UPSTREAM} and patched")
+
+def main(argv=None):
+    global UPSTREAM, SRC, PENDING_LICENSE
+
+    if argv is None:
+        argv = sys.argv[1:]
+    if len(argv) > 1:
+        print("usage: SKETCHYBAR_UPSTREAM=<upstream-checkout> script/vendor_stage1.py [upstream-checkout]", file=sys.stderr)
+        return 2
+
+    raw = argv[0] if argv else os.environ.get("SKETCHYBAR_UPSTREAM", "")
+    if not raw:
+        print(
+            "usage: set SKETCHYBAR_UPSTREAM to the upstream SketchyBar checkout "
+            "and run script/vendor_stage1.py",
+            file=sys.stderr,
+        )
+        return 2
+    UPSTREAM = pathlib.Path(raw).expanduser()
+    if not (UPSTREAM / "src").is_dir():
+        print(f"SKETCHYBAR_UPSTREAM is not an upstream checkout: {UPSTREAM}", file=sys.stderr)
+        return 2
+
+    real_src = SRC
+    # Stage beside the target, not inside it: Sources/CSketchyBar is the
+    # SwiftPM target path, so a staging tree under it (with its own src/)
+    # would be scanned as C sources if the run died mid-copy. Sources/ is
+    # the same filesystem, so the swap stays a rename.
+    staging_root = pathlib.Path(
+        tempfile.mkdtemp(prefix=".vendor-stage-", dir=str(real_src.parent.parent))
+    )
+    staging_src = staging_root / "src"
+    # The backup lives inside the staging root, so the finally cleanup
+    # removes it on every path that leaves it behind.
+    backup_src = staging_root / "old-src"
+    try:
+        SRC = staging_src
+        PENDING_LICENSE = staging_root / "LICENSE.md"
+        copy_subset()
+        apply_patches()
+
+        if real_src.exists():
+            shutil.move(str(real_src), str(backup_src))
+        try:
+            shutil.move(str(staging_src), str(real_src))
+            shutil.move(str(PENDING_LICENSE), str(LICENSE_TARGET))
+        except BaseException:
+            if backup_src.exists():
+                if real_src.exists():
+                    shutil.rmtree(real_src)
+                shutil.move(str(backup_src), str(real_src))
+            elif real_src.exists():
+                # No prior src/ to restore: remove the newly swapped tree
+                # so the absence is restored too (e.g. the license move
+                # failed after src/ was swapped in).
+                shutil.rmtree(real_src)
+            raise
+        if backup_src.exists():
+            shutil.rmtree(backup_src)
+
+        for path in dict.fromkeys(APPLIED_PATCHES):
+            print(f"patched {path}")
+        print(f"vendored subset copied from {UPSTREAM} and patched")
+    finally:
+        shutil.rmtree(staging_root, ignore_errors=True)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
+

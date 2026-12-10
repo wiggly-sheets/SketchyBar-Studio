@@ -23,6 +23,8 @@
 #   3  no section for the version, or the section is empty
 set -euo pipefail
 
+CHECK_VERSION="$(cd "$(dirname "${BASH_SOURCE[0]}")/../script" && pwd)/check-version.sh"
+
 usage() {
 	echo "usage: $(basename "$0") check|bump|notes [VERSION] [CHANGELOG.md]" >&2
 	exit 2
@@ -49,7 +51,11 @@ if [[ ! -f "$CHANGELOG" ]]; then
 	exit 1
 fi
 
-VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+# The version shape comes from script/check-version.sh, the one validator.
+valid_version() {
+	"$CHECK_VERSION" "$1"
+}
+
 HEADING_RE='^## \[[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?\] - [0-9]{4}-[0-9]{2}-[0-9]{2}$'
 
 # Prints the version token of a "## [X]" heading, or nothing.
@@ -168,7 +174,7 @@ check_changelog() {
 		if [[ "$version" == "Unreleased" ]]; then
 			[[ "$label" == "## [Unreleased]" ]] || fail "the Unreleased heading must be exactly ## [Unreleased]"
 		else
-			[[ "$version" =~ $VERSION_RE ]] || fail "bad version heading: $label"
+			valid_version "$version" || fail "bad version heading: $label"
 			[[ "$label" =~ $HEADING_RE ]] || fail "bad version heading: $label"
 			[[ -z "$previous" ]] || semver_gt "$previous" "$version" || fail "version $version is not below $previous"
 			previous="$version"
@@ -185,7 +191,7 @@ check_changelog() {
 }
 
 bump_changelog() {
-	[[ "$VERSION" =~ $VERSION_RE ]] || fail "the version \"$VERSION\" is not X.Y.Z"
+	valid_version "$VERSION" || fail "the version \"$VERSION\" is not X.Y.Z"
 	grep -Eq "^## \[${VERSION//./\\.}\]" "$CHANGELOG" && fail "the changelog already holds a section for $VERSION"
 
 	local today tmp start end body bullets categories

@@ -11,7 +11,6 @@ cd "$ROOT"
 VERSION="${1:-}"
 APP_NAME="${APP_NAME:-SketchyBar Studio}"
 CHANGELOG="CHANGELOG.md"
-VERSION_RE='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
 
 die() {
 	echo "error: $*" >&2
@@ -19,7 +18,7 @@ die() {
 }
 
 [[ -n "$VERSION" ]] || die "usage: scripts/release.sh X.Y.Z"
-[[ "$VERSION" =~ $VERSION_RE ]] || die "the version \"$VERSION\" is not X.Y.Z with an optional prerelease suffix"
+"$ROOT/script/check-version.sh" "$VERSION" || die "the version \"$VERSION\" is not X.Y.Z with an optional prerelease suffix"
 [[ -z "$(git status --porcelain)" ]] || {
 	git status --short
 	die "the working tree is dirty. Commit or stash your changes first."

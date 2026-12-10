@@ -1,28 +1,36 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-MODE="${1:-run}"
 APP_NAME="SketchyBarStudio"
 BUNDLE_ID="app.codex.SketchyBarStudio"
 MIN_SYSTEM_VERSION="14.0"
 
 # Liquid Glass lives in the macOS 26 SDK and later. The app still runs on
 # macOS 14, but the build needs a recent SDK to compile the gated code.
-SDK_VERSION="$(/usr/bin/xcrun --sdk macosx --show-sdk-version)"
-SDK_MAJOR="${SDK_VERSION%%.*}"
-if [[ ! "$SDK_MAJOR" =~ ^[0-9]+$ ]] || (( SDK_MAJOR < 26 )); then
-  echo "SketchyBar Studio needs the macOS 26 SDK or later to build; found ${SDK_VERSION:-an unknown SDK}." >&2
-  exit 2
+# check_sdk sets SDK_VERSION for the stamp/verify steps below.
+check_sdk() {
+  SDK_VERSION="$(/usr/bin/xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+  local sdk_major="${SDK_VERSION%%.*}"
+  if [[ ! "$sdk_major" =~ ^[0-9]+$ ]] || (( sdk_major < 26 )); then
+    echo "SketchyBar Studio needs the macOS 26 SDK or later to build; found ${SDK_VERSION:-an unknown SDK}." >&2
+    return 1
+  fi
+}
+
+# Hidden gate for CI: --check-sdk runs only the SDK check above and exits
+# 0/1 without building. It is deliberately absent from the usage line.
+if [[ "${1:-}" == "--check-sdk" ]]; then
+  if check_sdk; then
+    exit 0
+  else
+    exit 1
+  fi
 fi
+
+check_sdk || exit 2
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 DIST_DIR="$ROOT_DIR/dist"
-APP_BUNDLE="$DIST_DIR/$APP_NAME.app"
-APP_CONTENTS="$APP_BUNDLE/Contents"
-APP_MACOS="$APP_CONTENTS/MacOS"
-APP_RESOURCES="$APP_CONTENTS/Resources"
-APP_BINARY="$APP_MACOS/$APP_NAME"
-INFO_PLIST="$APP_CONTENTS/Info.plist"
 APP_ICON="$ROOT_DIR/Assets/SketchyBarStudio.icns"
 
 APP_VERSION="${SKETCHYBAR_STUDIO_VERSION:-}"
@@ -35,7 +43,7 @@ APP_BUILD="${SKETCHYBAR_STUDIO_BUILD:-$(git -C "$ROOT_DIR" rev-list --count HEAD
 
 # A version may carry a prerelease suffix, such as 1.0.0-test, because the
 # release tooling stamps the version it was given.
-if [[ ! "$APP_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+if ! "$ROOT_DIR/script/check-version.sh" "$APP_VERSION"; then
   echo "invalid app version '$APP_VERSION' (expected X.Y.Z)" >&2
   exit 2
 fi
@@ -45,35 +53,52 @@ if [[ ! "$APP_BUILD" =~ ^[0-9]+$ ]]; then
   exit 2
 fi
 
+# The flag is read here and nowhere else; every later step reads MODE, and
+# MODE is the name without its leading dashes.
+MODE="${1:-run}"
+MODE="${MODE#--}"
 SWIFT_CONFIGURATION="debug"
 UNIVERSAL_BUILD="false"
 BUNDLE_ARCH=""
 
 case "$MODE" in
-  --universal-package | universal-package)
+  run | package) ;;
+  universal-package)
     SWIFT_CONFIGURATION="release"
     UNIVERSAL_BUILD="true"
     ;;
-  --arm-package | arm-package)
+  arm-package)
     SWIFT_CONFIGURATION="release"
     BUNDLE_ARCH="arm64"
     ;;
-  --intel-package | intel-package)
+  intel-package)
     SWIFT_CONFIGURATION="release"
     BUNDLE_ARCH="x86_64"
     ;;
+  *)
+    echo "usage: $0 [run|--package|--universal-package|--arm-package|--intel-package]" >&2
+    exit 2
+    ;;
 esac
 
-# Each architecture gets its own folder, so the two bundles never overwrite
-# each other and the app keeps its name inside its disk image.
+# Each build gets its own folder, so the bundles never overwrite each other and
+# the app keeps its name inside its disk image. A run writes to dist/debug/
+# and --package writes to dist/package/, so neither replaces the universal
+# bundle of `make app`.
+BUNDLE_DIR="$DIST_DIR"
 if [[ -n "$BUNDLE_ARCH" ]]; then
-  APP_BUNDLE="$DIST_DIR/$BUNDLE_ARCH/$APP_NAME.app"
-  APP_CONTENTS="$APP_BUNDLE/Contents"
-  APP_MACOS="$APP_CONTENTS/MacOS"
-  APP_RESOURCES="$APP_CONTENTS/Resources"
-  APP_BINARY="$APP_MACOS/$APP_NAME"
-  INFO_PLIST="$APP_CONTENTS/Info.plist"
+  BUNDLE_DIR="$DIST_DIR/$BUNDLE_ARCH"
+elif [[ "$MODE" == "package" ]]; then
+  BUNDLE_DIR="$DIST_DIR/package"
+elif [[ "$MODE" != "universal-package" ]]; then
+  BUNDLE_DIR="$DIST_DIR/debug"
 fi
+APP_BUNDLE="$BUNDLE_DIR/$APP_NAME.app"
+APP_CONTENTS="$APP_BUNDLE/Contents"
+APP_MACOS="$APP_CONTENTS/MacOS"
+APP_RESOURCES="$APP_CONTENTS/Resources"
+APP_BINARY="$APP_MACOS/$APP_NAME"
+INFO_PLIST="$APP_CONTENTS/Info.plist"
 
 # Swift 6.4's SwiftPM records the deployment target in the sdk field of
 # LC_BUILD_VERSION. macOS decides from that field whether an app gets the
@@ -87,29 +112,48 @@ stamp_linker_sdk() {
   chmod +x "$binary"
 }
 
-build_bundle() {
-  if [[ "$UNIVERSAL_BUILD" == "true" ]]; then
-    swift build --configuration "$SWIFT_CONFIGURATION" --arch arm64 --arch x86_64
-    BUILD_DIR="$(swift build --configuration "$SWIFT_CONFIGURATION" --arch arm64 --arch x86_64 --show-bin-path)"
-  elif [[ -n "$BUNDLE_ARCH" ]]; then
-    swift build --configuration "$SWIFT_CONFIGURATION" --arch "$BUNDLE_ARCH"
-    BUILD_DIR="$(swift build --configuration "$SWIFT_CONFIGURATION" --arch "$BUNDLE_ARCH" --show-bin-path)"
-  else
-    swift build --configuration "$SWIFT_CONFIGURATION"
-    BUILD_DIR="$(swift build --configuration "$SWIFT_CONFIGURATION" --show-bin-path)"
+# A build that fails leaves a half assembled copy behind, so the staged copy
+# goes away on any exit that did not complete the swap into the bundle.
+cleanup_staged() {
+  if [[ -n "${STAGED_BUNDLE:-}" ]]; then
+    rm -rf "$STAGED_BUNDLE"
   fi
+}
+trap cleanup_staged EXIT
+
+build_bundle() {
+  local -a args
+  args=(build --configuration "$SWIFT_CONFIGURATION")
+  if [[ "$UNIVERSAL_BUILD" == "true" ]]; then
+    args+=(--arch arm64 --arch x86_64)
+  elif [[ -n "$BUNDLE_ARCH" ]]; then
+    args+=(--arch "$BUNDLE_ARCH")
+  fi
+
+  # --show-bin-path prints the folder without compiling, so the build runs once.
+  BUILD_DIR="$(swift "${args[@]}" --show-bin-path)"
+  swift "${args[@]}"
   BUILD_BINARY="$BUILD_DIR/$APP_NAME"
 
-  rm -rf "$APP_BUNDLE"
-  mkdir -p "$APP_MACOS" "$APP_RESOURCES"
-  cp "$BUILD_BINARY" "$APP_BINARY"
-  chmod +x "$APP_BINARY"
-  stamp_linker_sdk "$APP_BINARY"
+  # Assemble beside the bundle and move it in at the end, so a failed build
+  # leaves the bundle that is already there untouched.
+  local staged_macos staged_resources staged_binary staged_plist
+  STAGED_BUNDLE="$APP_BUNDLE.tmp"
+  staged_macos="$STAGED_BUNDLE/Contents/MacOS"
+  staged_resources="$STAGED_BUNDLE/Contents/Resources"
+  staged_binary="$staged_macos/$APP_NAME"
+  staged_plist="$STAGED_BUNDLE/Contents/Info.plist"
+
+  rm -rf "$STAGED_BUNDLE"
+  mkdir -p "$staged_macos" "$staged_resources"
+  cp "$BUILD_BINARY" "$staged_binary"
+  chmod +x "$staged_binary"
+  stamp_linker_sdk "$staged_binary"
   if [[ -f "$APP_ICON" ]]; then
-    cp "$APP_ICON" "$APP_RESOURCES/SketchyBarStudio.icns"
+    cp "$APP_ICON" "$staged_resources/SketchyBarStudio.icns"
   fi
 
-  cat >"$INFO_PLIST" <<PLIST
+  cat >"$staged_plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -138,7 +182,11 @@ PLIST
 
   # SwiftPM ad-hoc signs the standalone executable. Re-sign the completed
   # bundle so Info.plist and resources are sealed by one coherent identity.
-  /usr/bin/codesign --force --sign - --identifier "$BUNDLE_ID" "$APP_BUNDLE"
+  /usr/bin/codesign --force --sign - --identifier "$BUNDLE_ID" "$STAGED_BUNDLE"
+
+  rm -rf "$APP_BUNDLE"
+  mv "$STAGED_BUNDLE" "$APP_BUNDLE"
+  STAGED_BUNDLE=""
 }
 
 verify_bundle() {
@@ -169,7 +217,7 @@ open_app() {
 }
 
 case "$MODE" in
-  --package|package|--universal-package|universal-package|--arm-package|arm-package|--intel-package|intel-package)
+  package | universal-package | arm-package | intel-package)
     build_bundle
     verify_bundle
     echo "$APP_BUNDLE"
@@ -177,29 +225,5 @@ case "$MODE" in
   run)
     build_bundle
     open_app
-    ;;
-  --debug|debug)
-    build_bundle
-    lldb -- "$APP_BINARY"
-    ;;
-  --logs|logs)
-    build_bundle
-    open_app
-    /usr/bin/log stream --info --style compact --predicate "process == \"$APP_NAME\""
-    ;;
-  --telemetry|telemetry)
-    build_bundle
-    open_app
-    /usr/bin/log stream --info --style compact --predicate "subsystem == \"$BUNDLE_ID\""
-    ;;
-  --verify|verify)
-    build_bundle
-    open_app
-    sleep 1
-    pgrep -x "$APP_NAME" >/dev/null
-    ;;
-  *)
-    echo "usage: $0 [run|--package|--universal-package|--arm-package|--intel-package|--debug|--logs|--telemetry|--verify]" >&2
-    exit 2
     ;;
 esac
