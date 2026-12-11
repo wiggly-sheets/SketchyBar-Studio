@@ -11,31 +11,18 @@ final class LiveBarDebouncer {
     /// The time between two pushes.
     static let interval: TimeInterval = 0.6
 
-    /// Runs an action after a delay.
-    ///
-    /// The clock is a closure, so a test can pass a millisecond clock
-    /// and does not wait for the interval of the app.
-    typealias Scheduler = (TimeInterval, @escaping () -> Void) -> Void
-
-    /// The scheduler of the app: the action runs after the delay.
-    static let defaultScheduler: Scheduler = { delay, action in
-        DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: action)
-    }
-
     /// The time between two pushes of this debouncer.
     private let interval: TimeInterval
-    /// How a waiting run is started.
-    private let scheduler: Scheduler
 
     private let queue = DispatchQueue(label: "com.sketchybarstudio.live-bar.debounce")
     /// The action that runs at the next run.
     private var pending: (() -> Void)?
     /// True while a run waits for its delay.
     private var awaitingRun = false
-    /// Bumped by `cancel()`, so a run the scheduler already started
+    /// Bumped by `cancel()`, so a run that was already dispatched
     /// finds its number stale and does nothing. The bump happens on the
-    /// caller's thread, so a run block the scheduler enqueued before
-    /// `cancel()` still sees the stale number when it runs.
+    /// caller's thread, so a run block enqueued before `cancel()` still
+    /// sees the stale number when it runs.
     private var generation = 0
     /// Guards `generation`: `schedule()` and `cancel()` touch it on the
     /// caller's thread, the run block reads it on `queue`.
@@ -50,11 +37,8 @@ final class LiveBarDebouncer {
     /// The moment of the last run.
     private var lastRun: TimeInterval = 0
 
-    /// A debouncer with the clock of the app, or with the clock of a test.
-    init(interval: TimeInterval = LiveBarDebouncer.interval,
-         scheduler: @escaping Scheduler = LiveBarDebouncer.defaultScheduler) {
+    init(interval: TimeInterval = LiveBarDebouncer.interval) {
         self.interval = interval
-        self.scheduler = scheduler
     }
 
     /// Schedules the action and forgets the one before it.
@@ -94,7 +78,7 @@ final class LiveBarDebouncer {
             let since = now - UInt64(lastRun * 1_000_000_000)
             delay = since >= nanoseconds ? 0 : nanoseconds - since
         }
-        scheduler(Double(delay) / 1_000_000_000) { [weak self] in
+        DispatchQueue.global().asyncAfter(deadline: .now() + Double(delay) / 1_000_000_000) { [weak self] in
             self?.queue.async { [weak self] in
                 guard let self else { return }
                 guard generation == self.currentGeneration, self.awaitingRun else { return }

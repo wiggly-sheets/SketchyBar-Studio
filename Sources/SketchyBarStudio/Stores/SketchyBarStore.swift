@@ -223,7 +223,7 @@ final class SketchyBarStore: ObservableObject {
         liveBarRunner: LiveBarRunning = SketchyBarRunner(),
         liveBarSnapshotStore: LiveBarSnapshotStore = LiveBarSnapshotStore(),
         liveSketchyBarConfigURL: URL? = nil,
-        liveBarDebounceInterval: TimeInterval = 0.6
+        liveBarDebounceInterval: TimeInterval = LiveBarDebouncer.interval
     ) {
         self.configLibraryService = ConfigLibraryService(libraryURL: libraryURL)
         self.configSwitchService = ConfigSwitchService(liveSketchyBarConfigURL: liveSketchyBarConfigURL)

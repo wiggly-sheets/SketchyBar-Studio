@@ -78,12 +78,14 @@ enum SketchyBarValueRules {
         return value
     }
 
+    /// The updates enum in the spelling of SketchyBar: a boolean word is
+    /// `on` or `off`, and `when_shown` is kept.
     static func normalizedDisplayValue(_ value: String, keyPath: String) -> String {
         guard isUpdatesKey(keyPath) else { return value }
-        switch value.lowercased() {
-        case "true", "yes", "1":
+        switch SketchyBarBoolean.normalized(value) {
+        case "true":
             return "on"
-        case "false", "no", "0":
+        case "false":
             return "off"
         default:
             return value

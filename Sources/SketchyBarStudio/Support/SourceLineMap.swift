@@ -35,11 +35,6 @@ struct SourceLineMap {
         characterLineStarts = starts
     }
 
-    /// The 1-based line that holds the given UTF-16 offset.
-    func lineNumber(atUTF16Offset offset: Int) -> Int {
-        Self.lineIndex(for: offset, in: lineStarts) + 1
-    }
-
     /// The 1-based line that holds the given character offset.
     func lineNumber(atCharacterOffset offset: Int) -> Int {
         Self.lineIndex(for: offset, in: characterLineStarts) + 1
