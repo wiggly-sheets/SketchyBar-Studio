@@ -105,6 +105,15 @@ func splitProperty(_ property: String) -> (String, String)? {
             String(property[property.index(after: separator)...]))
 }
 
+/// The value of a property of an item of a plan.
+func planValue(_ plan: BarRenderPlan, _ alias: String, _ key: String) -> String? {
+    plan.items
+        .first { $0.alias == alias }?
+        .properties
+        .first { $0.key == key }?
+        .value
+}
+
 /// The text of an item file the tests generate, with the values they use.
 func scaffolderContents(for template: ItemScaffolder.Template,
                         alias: String,

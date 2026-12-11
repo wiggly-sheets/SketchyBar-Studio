@@ -71,15 +71,6 @@ final class PreviewResolvedPaneTests: XCTestCase {
         return root
     }
 
-    /// The value of a property of an item of a plan.
-    private func value(_ plan: BarRenderPlan, _ alias: String, _ key: String) -> String? {
-        plan.items
-            .first { $0.alias == alias }?
-            .properties
-            .first { $0.key == key }?
-            .value
-    }
-
     /// The aliases of the items of a plan, in the order of the plan.
     private func aliases(_ plan: BarRenderPlan) -> [String] {
         plan.items.map(\.alias)
@@ -119,9 +110,9 @@ final class PreviewResolvedPaneTests: XCTestCase {
 
         let plan = self.plan(of: root, drafts: ["second.lua": draft])
 
-        XCTAssertEqual(value(plan, "second", "label.string"), "drafted",
+        XCTAssertEqual(planValue(plan, "second", "label.string"), "drafted",
                        "the draft belongs to the item of the second file")
-        XCTAssertEqual(value(plan, "first", "label.string"), "first",
+        XCTAssertEqual(planValue(plan, "first", "label.string"), "first",
                        "the draft of the second file must not land on the item of the first file")
     }
 
@@ -145,9 +136,9 @@ final class PreviewResolvedPaneTests: XCTestCase {
 
         let plan = self.plan(of: root, drafts: ["items.lua": draft])
 
-        XCTAssertEqual(value(plan, "two", "label.string"), "drafted",
+        XCTAssertEqual(planValue(plan, "two", "label.string"), "drafted",
                        "the draft belongs to the second item of the file")
-        XCTAssertEqual(value(plan, "one", "label.string"), "one",
+        XCTAssertEqual(planValue(plan, "one", "label.string"), "one",
                        "the draft of the second item must not land on the first one")
     }
 
@@ -170,7 +161,7 @@ final class PreviewResolvedPaneTests: XCTestCase {
 
         let plan = self.plan(of: root, drafts: ["items.lua": draft])
 
-        XCTAssertEqual(value(plan, "clock", "icon.color"), "0xff00ff00",
+        XCTAssertEqual(planValue(plan, "clock", "icon.color"), "0xff00ff00",
                        "the value of the resolved config has to stay")
         XCTAssertTrue(plan.warnings.contains { $0.contains("is an expression") },
                       "the pane has to say that the edit is not shown")
@@ -202,7 +193,7 @@ final class PreviewResolvedPaneTests: XCTestCase {
 
         XCTAssertTrue(plan.warnings.contains { $0.contains("'icon.color'") },
                       "the pane has to name the value it cannot show")
-        XCTAssertNil(value(plan, "two", "icon.color"),
+        XCTAssertNil(planValue(plan, "two", "icon.color"),
                      "the app cannot read the expression, so the preview cannot show the value")
     }
 
@@ -262,9 +253,9 @@ final class PreviewResolvedPaneTests: XCTestCase {
 
         let plan = self.plan(of: root, drafts: ["items.lua": draft])
 
-        XCTAssertEqual(value(plan, "last", "label.string"), "drafted",
+        XCTAssertEqual(planValue(plan, "last", "label.string"), "drafted",
                        "the draft belongs to the item 'last'")
-        XCTAssertEqual(value(plan, "looped", "label.string"), "loop",
+        XCTAssertEqual(planValue(plan, "looped", "label.string"), "loop",
                        "the draft must not land on the item of the loop")
     }
 
@@ -275,7 +266,7 @@ final class PreviewResolvedPaneTests: XCTestCase {
     func testAFileThatChangedOnDiskIsResolvedAgain() throws {
         let root = try copyOfFixture("lua-resolve")
 
-        XCTAssertEqual(value(self.plan(of: root), "clock", "label.string"),
+        XCTAssertEqual(planValue(self.plan(of: root), "clock", "label.string"),
                        "10:00 Liga SFMono Nerd Font")
 
         let settings = root.appendingPathComponent("settings.lua")
@@ -284,7 +275,7 @@ final class PreviewResolvedPaneTests: XCTestCase {
             .replacingOccurrences(of: "Liga SFMono Nerd Font", with: "A Shorter Font")
             .write(to: settings, atomically: true, encoding: .utf8)
 
-        XCTAssertEqual(value(self.plan(of: root), "clock", "label.string"),
+        XCTAssertEqual(planValue(self.plan(of: root), "clock", "label.string"),
                        "10:00 A Shorter Font",
                        "a file that changed on disk has to be resolved again")
     }
@@ -303,7 +294,7 @@ final class PreviewResolvedPaneTests: XCTestCase {
 
         XCTAssertEqual(aliases(plan), ["shell"],
                        "the parser reads the item of the shell config")
-        XCTAssertEqual(value(plan, "shell", "label"), "shell")
+        XCTAssertEqual(planValue(plan, "shell", "label"), "shell")
         XCTAssertTrue(plan.warnings.contains { $0.contains("not resolved with Lua") },
                       "the pane has to say that the config was not resolved")
         XCTAssertTrue(plan.warnings.contains { $0.contains("no Lua entrypoint") },

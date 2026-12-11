@@ -4,18 +4,10 @@ import XCTest
 
 final class BarThemeTests: XCTestCase {
     private var defaults: UserDefaults!
-    private var defaultsSuiteName = ""
 
-    override func setUp() {
-        super.setUp()
-        defaultsSuiteName = "BarThemeTests.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsSuiteName)
-    }
-
-    override func tearDown() {
-        defaults.removePersistentDomain(forName: defaultsSuiteName)
-        defaults = nil
-        super.tearDown()
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        defaults = try makeDefaults("BarThemeTests")
     }
 
     func testDetectFindsPointerTheme() throws {

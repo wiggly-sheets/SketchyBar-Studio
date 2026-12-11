@@ -218,49 +218,4 @@ final class BarRenderSemanticTests: XCTestCase {
         XCTAssertTrue(abs((rectGroup.origin.x + rectGroup.width) - (rectRight.origin.x + rectRight.width)) <= 1.0,
                       "group must end at or after last member: \(rectGroup.origin.x + rectGroup.width) vs \(rectRight.origin.x + rectRight.width)")
     }
-
-    // MARK: - Helpers
-
-    private struct Item {
-        let alias: String
-        let type: String
-        var position: String = "left"
-        var argument: String? = nil
-        var properties: [String] = []
-    }
-
-    private struct RenderedBar {
-        let image: CGImage
-        let rects: [String: CGRect]
-        let frame: CGRect?
-    }
-
-    private func renderBar(widthPoints: Double = 480,
-                           heightPoints: Double = 25,
-                           scale: Double = 2.0,
-                           bar: [String] = [],
-                           items: [Item]) throws -> RenderedBar {
-        let handle = try XCTUnwrap(SketchyBarPreviewC.create(), "the core must hand out a preview handle")
-        defer { SketchyBarPreviewC.destroy(handle) }
-
-        XCTAssertEqual(SketchyBarPreviewC.setDisplay(handle, widthPoints: widthPoints, heightPoints: heightPoints, scale: scale), SketchyBarPreviewC.Code.ok)
-        for property in bar {
-            let (key, value) = try XCTUnwrap(splitProperty(property))
-            XCTAssertEqual(SketchyBarPreviewC.setBar(handle, key: key, value: value), SketchyBarPreviewC.Code.ok, property)
-        }
-        for item in items {
-            XCTAssertEqual(SketchyBarPreviewC.addItem(handle, alias: item.alias, type: item.type, position: item.position, argument: item.argument), SketchyBarPreviewC.Code.ok, item.alias)
-            for property in item.properties {
-                let (key, value) = try XCTUnwrap(splitProperty(property))
-                XCTAssertEqual(SketchyBarPreviewC.setItem(handle, alias: item.alias, key: key, value: value), SketchyBarPreviewC.Code.ok, property)
-            }
-        }
-
-        let image = try XCTUnwrap(SketchyBarPreviewC.render(handle), "the render must hand back an image")
-        var rects: [String: CGRect] = [:]
-        for item in items {
-            rects[item.alias] = SketchyBarPreviewC.itemRect(handle, alias: item.alias) ?? .zero
-        }
-        return RenderedBar(image: image, rects: rects, frame: SketchyBarPreviewC.barFrame(handle))
-    }
 }

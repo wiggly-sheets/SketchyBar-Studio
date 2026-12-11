@@ -36,15 +36,6 @@ final class LuaConfigRunnerTests: XCTestCase {
         return BarRendererService.plan(for: request)
     }
 
-    /// The value of a property of an item of a plan.
-    private func value(_ plan: BarRenderPlan, _ alias: String, _ key: String) -> String? {
-        plan.items
-            .first { $0.alias == alias }?
-            .properties
-            .first { $0.key == key }?
-            .value
-    }
-
     /// The aliases of the items of a plan, in the order of the plan.
     private func aliases(_ plan: BarRenderPlan) -> [String] {
         plan.items.map(\.alias)
@@ -59,17 +50,17 @@ final class LuaConfigRunnerTests: XCTestCase {
         let plan = self.plan(of: "lua-resolve")
 
         // The literal table of the module.
-        XCTAssertEqual(value(plan, "clock", "icon.font.family"), "Liga SFMono Nerd Font")
+        XCTAssertEqual(planValue(plan, "clock", "icon.font.family"), "Liga SFMono Nerd Font")
         // The computed value: the size of the module plus one.
-        XCTAssertEqual(value(plan, "clock", "icon.font.size"), "12")
+        XCTAssertEqual(planValue(plan, "clock", "icon.font.size"), "12")
         // The concatenation.
-        XCTAssertEqual(value(plan, "clock", "label.string"), "10:00 Liga SFMono Nerd Font")
+        XCTAssertEqual(planValue(plan, "clock", "label.string"), "10:00 Liga SFMono Nerd Font")
         // The colour of the module, in the spelling of SbarLua.
-        XCTAssertEqual(value(plan, "clock", "background.color"), "0xff112233")
+        XCTAssertEqual(planValue(plan, "clock", "background.color"), "0xff112233")
         // The boolean of the item.
-        XCTAssertEqual(value(plan, "clock", "drawing"), "true")
+        XCTAssertEqual(planValue(plan, "clock", "drawing"), "true")
         // The position of the item.
-        XCTAssertEqual(value(plan, "clock", "position"), "right")
+        XCTAssertEqual(planValue(plan, "clock", "position"), "right")
 
         // The local function that returns a table reaches the default item.
         let defaults = Dictionary(uniqueKeysWithValues: plan.defaults.map { ($0.key, $0.value) })
@@ -81,8 +72,8 @@ final class LuaConfigRunnerTests: XCTestCase {
 
         // The chain of the requires: the module of the extra item is the
         // module of the settings.
-        XCTAssertEqual(value(plan, "extra", "label.string"), "extra")
-        XCTAssertEqual(value(plan, "extra", "background.color"), "0xff112233")
+        XCTAssertEqual(planValue(plan, "extra", "label.string"), "extra")
+        XCTAssertEqual(planValue(plan, "extra", "background.color"), "0xff112233")
     }
 
     /// The parser cannot read the values of the fixture, so the plan of
@@ -92,10 +83,10 @@ final class LuaConfigRunnerTests: XCTestCase {
         let resolved = self.plan(of: "lua-resolve")
 
         XCTAssertTrue(parsed.warnings.contains { $0.contains("is built by an expression") })
-        XCTAssertNil(value(parsed, "clock", "icon.font.family"),
+        XCTAssertNil(planValue(parsed, "clock", "icon.font.family"),
                       "the parser cannot read the family of the font")
-        XCTAssertEqual(value(resolved, "clock", "icon.font.family"), "Liga SFMono Nerd Font")
-        XCTAssertEqual(value(resolved, "clock", "background.color"), "0xff112233")
+        XCTAssertEqual(planValue(resolved, "clock", "icon.font.family"), "Liga SFMono Nerd Font")
+        XCTAssertEqual(planValue(resolved, "clock", "background.color"), "0xff112233")
     }
 
     // MARK: - The sandbox
@@ -122,20 +113,20 @@ final class LuaConfigRunnerTests: XCTestCase {
     func testTheSandboxRemovesTheDangerousGlobals() throws {
         let plan = self.plan(of: "lua-sandbox")
 
-        XCTAssertEqual(value(plan, "sandbox", "no_os_execute"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_os_exit"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_io_popen"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_dofile"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_loadfile"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_load"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_package_loadlib"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_debug"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_io_tmpfile"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_os_tmpname"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "empty_cpath"), "")
-        XCTAssertEqual(value(plan, "sandbox", "no_c_searcher"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_os_execute"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_os_exit"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_io_popen"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_dofile"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_loadfile"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_load"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_package_loadlib"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_debug"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_io_tmpfile"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_os_tmpname"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "empty_cpath"), "")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_c_searcher"), "true")
 
-        let path = try XCTUnwrap(value(plan, "sandbox", "path"))
+        let path = try XCTUnwrap(planValue(plan, "sandbox", "path"))
         XCTAssertTrue(path.hasPrefix(fixture("lua-sandbox").path),
                       "the path of the modules must be the root of the config")
         XCTAssertTrue(path.contains("/?.lua;"))
@@ -149,8 +140,8 @@ final class LuaConfigRunnerTests: XCTestCase {
     func testTheDebugLibraryIsOutOfReach() throws {
         let plan = self.plan(of: "lua-sandbox")
 
-        XCTAssertEqual(value(plan, "sandbox", "no_debug_module"), "true")
-        XCTAssertEqual(value(plan, "sandbox", "no_debug_reachable"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_debug_module"), "true")
+        XCTAssertEqual(planValue(plan, "sandbox", "no_debug_reachable"), "true")
     }
 
     /// `io.open` only reads: a file in a write mode is not created.
@@ -271,7 +262,7 @@ final class LuaConfigRunnerTests: XCTestCase {
         let plan = self.plan(of: "lua-computed-alias")
 
         XCTAssertEqual(aliases(plan), ["space.1", "space.2", "space.3"])
-        XCTAssertEqual(value(plan, "space.2", "label.string"), "s2")
+        XCTAssertEqual(planValue(plan, "space.2", "label.string"), "s2")
         XCTAssertFalse(plan.warnings.contains { $0.contains("alias of an item is built by an expression") },
                        "the name of the item is resolved, so it is no warning")
     }
@@ -285,8 +276,8 @@ final class LuaConfigRunnerTests: XCTestCase {
         let plan = self.plan(of: "lua-aliasless")
 
         XCTAssertEqual(aliases(plan), ["item_0", "item_1"])
-        XCTAssertEqual(value(plan, "item_0", "label.string"), "first")
-        XCTAssertEqual(value(plan, "item_1", "label.string"), "second")
+        XCTAssertEqual(planValue(plan, "item_0", "label.string"), "first")
+        XCTAssertEqual(planValue(plan, "item_1", "label.string"), "second")
     }
 
     /// The counter of the generated names is the counter of the process,
@@ -295,8 +286,8 @@ final class LuaConfigRunnerTests: XCTestCase {
         let plan = self.plan(of: "lua-shared-counter")
 
         XCTAssertEqual(aliases(plan), ["item_0", "item_1"])
-        XCTAssertEqual(value(plan, "item_0", "label.string"), "first")
-        XCTAssertEqual(value(plan, "item_1", "label.string"), "second")
+        XCTAssertEqual(planValue(plan, "item_0", "label.string"), "first")
+        XCTAssertEqual(planValue(plan, "item_1", "label.string"), "second")
     }
 
     /// A type the daemon does not support creates no item, and the run
@@ -314,11 +305,11 @@ final class LuaConfigRunnerTests: XCTestCase {
     func testTheTextOfANumberIsTheTextOfLua() throws {
         let plan = self.plan(of: "lua-numbers")
 
-        XCTAssertEqual(value(plan, "numbers", "integer"), "12")
-        XCTAssertEqual(value(plan, "numbers", "float"), "12.0")
+        XCTAssertEqual(planValue(plan, "numbers", "integer"), "12")
+        XCTAssertEqual(planValue(plan, "numbers", "float"), "12.0")
         // Lua writes the shortest text that reads back to the same number,
         // so a third needs 17 digits.
-        XCTAssertEqual(value(plan, "numbers", "third"), "0.33333333333333331")
+        XCTAssertEqual(planValue(plan, "numbers", "third"), "0.33333333333333331")
     }
 
     /// The properties of an item come from the last argument of the call,
