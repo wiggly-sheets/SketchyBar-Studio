@@ -253,7 +253,7 @@ final class ConfigScaffolderTests: XCTestCase {
         guard let sh = toolPath("sh") else {
             throw XCTSkip("The system has no sh.")
         }
-        let root = try makeRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioConfigScaffolderTests", on: self)
         let url = root.appendingPathComponent("sketchybarrc")
         try XCTUnwrap(files(for: .shell)["sketchybarrc"]).write(to: url, atomically: true, encoding: .utf8)
 
@@ -264,7 +264,7 @@ final class ConfigScaffolderTests: XCTestCase {
         guard let luac = toolPath("luac") else {
             throw XCTSkip("The system has no luac.")
         }
-        let root = try makeRoot()
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioConfigScaffolderTests", on: self)
         let files = files(for: .sbarLua)
 
         for (path, contents) in files where path.hasSuffix(".lua") {
@@ -318,14 +318,4 @@ final class ConfigScaffolderTests: XCTestCase {
         return process.terminationStatus
     }
 
-    private func makeRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioConfigScaffolderTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
-    }
 }

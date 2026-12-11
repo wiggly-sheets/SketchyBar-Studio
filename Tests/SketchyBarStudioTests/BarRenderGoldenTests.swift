@@ -527,7 +527,7 @@ final class BarRenderGoldenTests: XCTestCase {
                            SketchyBarPreviewC.Code.ok)
         }
         for property in bar {
-            let (key, value) = try XCTUnwrap(Self.split(property))
+            let (key, value) = try XCTUnwrap(splitProperty(property))
             XCTAssertEqual(SketchyBarPreviewC.setBar(handle, key: key, value: value),
                            SketchyBarPreviewC.Code.ok, property)
         }
@@ -539,7 +539,7 @@ final class BarRenderGoldenTests: XCTestCase {
                                                        argument: item.argument),
                            SketchyBarPreviewC.Code.ok, item.alias)
             for property in item.properties {
-                let (key, value) = try XCTUnwrap(Self.split(property))
+                let (key, value) = try XCTUnwrap(splitProperty(property))
                 XCTAssertEqual(SketchyBarPreviewC.setItem(handle, alias: item.alias, key: key, value: value),
                                SketchyBarPreviewC.Code.ok, property)
             }
@@ -551,37 +551,6 @@ final class BarRenderGoldenTests: XCTestCase {
             rects[item.alias] = SketchyBarPreviewC.itemRect(handle, alias: item.alias)
         }
         return RenderedBar(image: image, rects: rects, frame: SketchyBarPreviewC.barFrame(handle))
-    }
-
-    /// Splits a "key=value" property. The value keeps everything after the
-    /// first "=".
-    private static func split(_ property: String) -> (String, String)? {
-        guard let separator = property.firstIndex(of: "=") else { return nil }
-        return (String(property[property.startIndex..<separator]),
-                String(property[property.index(after: separator)...]))
-    }
-
-    /// The pixels of an image in one format, so two images can be compared.
-    ///
-    /// The colour space is sRGB and the alpha is premultiplied, so the
-    /// pixels of the render and the pixels of the golden file, which is a
-    /// PNG, can be compared.
-    private func pixels(of image: CGImage) -> [UInt8] {
-        let width = image.width
-        let height = image.height
-        let bytesPerRow = width * 4
-        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
-        bytes.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(data: buffer.baseAddress,
-                                          width: width,
-                                          height: height,
-                                          bitsPerComponent: 8,
-                                          bytesPerRow: bytesPerRow,
-                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        return bytes
     }
 
     /// The image in the sRGB colour space.

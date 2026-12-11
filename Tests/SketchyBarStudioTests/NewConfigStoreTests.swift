@@ -224,13 +224,6 @@ final class NewConfigStoreTests: XCTestCase {
     }
 
     private func makeRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioNewConfigTests")
-            .appendingPathComponent(UUID().uuidString)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: root)
-        }
-        return root
+        try makeTestDirectory(prefix: "SketchyBarStudioNewConfigTests", on: self)
     }
 }

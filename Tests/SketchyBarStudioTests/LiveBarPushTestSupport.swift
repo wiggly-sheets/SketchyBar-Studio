@@ -181,13 +181,6 @@ extension XCTestCase {
         }
     }
 
-    /// The defaults of the test, in a suite of their own.
-    func makeDefaults() throws -> UserDefaults {        let name = "LiveBarPushTests-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return defaults
-    }
-
     /// A store with a config of its own.
     ///
     /// The config of the store is the live config of SketchyBar for the
@@ -198,10 +191,10 @@ extension XCTestCase {
     func makeStore(defaults: UserDefaults,
                            runner: FakeRunner = FakeRunner(),
                            liveConfigURL: URL? = nil,
-                           liveBarDebounceInterval: TimeInterval = 0.6) throws -> SketchyBarStore {
+                           liveBarDebounceInterval: TimeInterval = LiveBarDebouncer.interval) throws -> SketchyBarStore {
         let root = try liveBarTestRoot()
         let configRoot = root.appendingPathComponent("config")
-        try liveBarWrite("""
+        try writeTestFile("""
         sbar.add("item", "clock", {
             position = "right",
             label = "10:00",
@@ -222,18 +215,7 @@ extension XCTestCase {
 
     /// A folder of the test.
     func liveBarTestRoot() throws -> URL {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioLiveBarPushTests", isDirectory: true)
-            .appendingPathComponent(UUID().uuidString, isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock { try? FileManager.default.removeItem(at: root) }
-        return root
-    }
-
-    func liveBarWrite(_ contents: String, to url: URL) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(),
-                                                withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
+        try makeTestDirectory(prefix: "SketchyBarStudioLiveBarPushTests", on: self)
     }
 
     /// The bytes of every file under a folder.

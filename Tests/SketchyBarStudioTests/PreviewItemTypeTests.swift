@@ -19,15 +19,6 @@ final class PreviewItemTypeTests: XCTestCase {
             .appendingPathComponent(name, isDirectory: true)
     }
 
-    /// The files of a fixture.
-    private func files(of root: URL) -> [BarRenderFile] {
-        let locator = SketchyBarConfigLocator()
-        return locator.configFiles(in: root).compactMap { url in
-            guard let kind = locator.kind(for: url) else { return nil }
-            return BarRenderFile(url: url, kind: kind, contents: nil)
-        }
-    }
-
     /// The plan of a fixture, resolved with Lua.
     private func plan(of name: String) -> BarRenderPlan {
         let root = fixture(name)

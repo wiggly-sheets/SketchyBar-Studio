@@ -179,14 +179,7 @@ final class AuditFixBatchXTests: XCTestCase {
     // MARK: - Helpers
 
     private func contents(for template: ItemScaffolder.Template, alias: String) -> String {
-        scaffolder.fileContents(
-            template: template,
-            alias: alias,
-            position: "right",
-            icon: scaffolder.defaultIcon(for: template),
-            label: "Hello",
-            updateFreq: scaffolder.defaultUpdateFreq(for: template)
-        )
+        scaffolderContents(for: template, alias: alias, using: scaffolder)
     }
 
     /// The script of the first item of a generated file.

@@ -261,7 +261,7 @@ final class LiveBarPushStoreTests: XCTestCase {
 
         // A second config the switch goes to.
         let otherRoot = store.configRoot.deletingLastPathComponent().appendingPathComponent("config-b", isDirectory: true)
-        try liveBarWrite("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"11:00\" })\n",
+        try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"11:00\" })\n",
                          to: otherRoot.appendingPathComponent("items/clock.lua"))
         store.addConfig(name: "Other", path: otherRoot.path, selectAfterAdd: false)
         let otherID = try XCTUnwrap(store.configs.first { $0.id != originalID }?.id)
@@ -304,7 +304,7 @@ final class LiveBarPushStoreTests: XCTestCase {
         let runner = FakeRunner()
         let store = try makeStore(defaults: defaults, runner: runner, liveBarDebounceInterval: 0.4)
         let otherRoot = store.configRoot.deletingLastPathComponent().appendingPathComponent("config-b", isDirectory: true)
-        try liveBarWrite("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"11:00\" })\n", to: otherRoot.appendingPathComponent("items/clock.lua"))
+        try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"11:00\" })\n", to: otherRoot.appendingPathComponent("items/clock.lua"))
         store.addConfig(name: "Other", path: otherRoot.path, selectAfterAdd: false)
         let otherID = try XCTUnwrap(store.configs.first { $0.id != store.selectedConfigID }?.id)
         let valueID = try XCTUnwrap(store.files.first?.values.first { $0.keyPath == "label" }?.id)

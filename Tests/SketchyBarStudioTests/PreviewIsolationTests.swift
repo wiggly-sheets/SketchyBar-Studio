@@ -264,33 +264,4 @@ final class PreviewIsolationTests: XCTestCase {
         }
     }
 
-    // MARK: - The measurement of the process
-
-    // The flavours of proc_pidinfo. The Darwin module of Swift does not
-    // export the macros of <sys/proc_info.h>.
-    private let procPidListFds: Int32 = 1
-    private let procPidTaskInfo: Int32 = 4
-
-    /// The number of open file descriptors of the process.
-    private func openFileDescriptorCount() -> Int {
-        let capacity = 1024
-        let stride = MemoryLayout<proc_fdinfo>.stride
-        let size = Int32(stride * capacity)
-        let buffer = UnsafeMutableRawPointer.allocate(byteCount: Int(size),
-                                                      alignment: MemoryLayout<proc_fdinfo>.alignment)
-        defer { buffer.deallocate() }
-
-        let count = proc_pidinfo(getpid(), procPidListFds, 0, buffer, size)
-        return Int(count) / stride
-    }
-
-    /// The resident size of the process, in bytes.
-    private func residentSize() -> UInt64 {
-        var info = proc_taskinfo()
-        let size = Int32(MemoryLayout<proc_taskinfo>.stride)
-        let written = withUnsafeMutablePointer(to: &info) { pointer in
-            proc_pidinfo(getpid(), procPidTaskInfo, 0, pointer, size)
-        }
-        return written == size ? info.pti_resident_size : 0
-    }
 }

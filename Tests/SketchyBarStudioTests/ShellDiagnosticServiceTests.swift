@@ -6,13 +6,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
     private var tempDir: URL!
 
     override func setUp() async throws {
-        tempDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ShellDiagnosticServiceTests-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
-    }
-
-    override func tearDown() async throws {
-        try? FileManager.default.removeItem(at: tempDir)
+        tempDir = try makeTestDirectory(prefix: "ShellDiagnosticServiceTests", on: self)
     }
 
     func testDuplicateAliasInOneShellFileIsReportedOnce() throws {

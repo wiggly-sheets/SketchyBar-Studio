@@ -18,9 +18,7 @@ final class BarLevelPropertyTests: XCTestCase {
     """
 
     private func write(_ contents: String, to url: URL) throws {
-        let folder = URL(fileURLWithPath: url.pathComponents.dropLast().joined(separator: "/"))
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try contents.write(to: url, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: url)
     }
 
     private func scanLua(_ contents: String) throws -> [LuaEditableValue] {

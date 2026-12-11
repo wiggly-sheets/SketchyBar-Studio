@@ -200,7 +200,7 @@ final class AuditFixBatchYTests: XCTestCase {
 
     func testCreatingAFileInAFolderThatPointsOutsideTheRootIsRefused() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
-        let outside = try makeDirectory("outside")
+        let outside = try makeTestDirectory(prefix: "SketchyBarStudioAuditFixBatchY", on: self)
         try FileManager.default.createSymbolicLink(
             at: root.appendingPathComponent("items"),
             withDestinationURL: outside
@@ -306,16 +306,5 @@ final class AuditFixBatchYTests: XCTestCase {
             valueEndOffset: end,
             sourceSnapshot: sourceSnapshot
         )
-    }
-
-    private func makeDirectory(_ name: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioAuditFixBatchY")
-            .appendingPathComponent("\(name)-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: url)
-        }
-        return url
     }
 }

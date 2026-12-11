@@ -52,14 +52,6 @@ private final class MockCommandRunner: CommandRunner, StreamingCommandRunner, @u
 
 final class StoreDependencyServiceTests: XCTestCase {
 
-    /// Defaults in a suite of their own, removed when the test ends.
-    private func makeDefaults(_ prefix: String) throws -> UserDefaults {
-        let name = "\(prefix)-\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
-        addTeardownBlock { defaults.removePersistentDomain(forName: name) }
-        return defaults
-    }
-
     // MARK: - Presence checks
 
     /// A fresh directory that holds an executable named `name`.

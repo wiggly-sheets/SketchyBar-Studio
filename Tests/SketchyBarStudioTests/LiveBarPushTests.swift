@@ -568,15 +568,6 @@ final class LiveBarPushTests: XCTestCase {
 
     // MARK: - The config of the user
 
-    /// The files of a config root, as the render reads them.
-    private func files(of root: URL) -> [BarRenderFile] {
-        let locator = SketchyBarConfigLocator()
-        return locator.configFiles(in: root).compactMap { url in
-            guard let kind = locator.kind(for: url) else { return nil }
-            return BarRenderFile(url: url, kind: kind, contents: nil)
-        }
-    }
-
     /// The render plan of a config root.
     private func plan(of root: URL) -> BarRenderPlan {
         let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
@@ -587,7 +578,7 @@ final class LiveBarPushTests: XCTestCase {
     func testThePushChangesNothingOnDisk() throws {
         let root = try liveBarTestRoot()
         let configRoot = root.appendingPathComponent("config")
-        try liveBarWrite("""
+        try writeTestFile("""
         sbar.add("item", "clock", {
             position = "right",
             label = "10:00",

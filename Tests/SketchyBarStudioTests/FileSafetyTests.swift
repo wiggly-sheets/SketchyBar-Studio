@@ -405,15 +405,6 @@ final class FileSafetyTests: XCTestCase {
         )
     }
 
-    /// The files of a config root, as the render reads them.
-    private func files(of root: URL) -> [BarRenderFile] {
-        let locator = SketchyBarConfigLocator()
-        return locator.configFiles(in: root).compactMap { url in
-            guard let kind = locator.kind(for: url) else { return nil }
-            return BarRenderFile(url: url, kind: kind, contents: nil)
-        }
-    }
-
     /// The render plan of a config root.
     private func plan(of root: URL) -> BarRenderPlan {
         let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)

@@ -138,17 +138,8 @@ extension XCTestCase {
     }
 
     /// A folder of the test, removed when the test ends.
-    ///
-    /// It is not named `makeTestRoot` because other test files already
-    /// declare their own private helper with that name.
     func makeStoreTestRoot() throws -> URL {
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("StoreTests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: url)
-        }
-        return url
+        try makeTestDirectory(prefix: "StoreTests", on: self)
     }
 
     func decodeManifest(at url: URL) throws -> StoreManifest {

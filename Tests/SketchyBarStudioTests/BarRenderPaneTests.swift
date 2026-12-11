@@ -349,26 +349,6 @@ final class BarRenderPaneTests: XCTestCase {
         }.joined(separator: "\n")
     }
 
-    /// The pixels of an image, so a blank image can be told from a painted
-    /// one.
-    private func pixels(of image: CGImage) -> [UInt8] {
-        let width = image.width
-        let height = image.height
-        let bytesPerRow = width * 4
-        var bytes = [UInt8](repeating: 0, count: bytesPerRow * height)
-        bytes.withUnsafeMutableBytes { buffer in
-            guard let context = CGContext(data: buffer.baseAddress,
-                                          width: width,
-                                          height: height,
-                                          bitsPerComponent: 8,
-                                          bytesPerRow: bytesPerRow,
-                                          space: CGColorSpace(name: CGColorSpace.sRGB)!,
-                                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return }
-            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        }
-        return bytes
-    }
-
     /// True when the image holds a red pixel, so a painted item can be
     /// told from an empty bar.
     private func hasRedPixels(_ image: CGImage) -> Bool {

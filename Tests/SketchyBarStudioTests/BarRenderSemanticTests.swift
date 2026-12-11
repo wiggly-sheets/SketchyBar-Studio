@@ -245,13 +245,13 @@ final class BarRenderSemanticTests: XCTestCase {
 
         XCTAssertEqual(SketchyBarPreviewC.setDisplay(handle, widthPoints: widthPoints, heightPoints: heightPoints, scale: scale), SketchyBarPreviewC.Code.ok)
         for property in bar {
-            let (key, value) = try XCTUnwrap(Self.split(property))
+            let (key, value) = try XCTUnwrap(splitProperty(property))
             XCTAssertEqual(SketchyBarPreviewC.setBar(handle, key: key, value: value), SketchyBarPreviewC.Code.ok, property)
         }
         for item in items {
             XCTAssertEqual(SketchyBarPreviewC.addItem(handle, alias: item.alias, type: item.type, position: item.position, argument: item.argument), SketchyBarPreviewC.Code.ok, item.alias)
             for property in item.properties {
-                let (key, value) = try XCTUnwrap(Self.split(property))
+                let (key, value) = try XCTUnwrap(splitProperty(property))
                 XCTAssertEqual(SketchyBarPreviewC.setItem(handle, alias: item.alias, key: key, value: value), SketchyBarPreviewC.Code.ok, property)
             }
         }
@@ -262,10 +262,5 @@ final class BarRenderSemanticTests: XCTestCase {
             rects[item.alias] = SketchyBarPreviewC.itemRect(handle, alias: item.alias) ?? .zero
         }
         return RenderedBar(image: image, rects: rects, frame: SketchyBarPreviewC.barFrame(handle))
-    }
-
-    private static func split(_ property: String) -> (String, String)? {
-        guard let separator = property.firstIndex(of: "=") else { return nil }
-        return (String(property[property.startIndex..<separator]), String(property[property.index(after: separator)...]))
     }
 }
