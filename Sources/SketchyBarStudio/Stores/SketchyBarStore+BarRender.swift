@@ -21,6 +21,15 @@ extension SketchyBarStore {
                 }
         }
 
+        return filesOnDisk(for: source)
+    }
+
+    /// The files of a source on disk, in the order of their names.
+    ///
+    /// A config or a profile that is not open is read from disk. A file
+    /// whose loader lines are all commented out is off, and a file without
+    /// a loader line (a core file or one no loader names) stays on.
+    func filesOnDisk(for source: BarRenderSource) -> [BarRenderFile] {
         guard let root = barRenderRoot(for: source) else { return [] }
         let locator = SketchyBarConfigLocator()
         let fileURLs = locator.configFiles(in: root)

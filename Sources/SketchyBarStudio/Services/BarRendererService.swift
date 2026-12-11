@@ -578,16 +578,30 @@ actor BarRendererService {
         FileSignature.of(files.map(\.url))
     }
 
+    /// What a plan of the parser is built for.
+    enum ParserPlanPurpose {
+        /// The preview: every item names the file that declared it, and a
+        /// source without a readable file says so.
+        case preview
+        /// The live push: the bar is pushed by the name of its items, so
+        /// the origin of an item and the warning about the source are not
+        /// read.
+        case livePush
+    }
+
     /// The tree of the parser: the plan of every file is combined, so the
     /// defaults of the whole config reach every item, and the items keep
     /// the order of the files.
     ///
-    /// Every item of a file carries the file that declared it and the number
-    /// of the declaration, so the simulation can map the item back to the
-    /// file the user edits. The parser path has no origin from the resolver,
-    /// so the origin is built here; the two paths count the declarations the
-    /// same way.
-    private static func parserPlan(for files: [BarRenderFile], root: URL?) -> BarRenderPlan {
+    /// Every item of a preview file carries the file that declared it and
+    /// the number of the declaration, so the simulation can map the item
+    /// back to the file the user edits. The parser path has no origin from
+    /// the resolver, so the origin is built here; the two paths count the
+    /// declarations the same way. A plan for the live push carries no
+    /// origin, because the push reads the items by name only.
+    static func parserPlan(for files: [BarRenderFile],
+                           root: URL?,
+                           purpose: ParserPlanPurpose = .preview) -> BarRenderPlan {
         var combined = BarRenderPlan(defaults: [], bar: [], items: [], warnings: [])
         var readable = 0
         var shellFiles: [(file: BarRenderFile, contents: String)] = []
@@ -605,38 +619,47 @@ actor BarRendererService {
                 continue
             }
             let filePlan = PreviewConfigBridge.plan(forLua: contents)
-            let relative = root.map { ConfigPath.relativePath(of: file.url, from: $0) ?? file.url.lastPathComponent }
-                ?? file.url.lastPathComponent
-            let withOrigins = BarRenderPlan(
-                defaults: filePlan.defaults,
-                bar: filePlan.bar,
-                items: filePlan.items.enumerated().map { index, item in
-                    BarRenderItemModel(alias: item.alias,
-                                       properties: item.properties,
-                                       addPosition: item.addPosition,
-                                       type: item.type,
-                                       argument: item.argument,
-                                       origin: BarRenderOrigin(file: relative, index: index))
-                },
-                warnings: filePlan.warnings
-            )
-            combined = combined.combined(with: withOrigins)
+            switch purpose {
+            case .livePush:
+                combined = combined.combined(with: filePlan)
+            case .preview:
+                let relative = root.map { ConfigPath.relativePath(of: file.url, from: $0) ?? file.url.lastPathComponent }
+                    ?? file.url.lastPathComponent
+                let withOrigins = BarRenderPlan(
+                    defaults: filePlan.defaults,
+                    bar: filePlan.bar,
+                    items: filePlan.items.enumerated().map { index, item in
+                        BarRenderItemModel(alias: item.alias,
+                                           properties: item.properties,
+                                           addPosition: item.addPosition,
+                                           type: item.type,
+                                           argument: item.argument,
+                                           origin: BarRenderOrigin(file: relative, index: index))
+                    },
+                    warnings: filePlan.warnings
+                )
+                combined = combined.combined(with: withOrigins)
+            }
         }
 
         if !shellFiles.isEmpty {
             combined = combined.combined(with: shellPlan(for: shellFiles, root: root))
         }
 
-        // A source without a readable file paints an empty bar, so the
-        // pane has to say that there was nothing to render.
-        guard readable > 0 else {
-            return BarRenderPlan(defaults: combined.defaults,
-                                 bar: combined.bar,
-                                 items: combined.items,
-                                 warnings: combined.warnings + [BarRenderWarning.noReadableFile()])
+        switch purpose {
+        case .livePush:
+            return combined
+        case .preview:
+            // A source without a readable file paints an empty bar, so the
+            // pane has to say that there was nothing to render.
+            guard readable > 0 else {
+                return BarRenderPlan(defaults: combined.defaults,
+                                     bar: combined.bar,
+                                     items: combined.items,
+                                     warnings: combined.warnings + [BarRenderWarning.noReadableFile()])
+            }
+            return combined
         }
-
-        return combined
     }
 
     /// The plan of the whole shell config, read as one text.
