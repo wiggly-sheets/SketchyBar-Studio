@@ -43,10 +43,9 @@ final class StoreTests: XCTestCase {
 
     func testPluginFetchUsesThePinnedRawURL() async throws {
         let entry = makeEntry(repository: "owner/repo", path: "items/clock.lua", ref: "v1.0.0")
-        let transport = URLCheckingTransport(
-            expected: "https://raw.githubusercontent.com/owner/repo/v1.0.0/items/clock.lua",
-            payload: Data("print(1)\n".utf8)
-        )
+        let transport = RecordingTransport(routes: [
+            "https://raw.githubusercontent.com/owner/repo/v1.0.0/items/clock.lua": .data(Data("print(1)\n".utf8))
+        ])
 
         let data = try await StoreClient(transport: transport).fetchPluginFile(entry)
 
@@ -54,7 +53,7 @@ final class StoreTests: XCTestCase {
     }
 
     func testMissingLicenceRefusesBeforeAnyFetch() async {
-        let transport = FailingTransport()
+        let transport = RecordingTransport(fallback: .error(.offline("the test must not fetch")))
         let service = StoreClient(transport: transport)
 
         do {
@@ -68,7 +67,7 @@ final class StoreTests: XCTestCase {
     }
 
     func testDownloadLimitIsEnforced() async {
-        let transport = StubTransport(payload: Data(repeating: 0, count: 8))
+        let transport = RecordingTransport(fallback: .data(Data(repeating: 0, count: 8)))
 
         do {
             _ = try await StoreClient(transport: transport, downloadLimit: 4)
@@ -91,7 +90,7 @@ final class StoreTests: XCTestCase {
             ],
             members: ["pkg"]
         )
-        let client = StoreClient(transport: StubTransport())
+        let client = StoreClient(transport: RecordingTransport())
 
         let tree = try client.extractArchive(data, treePath: "pkg/sub")
         defer { tree.remove() }
@@ -113,7 +112,7 @@ final class StoreTests: XCTestCase {
             transform: ",^pkg/,../,"
         )
 
-        XCTAssertThrowsError(try StoreClient(transport: StubTransport()).extractArchive(data, treePath: "")) { error in
+        XCTAssertThrowsError(try StoreClient(transport: RecordingTransport()).extractArchive(data, treePath: "")) { error in
             guard case StoreError.unsafeArchive = error else {
                 return XCTFail("expected unsafeArchive, got \(error)")
             }
@@ -131,7 +130,7 @@ final class StoreTests: XCTestCase {
         )
 
         XCTAssertFalse(StoreClient.isSafeArchivePath("/abs/a.txt"))
-        XCTAssertThrowsError(try StoreClient(transport: StubTransport()).extractArchive(data, treePath: "")) { error in
+        XCTAssertThrowsError(try StoreClient(transport: RecordingTransport()).extractArchive(data, treePath: "")) { error in
             guard case StoreError.unsafeArchive = error else {
                 return XCTFail("expected unsafeArchive, got \(error)")
             }
@@ -147,7 +146,7 @@ final class StoreTests: XCTestCase {
             members: ["pkg"]
         )
 
-        XCTAssertThrowsError(try StoreClient(transport: StubTransport()).extractArchive(data, treePath: "")) { error in
+        XCTAssertThrowsError(try StoreClient(transport: RecordingTransport()).extractArchive(data, treePath: "")) { error in
             guard case StoreError.unsafeArchive = error else {
                 return XCTFail("expected unsafeArchive, got \(error)")
             }
@@ -167,7 +166,7 @@ final class StoreTests: XCTestCase {
         )
 
         XCTAssertThrowsError(
-            try StoreClient(transport: StubTransport(), fileLimit: 2).extractArchive(data, treePath: "")
+            try StoreClient(transport: RecordingTransport(), fileLimit: 2).extractArchive(data, treePath: "")
         ) { error in
             XCTAssertEqual(error as? StoreError, .tooManyFiles)
         }
@@ -180,7 +179,8 @@ final class StoreTests: XCTestCase {
         let configRoot = root.appendingPathComponent("config")
         try FileManager.default.createDirectory(at: configRoot, withIntermediateDirectories: true)
         let store = StoreManifestStore(appSupportRoot: root.appendingPathComponent("support"))
-        let record = makeRecord(
+        let record = copy(
+            baseRecord,
             installedPath: "plugins/datetime.lua",
             loaderEdit: StoreLoaderEdit(entrypointPath: "init.lua", line: "require(\"plugins.datetime\")"),
             installedAt: Date(timeIntervalSince1970: 1_700_000_000)
@@ -199,39 +199,9 @@ final class StoreTests: XCTestCase {
 
     // MARK: - Helpers
 
-    private struct StubTransport: StoreTransport {
-        var payload = Data()
-        var failure: StoreError?
-
-        func fetch(_ url: URL, limit: Int) async throws -> Data {
-            if let failure { throw failure }
-            return payload
-        }
-    }
-
-    private struct FailingTransport: StoreTransport {
-        func fetch(_ url: URL, limit: Int) async throws -> Data {
-            throw StoreError.offline("the test must not fetch")
-        }
-    }
-
-    private struct URLCheckingTransport: StoreTransport {
-        let expected: String
-        let payload: Data
-
-        func fetch(_ url: URL, limit: Int) async throws -> Data {
-            guard url.absoluteString == expected else {
-                throw StoreError.invalidEntry("unexpected URL \(url.absoluteString)")
-            }
-            return payload
-        }
-    }
-
-    private func makeRecord(
-        installedPath: String,
-        loaderEdit: StoreLoaderEdit?,
-        installedAt: Date
-    ) -> StoreInstallRecord {
+    /// The record the manifest test copies and varies: copy() replaces
+    /// installedPath, loaderEdit and installedAt.
+    private var baseRecord: StoreInstallRecord {
         StoreInstallRecord(
             id: UUID(),
             entryID: "test-entry",
@@ -241,9 +211,9 @@ final class StoreTests: XCTestCase {
             licence: .mit,
             licenceURL: "https://github.com/owner/repo/blob/v1.0.0/LICENSE",
             location: .configFile,
-            installedPath: installedPath,
-            loaderEdit: loaderEdit,
-            installedAt: installedAt
+            installedPath: "",
+            loaderEdit: nil,
+            installedAt: Date(timeIntervalSince1970: 0)
         )
     }
 }

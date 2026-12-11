@@ -156,7 +156,12 @@ extension XCTestCase {
         try encoder.encode(manifest).write(to: url, options: .atomic)
     }
 
-    func copy(_ record: StoreInstallRecord, installedPath: String) -> StoreInstallRecord {
+    func copy(
+        _ record: StoreInstallRecord,
+        installedPath: String,
+        loaderEdit: StoreLoaderEdit? = nil,
+        installedAt: Date? = nil
+    ) -> StoreInstallRecord {
         StoreInstallRecord(
             id: record.id,
             entryID: record.entryID,
@@ -167,8 +172,8 @@ extension XCTestCase {
             licenceURL: record.licenceURL,
             location: record.location,
             installedPath: installedPath,
-            loaderEdit: record.loaderEdit,
-            installedAt: record.installedAt
+            loaderEdit: loaderEdit ?? record.loaderEdit,
+            installedAt: installedAt ?? record.installedAt
         )
     }
 

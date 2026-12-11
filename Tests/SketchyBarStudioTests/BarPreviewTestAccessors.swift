@@ -1,4 +1,5 @@
 import CSketchyBar
+import CSketchyBarTestSupport
 import Foundation
 
 /// The test-only accessors of the preview core.
