@@ -618,6 +618,15 @@ actor BarRendererService {
                 shellFiles.append((file, contents))
                 continue
             }
+            // The live push follows the order of the files: a run of shell
+            // files is read as one text at its place, so an item of a Lua
+            // file is not pushed before an item of a shell file that the
+            // loader reads first. A `--set` of the run still reaches the
+            // `--add` of the same run.
+            if case .livePush = purpose, !shellFiles.isEmpty {
+                combined = combined.combined(with: shellPlan(for: shellFiles, root: root))
+                shellFiles.removeAll()
+            }
             let filePlan = PreviewConfigBridge.plan(forLua: contents)
             switch purpose {
             case .livePush:
@@ -669,8 +678,9 @@ actor BarRendererService {
     /// text it reads, so the whole shell config is read as one text.
     /// Every item carries the origin of the file that added it.
     ///
-    /// The live push reads its shell files the same way, so a `--set`
-    /// in one file reaches the `--add` in another file there too.
+    /// The live push reads a run of shell files the same way, so a
+    /// `--set` in one file of the run reaches the `--add` in another
+    /// file of it.
     static func shellPlan(for shellFiles: [(file: BarRenderFile, contents: String)],
                           root: URL?) -> BarRenderPlan {
         let parsed = PreviewConfigBridge.plan(forShell: shellFiles.map(\.contents).joined(separator: "\n"))
