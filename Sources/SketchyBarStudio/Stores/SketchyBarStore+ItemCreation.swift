@@ -3,6 +3,25 @@ import Foundation
 extension SketchyBarStore {
     // MARK: - Clone item
 
+    /// The source text of a clone, from the session of the file.
+    ///
+    /// The preview of the clone and the copy it writes read the same
+    /// text, so the file is not read twice. A file without a session is
+    /// read from disk, and nil when it cannot be read.
+    func cloneSourceText(for file: ConfigFile) -> String? {
+        if let session = sessions[file.id] {
+            return session.loadError == nil ? session.sourceContents : nil
+        }
+        return try? String(contentsOf: file.url, encoding: .utf8)
+    }
+
+    /// True when the copy of a file with that name already exists.
+    func cloneTargetExists(for file: ConfigFile, newName: String) -> Bool {
+        let targetPath = ItemCloner().copyPath(for: file.displayName, newName: newName)
+        guard !targetPath.isEmpty else { return false }
+        return FileManager.default.fileExists(atPath: configRoot.appendingPathComponent(targetPath).path)
+    }
+
     /// Copies an item file with a new name and a new alias.
     ///
     /// The copy is written through the guarded write of the app, so a file
@@ -20,7 +39,7 @@ extension SketchyBarStore {
             statusMessage = "Refusing to clone a file outside the config folder: \(file.url.path)"
             return nil
         }
-        guard let contents = try? String(contentsOf: file.url, encoding: .utf8) else {
+        guard let contents = cloneSourceText(for: file) else {
             statusMessage = "Could not read \(file.displayName)."
             return nil
         }

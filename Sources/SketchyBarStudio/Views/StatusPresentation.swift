@@ -23,6 +23,13 @@ extension StatusKind {
     }
 }
 
+/// A warning line of a form: an orange caption with a triangle.
+func warning(_ text: String) -> some View {
+    Label(text, systemImage: "exclamationmark.triangle")
+        .font(.caption)
+        .foregroundStyle(.orange)
+}
+
 /// The name of a mode of the detail pane.
 extension DetailPaneMode {
     var title: String {

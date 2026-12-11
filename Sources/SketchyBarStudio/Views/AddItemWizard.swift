@@ -212,12 +212,6 @@ struct AddItemWizard: View {
         }
     }
 
-    private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .font(.caption)
-            .foregroundStyle(.orange)
-    }
-
     private func templateButton(_ template: ItemScaffolder.Template) -> some View {
         let isSelected = template.id == templateID
         return Button {

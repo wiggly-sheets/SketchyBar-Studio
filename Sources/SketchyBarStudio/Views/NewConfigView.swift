@@ -126,12 +126,6 @@ struct NewConfigView: View {
         }
     }
 
-    private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .font(.caption)
-            .foregroundStyle(.orange)
-    }
-
     // MARK: - Values
 
     /// The files the config will hold, with the path of every file relative

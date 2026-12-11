@@ -14,6 +14,7 @@ struct CloneItemView: View {
 
     @State private var sourceText = ""
     @State private var loadError = ""
+    @State private var targetExists = false
     @State private var newName = ""
     @State private var newAlias = ""
     @State private var showsLoaderFailure = false
@@ -48,6 +49,7 @@ struct CloneItemView: View {
         }
         .frame(width: 640, height: 620)
         .onAppear { load() }
+        .onChange(of: newName) { _, _ in refreshTargetExists() }
     }
 
     // MARK: - Sections
@@ -108,12 +110,6 @@ struct CloneItemView: View {
         }
     }
 
-    private func warning(_ text: String) -> some View {
-        Label(text, systemImage: "exclamationmark.triangle")
-            .font(.caption)
-            .foregroundStyle(.orange)
-    }
-
     // MARK: - Values
 
     private var sourceAlias: String? {
@@ -145,11 +141,6 @@ struct CloneItemView: View {
         (relativePath as NSString).lastPathComponent
     }
 
-    private var targetExists: Bool {
-        guard !relativePath.isEmpty else { return false }
-        return FileManager.default.fileExists(atPath: store.configRoot.appendingPathComponent(relativePath).path)
-    }
-
     private var previewText: String {
         cloner.clonedContents(of: sourceText, newAlias: trimmedAlias)
     }
@@ -178,13 +169,18 @@ struct CloneItemView: View {
     // MARK: - Actions
 
     private func load() {
-        guard let text = try? String(contentsOf: file.url, encoding: .utf8) else {
+        guard let text = store.cloneSourceText(for: file) else {
             loadError = "This file could not be read."
             return
         }
         sourceText = text
         newName = baseName + "-copy"
         newAlias = (cloner.sourceAlias(in: text) ?? baseName) + "-copy"
+        refreshTargetExists()
+    }
+
+    private func refreshTargetExists() {
+        targetExists = store.cloneTargetExists(for: file, newName: trimmedName)
     }
 
     private func clone() {
