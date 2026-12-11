@@ -72,8 +72,8 @@ final class SketchyBarStore: ObservableObject {
     /// The id of the display the bar is rendered for. Nil is the display
     /// the app is on.
     @Published var barRenderDisplayID: String?
-    @Published var appTheme: AppTheme = SketchyBarStore.savedTheme() {
-        didSet { UserDefaults.standard.set(appTheme.rawValue, forKey: "appTheme") }
+    @Published var appTheme: AppTheme {
+        didSet { defaults.set(appTheme.rawValue, forKey: "appTheme") }
     }
     /// How the live bar of the user follows the edits of the app.
     ///
@@ -184,7 +184,7 @@ final class SketchyBarStore: ObservableObject {
     /// the older state. Its result is dropped, so it cannot put the stale
     /// values back into the cache.
     var liveBarKnownEpoch = 0
-    /// The defaults of the app, where the live update mode is saved.
+    /// The defaults of the app, where the settings of the store are saved.
     private let defaults: UserDefaults
 
     let locator = SketchyBarConfigLocator()
@@ -207,8 +207,9 @@ final class SketchyBarStore: ObservableObject {
     let liveBarSnapshotStore: LiveBarSnapshotStore
 
     /// `libraryURL` points the config library at another file, so a test
-    /// never writes the library of the user. `defaults` holds the live
-    /// update mode, so a test never writes the settings of the user.
+    /// never writes the library of the user. `defaults` holds the
+    /// settings of the store, so a test never writes the settings of the
+    /// user.
     /// `liveBarRunner` and `liveBarSnapshotStore` keep a test away from
     /// the daemon and from the snapshot of the user.
     /// `liveSketchyBarConfigURL` is the config the daemon of SketchyBar
@@ -229,6 +230,7 @@ final class SketchyBarStore: ObservableObject {
         self.configSwitchService = ConfigSwitchService(liveSketchyBarConfigURL: liveSketchyBarConfigURL)
         self.undoStack = undoStack ?? UndoStack()
         self.defaults = defaults
+        self.appTheme = Self.savedTheme(in: defaults)
         self.liveBarRunner = liveBarRunner
         self.liveBarSnapshotStore = liveBarSnapshotStore
         self.liveBarDebouncer = LiveBarDebouncer(interval: liveBarDebounceInterval)
@@ -253,9 +255,9 @@ final class SketchyBarStore: ObservableObject {
             libraryError = error.localizedDescription
             loadedConfigs = [ConfigWorkspace(id: "default", name: "Default", path: defaultRoot.path, createdAt: .now)]
         }
-        let savedConfigID = UserDefaults.standard.string(forKey: "selectedConfigID")
+        let savedConfigID = defaults.string(forKey: "selectedConfigID")
         var selected = loadedConfigs.first { $0.id == savedConfigID }
-        if selected == nil, let savedRootPath = UserDefaults.standard.string(forKey: "configRoot") {
+        if selected == nil, let savedRootPath = defaults.string(forKey: "configRoot") {
             let restoredURL = URL(fileURLWithPath: NSString(string: savedRootPath).expandingTildeInPath)
             if FileManager.default.fileExists(atPath: restoredURL.path) {
                 let restored = ConfigWorkspace.make(name: restoredURL.lastPathComponent, url: restoredURL)
@@ -441,8 +443,8 @@ final class SketchyBarStore: ObservableObject {
         // that config asks the user before it changes the bar.
         hasPushedLiveBar = false
         clearLiveBarKnownValues()
-        UserDefaults.standard.set(id, forKey: "selectedConfigID")
-        UserDefaults.standard.set(config.path, forKey: "configRoot")
+        defaults.set(id, forKey: "selectedConfigID")
+        defaults.set(config.path, forKey: "configRoot")
         selectedFileID = nil
         sessions.removeAll()
         valueIndex.removeAll()
@@ -737,8 +739,8 @@ final class SketchyBarStore: ObservableObject {
         catch { statusMessage = "Config library save failed: \(error.localizedDescription)" }
     }
 
-    private static func savedTheme() -> AppTheme {
-        guard let rawValue = UserDefaults.standard.string(forKey: "appTheme"), let theme = AppTheme(rawValue: rawValue) else { return .nord }
+    private static func savedTheme(in defaults: UserDefaults) -> AppTheme {
+        guard let rawValue = defaults.string(forKey: "appTheme"), let theme = AppTheme(rawValue: rawValue) else { return .nord }
         return theme
     }
 }

@@ -329,7 +329,7 @@ private struct PreviewBarItem: View {
                     startingWidth = currentWidth
                 }
                 let width = max(1, (startingWidth ?? currentWidth) + gesture.translation.width)
-                onResize(format(width))
+                onResize(formatBarNumber(width))
             }
             .onEnded { _ in
                 startingWidth = nil
@@ -462,7 +462,7 @@ private struct PreviewAdjustmentControls: View {
                     .buttonStyle(.borderless)
                     .help("Decrease the \(title.lowercased())")
                     .accessibilityLabel("Decrease the \(title.lowercased())")
-                Text("\(title) \(format(number))")
+                Text("\(title) \(formatBarNumber(number))")
                     .font(.caption2)
                     .monospacedDigit()
                 Button { update(value, to: number + 1) } label: { Image(systemName: "plus") }
@@ -475,7 +475,7 @@ private struct PreviewAdjustmentControls: View {
     }
 
     private func update(_ value: LuaEditableValue, to number: Double) {
-        store.update(valueID: value.id, draftValue: format(max(0, number)))
+        store.update(valueID: value.id, draftValue: formatBarNumber(max(0, number)))
     }
 }
 
@@ -493,6 +493,3 @@ private func previewPadding(_ value: LuaEditableValue?) -> CGFloat {
     CGFloat(max(0, min(numericValue(value) ?? 0, 18)))
 }
 
-private func format(_ value: Double) -> String {
-    value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
-}

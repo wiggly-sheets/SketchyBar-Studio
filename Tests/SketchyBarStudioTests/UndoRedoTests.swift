@@ -324,17 +324,12 @@ final class UndoRedoTests: XCTestCase {
         let loaderURL = firstRoot.appendingPathComponent("init.lua")
         let original = "require(\"items.first\")\n"
         try writeTestFile(original, to: loaderURL)
-        // The switch saves the choice in the defaults of the user, so the
-        // test puts them back.
-        let defaults = UserDefaults.standard
-        let savedConfigID = defaults.object(forKey: "selectedConfigID")
-        let savedConfigRoot = defaults.object(forKey: "configRoot")
-        addTeardownBlock {
-            defaults.set(savedConfigID, forKey: "selectedConfigID")
-            defaults.set(savedConfigRoot, forKey: "configRoot")
-        }
+        // The switch saves the choice in the defaults, so the store gets a
+        // suite of its own instead of the defaults of the user.
+        let defaults = try makeDefaults("SketchyBarStudioUndoTests")
         let store = SketchyBarStore(configRoot: firstRoot,
-                                    libraryURL: firstRoot.appendingPathComponent("config-library.json"))
+                                    libraryURL: firstRoot.appendingPathComponent("config-library.json"),
+                                    defaults: defaults)
         let itemURL = firstRoot.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: "width = 10\n", at: itemURL))
         XCTAssertTrue(store.insertLoaderLine("require(\"items.right.clock\")", into: loaderURL, forItemFile: itemURL))

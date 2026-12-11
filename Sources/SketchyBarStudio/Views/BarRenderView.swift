@@ -644,7 +644,7 @@ private struct SimulationResizeHandle: View {
                         let delta = Double((gesture.location.x - (startLocation ?? gesture.location.x))
                             / pointsPerBarPoint)
                         let width = max(1, (startingWidth ?? 0) + delta)
-                        onResize(format(width.rounded()))
+                        onResize(formatBarNumber(width.rounded()))
                     }
                     .onEnded { _ in
                         startingWidth = nil
@@ -658,18 +658,15 @@ private struct SimulationResizeHandle: View {
                 let current = Double(value.draftValue) ?? 1
                 switch direction {
                 case .increment:
-                    onResize(format(max(1, current + 1)))
+                    onResize(formatBarNumber(max(1, current + 1)))
                 case .decrement:
-                    onResize(format(max(1, current - 1)))
+                    onResize(formatBarNumber(max(1, current - 1)))
                 @unknown default:
                     break
                 }
             }
     }
 
-    private func format(_ number: Double) -> String {
-        number.rounded() == number ? String(Int(number)) : String(format: "%.1f", number)
-    }
 }
 
 private protocol StoreBindingProvider {
