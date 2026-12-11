@@ -626,29 +626,73 @@ enum LiveBarService {
 
         // The items. Only the items whose values changed are read from the
         // daemon, so a push costs one call per changed item.
-        for item in items where changed(of: item, since: known) {
-            guard let live = runner.liveValues(of: item.alias) else {
+        //
+        // A plan can hold an alias more than once: a file that declares
+        // the item and a later run that sets it are two entries with the
+        // same alias, and the daemon keeps the value it is pushed last.
+        // The known values hold one entry per alias, so the decision is
+        // made per alias from the merged planned values: the values of
+        // every entry, with the last value of a property winning. When
+        // the merged values equal the known ones, no entry of the alias
+        // is pushed. When they differ, every entry is pushed in file
+        // order, and each entry is checked against the values the
+        // entries before it leave behind, not against the live bar
+        // alone: an earlier entry must not be pushed on its own when
+        // the live bar already has the last value.
+        let plannedByAlias = plannedValues(of: items)
+        let aliasesToPush = Set(plannedByAlias.filter { alias, planned in
+            guard let previous = known[alias] else { return true }
+            return planned.contains { previous[$0.key] != $0.value }
+        }.keys)
+
+        var liveByAlias: [String: [String: String]] = [:]
+        var simulatedByAlias: [String: [String: String]] = [:]
+        var incompleteAliases: Set<String> = []
+        var appendedAliases: Set<String> = []
+
+        for item in items where aliasesToPush.contains(item.alias) {
+            let live: [String: String]
+            if let cached = liveByAlias[item.alias] {
+                live = cached
+            } else if let queried = runner.liveValues(of: item.alias) {
+                liveByAlias[item.alias] = queried
+                simulatedByAlias[item.alias] = queried
+                live = queried
+            } else {
                 change.notes.append("The item '\(item.alias)' is not on the live bar, so it was not pushed.")
                 // The item stays a candidate, so the next push tries it
                 // again: the item may come back later.
+                incompleteAliases.insert(item.alias)
                 continue
             }
+            var simulated = simulatedByAlias[item.alias] ?? live
             var changedProperties: [LiveBarProperty] = []
             for property in item.properties {
                 guard let path = livePath(of: property.key), let current = live[path] else { continue }
-                guard !sameValue(key: property.key, planned: property.value, live: current) else { continue }
+                guard !sameValue(key: property.key,
+                                 planned: property.value,
+                                 live: simulated[path] ?? current) else { continue }
                 changedProperties.append(property)
                 change.previous.append(LiveBarSnapshot.Property(alias: item.alias,
                                                                key: property.key,
                                                                value: current))
             }
-            guard !changedProperties.isEmpty else {
-                // The live bar already has these values, so the next push
-                // does not have to ask about the item again.
-                change.known[item.alias] = values(of: item)
-                continue
+            for property in item.properties {
+                if let path = livePath(of: property.key) {
+                    simulated[path] = property.value
+                }
             }
+            simulatedByAlias[item.alias] = simulated
+            guard !changedProperties.isEmpty else { continue }
+            appendedAliases.insert(item.alias)
             change.items.append(LiveBarItem(alias: item.alias, properties: changedProperties))
+        }
+
+        // The live bar already has these values, so the next push does
+        // not have to ask about the alias again. An alias with a pushed
+        // entry gets its known values from the push itself.
+        for alias in aliasesToPush where !appendedAliases.contains(alias) && !incompleteAliases.contains(alias) {
+            change.known[alias] = plannedByAlias[alias]
         }
 
         return change
@@ -664,8 +708,11 @@ enum LiveBarService {
                                       notes: ["SketchyBar is not running, so there is nothing to push."])
         }
         let change = change(of: plan, runner: runner)
+        // One alias can appear more than once in the change, when a
+        // later file sets an item an earlier file declared: it is one
+        // item of the live bar, so it is counted once.
         return LiveBarPushPreview(
-            itemCount: change.items.count,
+            itemCount: Set(change.items.map(\.alias)).count,
             propertyCount: change.items.reduce(0) { $0 + $1.properties.count },
             barPropertyCount: change.bar.count,
             notes: change.notes
@@ -742,21 +789,39 @@ enum LiveBarService {
             }
         }
 
+        var pushedAliases: Set<String> = []
+        var failedAliases: Set<String> = []
         for entry in pending {
             let result = runner.run(entry.command)
             if let failure = result.failure {
                 // The item stays a candidate, so the next push tries it
                 // again.
+                if let item = entry.item {
+                    failedAliases.insert(item.alias)
+                }
                 outcome.failures.append("'\(entry.command.displayText)' was refused: \(failure)")
                 continue
             }
             if let item = entry.item {
-                outcome.pushedItems += 1
                 outcome.pushedProperties += item.properties.count
-                outcome.known[item.alias] = values(of: item)
+                // One alias can be pushed more than once, when a later
+                // file sets an item an earlier file declared: it is one
+                // item of the live bar, so it is counted once.
+                if pushedAliases.insert(item.alias).inserted {
+                    outcome.pushedItems += 1
+                }
             } else {
                 outcome.pushedProperties += entry.command.arguments.count - 1
             }
+        }
+
+        // The known values of an alias are its merged planned values,
+        // and only when every push of the alias succeeded. A refused
+        // entry keeps the previous known values, so the next push tries
+        // the alias again instead of skipping to an earlier value.
+        let plannedByAlias = plannedValues(of: liveItems(of: plan).items)
+        for alias in pushedAliases where !failedAliases.contains(alias) {
+            outcome.known[alias] = plannedByAlias[alias]
         }
 
         return outcome
@@ -818,13 +883,6 @@ enum LiveBarService {
         return outcome
     }
 
-    /// True when the values of an item differ from the values of the last
-    /// push.
-    private static func changed(of item: LiveBarItem, since known: [String: [String: String]]) -> Bool {
-        guard let previous = known[item.alias] else { return true }
-        return item.properties.contains { previous[$0.key] != $0.value }
-    }
-
     /// The values of an item, keyed by the name of the property.
     private static func values(of item: LiveBarItem) -> [String: String] {
         var values: [String: String] = [:]
@@ -832,6 +890,20 @@ enum LiveBarService {
             values[property.key] = property.value
         }
         return values
+    }
+
+    /// The planned values of the items, merged per alias.
+    ///
+    /// A plan can hold an alias more than once, and the daemon keeps the
+    /// last value it is pushed, so the merged value of a property is the
+    /// value of its last entry. These are the values the known cache
+    /// holds after a push of the alias.
+    private static func plannedValues(of items: [LiveBarItem]) -> [String: [String: String]] {
+        var planned: [String: [String: String]] = [:]
+        for item in items {
+            planned[item.alias, default: [:]].merge(values(of: item)) { _, new in new }
+        }
+        return planned
     }
 
     /// Puts the live bar back to the state the snapshot holds.

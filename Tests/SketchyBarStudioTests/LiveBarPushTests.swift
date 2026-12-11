@@ -309,6 +309,174 @@ final class LiveBarPushTests: XCTestCase {
                        "the calls follow the order of the files, and the daemon keeps the last value")
     }
 
+    /// A duplicated alias keeps the last value on every push: the known
+    /// values hold the merged values of the alias, so the next push does
+    /// not push the earlier entry again and flip the live bar back.
+    func testADuplicatedAliasKeepsTheLastValueOnEveryPush() throws {
+        let root = URL(fileURLWithPath: "/config")
+        let files = [
+            BarRenderFile(url: root.appendingPathComponent("a.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --add item clock right\nsketchybar --set clock label=10:00\n"),
+            BarRenderFile(url: root.appendingPathComponent("b.lua"),
+                          kind: .lua,
+                          contents: "sbar.add(\"item\", \"battery\", { position = \"right\", icon = \"SF:Battery\" })\n"),
+            BarRenderFile(url: root.appendingPathComponent("c.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --set clock label=11:00\n")
+        ]
+
+        let plan = BarRendererService.parserPlan(for: files, root: root, purpose: .livePush)
+        XCTAssertEqual(plan.items.map(\.alias), ["clock", "battery", "clock"])
+
+        let runner = FakeRunner()
+        runner.values = [
+            "battery": ["icon.value": "SF:Old"],
+            "clock": ["label.value": "09:00"]
+        ]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+
+        let preview = LiveBarService.preview(of: plan, runner: runner)
+        XCTAssertEqual(preview.itemCount, 2,
+                       "the confirmation counts the duplicated clock once")
+
+        let first = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+        XCTAssertEqual(runner.calls.map(\.arguments),
+                       [["--set", "clock", "label=10:00"],
+                        ["--set", "battery", "icon=SF:Battery"],
+                        ["--set", "clock", "label=11:00"]],
+                       "the entries of the duplicated alias are pushed in file order")
+        XCTAssertEqual(first.known["clock"], ["label": "11:00"])
+
+        applyCallsToLiveValues(of: runner)
+        runner.forgetCalls()
+        let second = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: first.known)
+        XCTAssertTrue(runner.calls.isEmpty,
+                      "the second push must not flip the clock back to the earlier value")
+        XCTAssertEqual(second.pushedItems, 0)
+        XCTAssertEqual(runner.values["clock"]?["label.value"], "11:00")
+
+        let third = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: second.known)
+        XCTAssertTrue(runner.calls.isEmpty)
+        XCTAssertEqual(third.pushedItems, 0)
+        XCTAssertEqual(runner.values["clock"]?["label.value"], "11:00")
+    }
+
+    /// When the live bar already has the last value of a duplicated
+    /// alias, the earlier entry is not pushed on its own: the entries
+    /// run in file order and the last value is what the daemon keeps.
+    func testAPushDoesNotEndOnAnEarlierDuplicateWhenTheLiveBarHasTheLastValue() throws {
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [],
+            items: [
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "10:00")
+                ]),
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "11:00")
+                ])
+            ],
+            warnings: []
+        )
+
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "11:00"]]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+
+        let first = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+        XCTAssertEqual(runner.calls.map(\.arguments),
+                       [["--set", "clock", "label=10:00"],
+                        ["--set", "clock", "label=11:00"]])
+        XCTAssertEqual(first.known["clock"], ["label": "11:00"])
+
+        applyCallsToLiveValues(of: runner)
+        runner.forgetCalls()
+        let second = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: first.known)
+        XCTAssertTrue(runner.calls.isEmpty)
+        XCTAssertEqual(runner.values["clock"]?["label.value"], "11:00")
+    }
+
+    /// An edit that only touches an earlier entry of a duplicated alias
+    /// is still pushed: the decision compares the merged values of the
+    /// alias with the known ones, not the last entry alone.
+    func testAnEditOfOnlyAnEarlierDuplicateIsStillPushed() throws {
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [],
+            items: [
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "10:00"),
+                    BarRenderProperty(key: "icon", value: "SF:Blue")
+                ]),
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "11:00")
+                ])
+            ],
+            warnings: []
+        )
+
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "11:00", "icon.value": "SF:Red"]]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+        let known = ["clock": ["label": "11:00", "icon": "SF:Red"]]
+
+        let first = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: known)
+        XCTAssertEqual(runner.calls.map(\.arguments),
+                       [["--set", "clock", "label=10:00", "icon=SF:Blue"],
+                        ["--set", "clock", "label=11:00"]])
+        XCTAssertEqual(first.known["clock"], ["label": "11:00", "icon": "SF:Blue"])
+
+        applyCallsToLiveValues(of: runner)
+        runner.forgetCalls()
+        let second = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: first.known)
+        XCTAssertTrue(runner.calls.isEmpty)
+        XCTAssertEqual(runner.values["clock"]?["label.value"], "11:00")
+        XCTAssertEqual(runner.values["clock"]?["icon.value"], "SF:Blue")
+    }
+
+    /// A `--set` of a later shell run whose values are all built by the
+    /// shell resolves against the earlier item but produces no item for
+    /// the preview: the warning that the item is set but never added
+    /// stays, so the user is told that nothing of the set was taken.
+    func testADynamicOnlySetOfAnEarlierItemKeepsItsWarning() throws {
+        let root = URL(fileURLWithPath: "/config")
+        let files = [
+            BarRenderFile(url: root.appendingPathComponent("a.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --add item clock right\n"),
+            BarRenderFile(url: root.appendingPathComponent("b.lua"),
+                          kind: .lua,
+                          contents: "sbar.add(\"item\", \"battery\", { position = \"right\", icon = \"SF:Battery\" })\n"),
+            BarRenderFile(url: root.appendingPathComponent("c.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --set clock label=\"$(date)\"\n")
+        ]
+
+        let plan = BarRendererService.parserPlan(for: files, root: root, purpose: .livePush)
+
+        XCTAssertTrue(plan.warnings.contains(PreviewWarning.setWithoutAdd("clock")),
+                      "the dynamic-only set resolves but yields no previewable item, so it warns")
+        XCTAssertEqual(plan.items.map(\.alias), ["clock", "battery"],
+                       "the run of c.sh contributes no item")
+    }
+
+    /// Applies the calls the runner received to the values it holds, the
+    /// way the daemon applies a `--set`.
+    private func applyCallsToLiveValues(of runner: FakeRunner) {
+        for call in runner.calls {
+            guard call.arguments.first == "--set", call.arguments.count > 2 else { continue }
+            let alias = call.arguments[1]
+            var values = runner.values[alias] ?? [:]
+            for argument in call.arguments.dropFirst(2) {
+                guard let separator = argument.firstIndex(of: "="),
+                      let path = LiveBarService.livePath(of: String(argument[..<separator])) else { continue }
+                values[path] = String(argument[argument.index(after: separator)...])
+            }
+            runner.setValues(values, for: alias)
+        }
+    }
+
     // MARK: - The daemon
 
     /// The push only asks the daemon about the items whose values

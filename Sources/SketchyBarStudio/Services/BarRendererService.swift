@@ -703,9 +703,10 @@ actor BarRendererService {
                           resolvingAgainst priorAliases: [String] = []) -> BarRenderPlan {
         let text = shellFiles.map(\.contents).joined(separator: "\n")
         let parsed = PreviewConfigBridge.plan(forShell: text)
-        let items = priorAliases.isEmpty
-            ? parsed.items
+        let resolved: (items: [BarRenderItemModel], droppedAliases: Set<String>) = priorAliases.isEmpty
+            ? (parsed.items, [])
             : items(of: text, resolvingAgainst: priorAliases)
+        let items = resolved.items
         let origins = shellOrigins(for: shellFiles, root: root)
         return BarRenderPlan(
             defaults: parsed.defaults,
@@ -722,8 +723,15 @@ actor BarRendererService {
                                        index: index
                                    ))
             },
+            // An alias whose resolved item was dropped keeps its warning:
+            // the run set it, but every value of the set is built by the
+            // shell, so no item reaches the preview. An alias that did
+            // produce an item stays filtered.
             warnings: parsed.warnings.filter { warning in
-                !priorAliases.contains { warning == PreviewWarning.setWithoutAdd($0) }
+                !priorAliases.contains { alias in
+                    warning == PreviewWarning.setWithoutAdd(alias)
+                        && !resolved.droppedAliases.contains(alias)
+                }
             }
         )
     }
@@ -735,9 +743,11 @@ actor BarRendererService {
     /// it reads, so an alias that an earlier file declared is declared
     /// again in front of this text. The declaration carries no values, and
     /// an item that only holds it is dropped: it is the item of the earlier
-    /// file, and it was pushed there.
+    /// file, and it was pushed there. The dropped aliases come back with
+    /// the items, so the caller can keep the warning of a set that only
+    /// held values the shell builds.
     private static func items(of text: String,
-                              resolvingAgainst priorAliases: [String]) -> [BarRenderItemModel] {
+                              resolvingAgainst priorAliases: [String]) -> (items: [BarRenderItemModel], droppedAliases: Set<String>) {
         // A plan can hold an alias more than once, so the aliases are
         // declared once.
         var declared: Set<String> = []
@@ -750,9 +760,13 @@ actor BarRendererService {
             .map { "sketchybar --add item \(shellWord($0)) left" }
             .joined(separator: "\n")
         let plan = PreviewConfigBridge.plan(forShell: preamble + "\n" + text)
-        return plan.items.filter { item in
+        let droppedAliases = Set(plan.items.filter { item in
+            declared.contains(item.alias) && item.properties.isEmpty
+        }.map(\.alias))
+        let items = plan.items.filter { item in
             !(declared.contains(item.alias) && item.properties.isEmpty)
         }
+        return (items, droppedAliases)
     }
 
     /// A word of a shell config, quoted so the shell reads it as one word.
