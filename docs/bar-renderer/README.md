@@ -131,25 +131,40 @@ Files added or moved during implementation, after the stage Files lists were wri
 Public API sketch of the Swift side. The C API and its contract are in [Stage 2](phase-2-headless-core.md).
 
 ```swift
-struct BarRenderRequest {
-    let source: BarRenderSource
-    let items: [BarRenderItem]
-    let bar: [String: String]
-    /// The default-item properties, applied before the items are added.
-    let defaults: [String: String]
-    let scriptValues: [String: [String: String]]
+// Services/BarRendererService.swift
+struct BarRenderFile: Sendable {
+    let url: URL
+    let kind: ConfigFileKind
+    /// The text of the file, or nil to read it from disk.
+    let contents: String?
 }
-struct BarRenderResult {
-    let image: CGImage
-    let pixelSize: CGSize
-    /// The origin and size of every item, in points.
-    let itemRects: [String: CGRect]
+struct BarRenderRequest: Sendable {
+    let files: [BarRenderFile]
+    let root: URL?
+    let fileOrder: [String]?
+    let filesAreInFileOrder: Bool
+    let displayWidthPoints: Double
+    let displayHeightPoints: Double
     let warnings: [String]
 }
-enum BarRenderer {
-    static func render(_ request: BarRenderRequest) throws -> BarRenderResult
+struct BarRenderResult: @unchecked Sendable {
+    let image: CGImage
+    let pixelSize: CGSize
+    let itemRects: [String: CGRect]
+    let barRelativeRects: [String: CGRect]
+    let barFrame: CGRect?
+    let itemOrigins: [String: BarRenderOrigin]
+    let hasScripts: Bool
+    let liveValuesRevision: Int
+    let warnings: [String]
 }
-enum LiveUpdateMode: String, CaseIterable { case never, onApply, whileEditing }
+enum BarRenderError: LocalizedError { case previewUnavailable, renderFailed(String) }
+actor BarRendererService {
+    static let shared: BarRendererService
+    func render(_ request: BarRenderRequest) throws -> BarRenderResult
+}
+// Services/LiveUpdateMode.swift
+enum LiveUpdateMode: String, CaseIterable, Identifiable { case never, onApply, whileEditing }
 ```
 
 Data flow:
