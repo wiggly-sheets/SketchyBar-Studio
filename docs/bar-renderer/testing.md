@@ -51,7 +51,7 @@ The differential against a captured screenshot of the real bar needs Screen Reco
 
 ## Parser fuzzing
 
-`SbarLuaParserTests.swift` gains fuzz-style cases: truncated tables, unbalanced braces, comments inside tables, long strings, and a value that is an expression. The parser must not crash and must not loop (the existing parser already bounds its depth at 32, `Services/LuaTableParser.swift:313`).
+`SbarLuaParserTests.swift` gains fuzz-style cases: truncated tables, unbalanced braces, comments inside tables, long strings, and a value that is an expression. The parser must not crash and must not loop (the existing parser already bounds its depth at 32, `Services/LuaTableParser.swift:266`).
 
 ## Safety tests
 

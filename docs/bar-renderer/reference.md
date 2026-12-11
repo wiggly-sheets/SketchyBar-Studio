@@ -258,7 +258,7 @@ real text metrics (CoreText)                       not used
 SF Symbol size model (32pt base, height / 32)      not used, a fixed 16pt is drawn
 ```
 
-(One line per gap.) The concrete places: the app reads item-level `padding_left` / `padding_right` only (`BarPreviewView.swift:185-187`); `BarPreviewItem.init` only accepts left / center / right (`BarPreviewView.swift:174-180`); and the app draws a symbol at a fixed 16pt (`BarPreviewView.swift:341`).
+(One line per gap.) The concrete places: the app reads item-level `padding_left` / `padding_right` only (`BarPreviewView.swift:190-191`); `BarPreviewItem.init` only accepts left / center / right (`BarPreviewView.swift:174-180`); and the app draws a symbol at a fixed 16pt (`BarPreviewView.swift:345`).
 
 ## The repository files this plan touches
 
