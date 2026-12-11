@@ -210,9 +210,7 @@ struct StoreClient {
         guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("..") else {
             throw StoreError.invalidEntry("The file path is unsafe.")
         }
-        let escapedPath = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
-        let urlString = "https://raw.githubusercontent.com/\(entry.repository)/\(entry.ref)/\(escapedPath)"
-        guard let url = URL(string: urlString) else {
+        guard let url = URL(string: entry.rawFileURLString(for: path)) else {
             throw StoreError.invalidEntry("The raw URL is malformed.")
         }
         let data = try await transport.fetch(url, limit: downloadLimit)
@@ -245,7 +243,7 @@ struct StoreClient {
 
         var lastURL = entry.rawFileURLString
         for candidate in Self.readmeCandidates(for: entry) {
-            guard let url = Self.rawURL(for: candidate, entry: entry) else { continue }
+            guard let url = URL(string: entry.rawFileURLString(for: candidate)) else { continue }
             lastURL = url.absoluteString
             do {
                 let data = try await transport.fetch(url, limit: Self.maxReadmeBytes)
@@ -297,11 +295,6 @@ struct StoreClient {
         if entry.kind == .setup { return trimmed }
         let directory = (trimmed as NSString).deletingLastPathComponent
         return directory == "." ? "" : directory
-    }
-
-    private static func rawURL(for path: String, entry: StoreEntry) -> URL? {
-        let escaped = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
-        return URL(string: "https://raw.githubusercontent.com/\(entry.repository)/\(entry.ref)/\(escaped)")
     }
 
     /// Exposed for tests: validates and unpacks a tar.gz without the network.

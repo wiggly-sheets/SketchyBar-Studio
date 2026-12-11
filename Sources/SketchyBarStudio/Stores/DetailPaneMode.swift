@@ -13,13 +13,6 @@ enum DetailPaneMode: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
-    var title: String {
-        switch self {
-        case .edit: return "Edit"
-        case .preview: return "Simulation"
-        }
-    }
-
     /// The mode the detail pane opens in.
     static let defaultMode: DetailPaneMode = .edit
 }

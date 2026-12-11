@@ -81,9 +81,15 @@ struct StoreEntry: Identifiable, Hashable {
     /// repository, so an empty list never means "nothing is needed".
     let dependencies: [StoreDependency]
 
-    var rawFileURLString: String {
+    /// The raw GitHub URL of `path` at the pinned ref. The one place the
+    /// template and the percent-encoding policy live.
+    func rawFileURLString(for path: String) -> String {
         let escapedPath = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path
         return "https://raw.githubusercontent.com/\(repository)/\(ref)/\(escapedPath)"
+    }
+
+    var rawFileURLString: String {
+        rawFileURLString(for: path)
     }
 
     var archiveURLString: String {

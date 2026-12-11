@@ -1,26 +1,6 @@
 import Foundation
 import SwiftUI
 
-/// Renders README markdown. A parse failure falls back to the plain text, so
-/// a malformed README never leaves an empty pane.
-enum StoreMarkdown {
-    static func rendered(_ text: String) -> AttributedString {
-        rendered(text) { markdown in
-            try AttributedString(
-                markdown: markdown,
-                options: AttributedString.MarkdownParsingOptions(interpretedSyntax: .full)
-            )
-        }
-    }
-
-    static func rendered(
-        _ text: String,
-        parse: (String) throws -> AttributedString
-    ) -> AttributedString {
-        (try? parse(text)) ?? AttributedString(text)
-    }
-}
-
 /// A dependency install succeeded but a required dep is still missing.
 struct StoreDependencyUnresolved: Identifiable {
     let entryID: String
@@ -120,12 +100,11 @@ final class StoreModel: ObservableObject {
 
         // Re-check presence first (no install attempt).
         let postCheck = await dependencyService.check(unresolved.missingDependencies)
-        var stillMissing: [StoreDependency] = []
-        for (dep, status) in zip(unresolved.missingDependencies, postCheck) {
-            if dep.required && status == .missing {
-                stillMissing.append(dep)
-            }
-        }
+        let classification = StoreDependencyClassification(
+            dependencies: unresolved.missingDependencies,
+            presences: postCheck
+        )
+        let stillMissing = classification.requiredMissing
         if stillMissing.isEmpty {
             resolveCandidate = nil
             return
@@ -134,16 +113,17 @@ final class StoreModel: ObservableObject {
         // Still missing — offer to retry. For automatic policy, re-attempt.
         let policy = dependencyPolicy
         if policy == .automatic {
-            for dep in stillMissing where dep.kind == .formula || dep.kind == .cask {
+            for dep in classification.autoInstallable(under: policy) {
                 _ = await dependencyService.install(dep) { line in
                     await MainActor.run { self.statusMessage = line }
                 }
             }
             // Final re-check
             let final = await dependencyService.check(unresolved.missingDependencies)
-            let finalMissing = zip(unresolved.missingDependencies, final).compactMap { dep, status in
-                dep.required && status == .missing ? dep : nil
-            }
+            let finalMissing = StoreDependencyClassification(
+                dependencies: unresolved.missingDependencies,
+                presences: final
+            ).requiredMissing
             if finalMissing.isEmpty {
                 resolveCandidate = nil
             } else {
@@ -339,18 +319,14 @@ final class StoreModel: ObservableObject {
             self.dependencyPresences = updated
             self.dependencyCheckState = .checked
 
-            // Check for required deps that are missing and cannot be auto-installed.
             let policy = policyOverride ?? dependencyPolicy
-            let missingRequired = zip(entry.dependencies, presences).compactMap { dep, status -> StoreDependency? in
-                if dep.required && status == .missing {
-                    // If automatic, we'll try to install formula/cask deps.
-                    if policy == .automatic && (dep.kind == .formula || dep.kind == .cask) {
-                        return nil
-                    }
-                    return dep
-                }
-                return nil
-            }
+            let classification = StoreDependencyClassification(
+                dependencies: entry.dependencies,
+                presences: presences
+            )
+
+            // Check for required deps that are missing and cannot be auto-installed.
+            let missingRequired = classification.blockingRequired(under: policy)
             if !missingRequired.isEmpty {
                 errorMessage = "Required dependencies missing: " + missingRequired.map(\.name).joined(separator: ", ")
                 return
@@ -358,12 +334,7 @@ final class StoreModel: ObservableObject {
 
             // Automatic install for formula/cask deps.
             if policy == .automatic {
-                let toInstall = zip(entry.dependencies, presences).compactMap { dep, status -> StoreDependency? in
-                    if dep.required && status == .missing && (dep.kind == .formula || dep.kind == .cask) {
-                        return dep
-                    }
-                    return nil
-                }
+                let toInstall = classification.autoInstallable(under: policy)
                 var failedRequiredDependencies: [String] = []
                 for dep in toInstall {
                     let result = await dependencyService.install(dep) { line in
@@ -420,10 +391,10 @@ final class StoreModel: ObservableObject {
 
             // Post-check: if required deps are still missing, show resolve sheet.
             let postCheck = await dependencyService.check(entry.dependencies)
-            let stillMissing = zip(entry.dependencies, postCheck).compactMap { dep, status -> StoreDependency? in
-                if dep.required && status == .missing { return dep }
-                return nil
-            }
+            let stillMissing = StoreDependencyClassification(
+                dependencies: entry.dependencies,
+                presences: postCheck
+            ).requiredMissing
             if !stillMissing.isEmpty {
                 self.resolveCandidate = StoreDependencyUnresolved(
                     entryID: entry.id,

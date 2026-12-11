@@ -1,5 +1,3 @@
-import SwiftUI
-
 /// How a status message should be shown.
 enum StatusKind {
     case info
@@ -22,24 +20,6 @@ enum StatusKind {
             self = .success
         } else {
             self = .info
-        }
-    }
-
-    var symbolName: String {
-        switch self {
-        case .info: return "info.circle"
-        case .success: return "checkmark.circle.fill"
-        case .warning: return "exclamationmark.triangle.fill"
-        case .error: return "exclamationmark.circle.fill"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .info: return .secondary
-        case .success: return .green
-        case .warning: return .orange
-        case .error: return .red
         }
     }
 }
