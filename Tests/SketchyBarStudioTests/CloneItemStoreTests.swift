@@ -17,7 +17,7 @@ final class CloneItemStoreTests: XCTestCase {
         let loaderURL = root.appendingPathComponent("init.lua")
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
         let result = try XCTUnwrap(store.cloneItem(file: source, newName: "clock-copy", newAlias: "clock-copy"))
@@ -41,7 +41,7 @@ final class CloneItemStoreTests: XCTestCase {
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         try writeTestFile("local M = {}\nreturn M\n", to: root.appendingPathComponent("items/right/helpers.lua"))
         let original = try Data(contentsOf: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/helpers.lua" })
 
         let result = try XCTUnwrap(store.cloneItem(file: source, newName: "helpers-copy", newAlias: "helpers-copy"))
@@ -62,7 +62,7 @@ final class CloneItemStoreTests: XCTestCase {
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
         let original = try Data(contentsOf: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
         let result = try XCTUnwrap(store.cloneItem(file: source, newName: "clock-copy", newAlias: "clock-copy"))
@@ -91,7 +91,7 @@ final class CloneItemStoreTests: XCTestCase {
         let loaderURL = root.appendingPathComponent("init.lua")
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
         _ = store.cloneItem(file: source, newName: "clock-copy", newAlias: "clock-copy")
@@ -119,7 +119,7 @@ final class CloneItemStoreTests: XCTestCase {
         try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
         let targetURL = root.appendingPathComponent("items/right/clock-copy.lua")
         try writeTestFile("old contents\n", to: targetURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
         XCTAssertNil(store.cloneItem(file: source, newName: "clock-copy", newAlias: "clock-copy"))
@@ -130,7 +130,7 @@ final class CloneItemStoreTests: XCTestCase {
 
     func testASourceOutsideTheConfigRootIsRefused() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let outsideURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("SketchyBarStudioCloneOutside")
             .appendingPathComponent("clock.lua")
@@ -154,7 +154,7 @@ final class CloneItemStoreTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioCloneTests", on: self)
         try writeTestFile("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
         try writeTestFile(itemContents, to: root.appendingPathComponent("items/right/clock.lua"))
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let source = try XCTUnwrap(store.files.first { $0.displayName == "items/right/clock.lua" })
 
         XCTAssertNil(store.cloneItem(file: source, newName: "../escape", newAlias: "clock-copy"))

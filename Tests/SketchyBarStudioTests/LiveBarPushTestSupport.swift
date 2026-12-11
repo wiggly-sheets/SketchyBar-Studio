@@ -184,13 +184,13 @@ extension XCTestCase {
         """, to: configRoot.appendingPathComponent("items/clock.lua"))
 
         let libraryURL = root.appendingPathComponent("config-library.json")
-        let store = SketchyBarStore(configRoot: configRoot,
-                                    libraryURL: libraryURL,
-                                    defaults: defaults,
-                                    liveBarRunner: runner,
-                                    liveBarSnapshotStore: LiveBarSnapshotStore(appSupportRoot: root.appendingPathComponent("support")),
-                                    liveSketchyBarConfigURL: liveConfigURL ?? configRoot,
-                                    liveBarDebounceInterval: liveBarDebounceInterval)
+        let store = try makeTestStore(configRoot: configRoot,
+                                      libraryURL: libraryURL,
+                                      defaults: defaults,
+                                      liveBarRunner: runner,
+                                      liveBarSnapshotStore: LiveBarSnapshotStore(appSupportRoot: root.appendingPathComponent("support")),
+                                      liveSketchyBarConfigURL: liveConfigURL ?? configRoot,
+                                      liveBarDebounceInterval: liveBarDebounceInterval)
         store.reload()
         return store
     }

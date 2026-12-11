@@ -209,7 +209,7 @@ final class NewConfigStoreTests: XCTestCase {
     // MARK: - Helpers
 
     private func makeStore(root: URL) throws -> SketchyBarStore {
-        SketchyBarStore(
+        try makeTestStore(
             configRoot: root,
             libraryURL: root.appendingPathComponent("library.json")
         )

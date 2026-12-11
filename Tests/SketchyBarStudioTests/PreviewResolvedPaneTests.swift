@@ -274,7 +274,7 @@ final class PreviewResolvedPaneTests: LiveValuesTestCase {
     /// shown for it.
     @MainActor
     func testTheOrderWarningIsOnlyForAConfigThatCannotBeResolved() throws {
-        let store = SketchyBarStore(configRoot: fixture("lua-resolve"))
+        let store = try makeTestStore(configRoot: fixture("lua-resolve"))
 
         let loadOrderRoot = fixture("lua-load-order")
         store.addConfig(name: "LoadOrder", path: loadOrderRoot.path, selectAfterAdd: false)

@@ -11,6 +11,12 @@ func writeTestFile(_ contents: String, to url: URL) throws {
     try contents.write(to: url, atomically: true, encoding: .utf8)
 }
 
+/// The render plan of a config root.
+func renderPlan(of root: URL) -> BarRenderPlan {
+    let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
+    return BarRendererService.plan(for: request)
+}
+
 /// The files of a config root, as the render reads them.
 ///
 /// The key of the drafts is the path of the file relative to the root of
@@ -49,6 +55,35 @@ extension XCTestCase {
         return defaults
     }
 
+    /// A store on a config of the test, with defaults of its own.
+    ///
+    /// The defaults are a suite of the test, removed when the test ends, so
+    /// a test never writes the settings of the user and the order of the
+    /// tests does not matter. A test that reads what the store saved passes
+    /// its own suite with `defaults`; every other test gets a fresh one.
+    @MainActor
+    func makeTestStore(
+        configRoot: URL,
+        undoStack: UndoStack? = nil,
+        libraryURL: URL? = nil,
+        defaults: UserDefaults? = nil,
+        liveBarRunner: LiveBarRunning = SketchyBarRunner(),
+        liveBarSnapshotStore: LiveBarSnapshotStore = LiveBarSnapshotStore(),
+        liveSketchyBarConfigURL: URL? = nil,
+        liveBarDebounceInterval: TimeInterval = LiveBarDebouncer.interval
+    ) throws -> SketchyBarStore {
+        SketchyBarStore(
+            configRoot: configRoot,
+            undoStack: undoStack,
+            libraryURL: libraryURL,
+            defaults: try defaults ?? makeDefaults(),
+            liveBarRunner: liveBarRunner,
+            liveBarSnapshotStore: liveBarSnapshotStore,
+            liveSketchyBarConfigURL: liveSketchyBarConfigURL,
+            liveBarDebounceInterval: liveBarDebounceInterval
+        )
+    }
+
     /// The root of a fixture of the tests.
     ///
     /// The path is relative to TestSupport.swift, so the test files stay in
@@ -62,9 +97,7 @@ extension XCTestCase {
 
     /// The plan of a fixture, resolved with Lua.
     func plan(of name: String) -> BarRenderPlan {
-        let root = fixture(name)
-        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
-        return BarRendererService.plan(for: request)
+        renderPlan(of: fixture(name))
     }
 
     /// The aliases of the items of a plan, in the order of the plan.
@@ -132,6 +165,11 @@ func splitProperty(_ property: String) -> (String, String)? {
             String(property[property.index(after: separator)...]))
 }
 
+/// The raw value of a key path of an item.
+func itemValue(_ keyPath: String, in item: StructuredItem) -> String? {
+    item.values.first { $0.keyPath == keyPath }?.rawValue
+}
+
 /// The value of a property of an item of a plan.
 func planValue(_ plan: BarRenderPlan, _ alias: String, _ key: String) -> String? {
     plan.items
@@ -144,7 +182,7 @@ func planValue(_ plan: BarRenderPlan, _ alias: String, _ key: String) -> String?
 /// The text of an item file the tests generate, with the values they use.
 func scaffolderContents(for template: ItemScaffolder.Template,
                         alias: String,
-                        using scaffolder: ItemScaffolder) -> String {
+                        using scaffolder: ItemScaffolder = ItemScaffolder()) -> String {
     scaffolder.fileContents(
         template: template,
         alias: alias,

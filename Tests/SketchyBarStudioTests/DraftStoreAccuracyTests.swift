@@ -66,7 +66,7 @@ final class DraftStoreAccuracyTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11")
 
@@ -92,7 +92,7 @@ final class DraftStoreAccuracyTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11")
         try FileManager.default.removeItem(at: fileURL)
@@ -144,7 +144,7 @@ final class DraftStoreAccuracyTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/clock.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let valueID = try XCTUnwrap(file.values.first).id
 

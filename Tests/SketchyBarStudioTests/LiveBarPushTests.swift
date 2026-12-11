@@ -214,6 +214,101 @@ final class LiveBarPushTests: XCTestCase {
                        "the shell file is read first, so the Lua value is pushed last and wins")
     }
 
+    // MARK: - A set of a later run
+
+    /// A `--set` of a later shell run reaches the item an earlier shell
+    /// run added, and the run keeps its place in the order of the files.
+    func testALaterShellRunSetsAnItemOfAnEarlierShellRun() throws {
+        let root = URL(fileURLWithPath: "/config")
+        let files = [
+            BarRenderFile(url: root.appendingPathComponent("a.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --add item clock right\n"),
+            BarRenderFile(url: root.appendingPathComponent("b.lua"),
+                          kind: .lua,
+                          contents: "sbar.add(\"item\", \"battery\", { position = \"right\", icon = \"SF:Battery\" })\n"),
+            BarRenderFile(url: root.appendingPathComponent("c.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --set clock label=11:00\n")
+        ]
+
+        let plan = BarRendererService.parserPlan(for: files, root: root, purpose: .livePush)
+        XCTAssertFalse(plan.warnings.contains(PreviewWarning.setWithoutAdd("clock")),
+                       "the set resolves against the item of the earlier shell run")
+
+        let runner = FakeRunner()
+        runner.values = [
+            "battery": ["icon.value": "SF:Old"],
+            "clock": ["label.value": "09:00"]
+        ]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+        _ = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+
+        XCTAssertEqual(runner.calls.map(\.arguments),
+                       [["--set", "battery", "icon=SF:Battery"],
+                        ["--set", "clock", "label=11:00"]],
+                       "the set of c.sh is pushed at the place of c.sh, after the items of b.lua")
+    }
+
+    /// A `--set` of a shell run reaches the item an earlier Lua file
+    /// declared.
+    func testAShellRunSetsAnItemOfAnEarlierLuaFile() throws {
+        let root = URL(fileURLWithPath: "/config")
+        let files = [
+            BarRenderFile(url: root.appendingPathComponent("a.lua"),
+                          kind: .lua,
+                          contents: "sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n"),
+            BarRenderFile(url: root.appendingPathComponent("b.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --set clock label=11:00\n")
+        ]
+
+        let plan = BarRendererService.parserPlan(for: files, root: root, purpose: .livePush)
+        XCTAssertFalse(plan.warnings.contains(PreviewWarning.setWithoutAdd("clock")),
+                       "the set resolves against the item of the earlier Lua file")
+
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "09:00"]]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+        _ = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+
+        XCTAssertEqual(runner.calls.map(\.arguments),
+                       [["--set", "clock", "label=10:00"],
+                        ["--set", "clock", "label=11:00"]])
+    }
+
+    /// A shell run after a Lua file wins over the Lua value: the calls follow
+    /// the order of the files, and the daemon keeps the last value it is
+    /// pushed.
+    func testAShellRunAfterLuaKeepsTheLastShellValue() throws {
+        let root = URL(fileURLWithPath: "/config")
+        let files = [
+            BarRenderFile(url: root.appendingPathComponent("a.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --add item clock right\nsketchybar --set clock label=10:00\n"),
+            BarRenderFile(url: root.appendingPathComponent("b.lua"),
+                          kind: .lua,
+                          contents: "sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:30\" })\n"),
+            BarRenderFile(url: root.appendingPathComponent("c.sh"),
+                          kind: .shell,
+                          contents: "sketchybar --set clock label=11:00\n")
+        ]
+
+        let plan = BarRendererService.parserPlan(for: files, root: root, purpose: .livePush)
+
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "09:00"]]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+        _ = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+
+        let labels = runner.calls.compactMap { call in
+            call.arguments.first { $0.hasPrefix("label=") }
+        }
+        XCTAssertEqual(labels,
+                       ["label=10:00", "label=10:30", "label=11:00"],
+                       "the calls follow the order of the files, and the daemon keeps the last value")
+    }
+
     // MARK: - The daemon
 
     /// The push only asks the daemon about the items whose values
@@ -598,12 +693,6 @@ final class LiveBarPushTests: XCTestCase {
 
     // MARK: - The config of the user
 
-    /// The render plan of a config root.
-    private func plan(of root: URL) -> BarRenderPlan {
-        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
-        return BarRendererService.plan(for: request)
-    }
-
     /// The push changes nothing on the disk of the user.
     func testThePushChangesNothingOnDisk() throws {
         let root = try liveBarTestRoot()
@@ -617,7 +706,7 @@ final class LiveBarPushTests: XCTestCase {
 
         let before = try liveBarSnapshot(of: configRoot)
 
-        let plan = self.plan(of: configRoot)
+        let plan = renderPlan(of: configRoot)
         let runner = FakeRunner()
         runner.values = ["clock": ["label.value": "09:00"]]
 

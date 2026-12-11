@@ -689,7 +689,7 @@ final class ViewLogicTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioViewLogicTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
         store.update(valueID: value.id, draftValue: "11")

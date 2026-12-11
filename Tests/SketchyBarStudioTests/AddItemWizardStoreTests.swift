@@ -15,7 +15,7 @@ final class AddItemWizardStoreTests: XCTestCase {
     func testCreatingAFileAddsItToTheConfigAndSelectsIt() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         try writeTestFile("require(\"items.first\")\n", to: root.appendingPathComponent("init.lua"))
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
 
         XCTAssertTrue(store.createItemFile(contents: itemContents, at: url))
@@ -39,7 +39,7 @@ final class AddItemWizardStoreTests: XCTestCase {
         )
 
         let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: contents, at: url))
 
@@ -54,7 +54,7 @@ final class AddItemWizardStoreTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let url = root.appendingPathComponent("items/right/clock.lua")
         try writeTestFile("old contents\n", to: url)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
 
         XCTAssertFalse(store.createItemFile(contents: itemContents, at: url))
         XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "old contents\n")
@@ -69,7 +69,7 @@ final class AddItemWizardStoreTests: XCTestCase {
 
     func testAFileOutsideTheConfigRootIsRefused() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let url = FileManager.default.temporaryDirectory
             .appendingPathComponent("SketchyBarStudioOutside")
             .appendingPathComponent("clock.lua")
@@ -128,7 +128,7 @@ final class AddItemWizardStoreTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioWizardTests", on: self)
         let loaderURL = root.appendingPathComponent("init.lua")
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: itemContents, at: url))
         XCTAssertTrue(store.insertLoaderLine("require(\"items.right.clock\")", into: loaderURL, forItemFile: url))
@@ -154,7 +154,7 @@ final class AddItemWizardStoreTests: XCTestCase {
         let loaderURL = root.appendingPathComponent("init.lua")
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let original = try Data(contentsOf: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let url = root.appendingPathComponent("items/right/clock.lua")
 
         XCTAssertTrue(store.createItemFile(contents: itemContents, at: url))

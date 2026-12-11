@@ -141,8 +141,8 @@ final class ConfigScaffolderTests: XCTestCase {
                 URL(fileURLWithPath: path).deletingPathExtension().lastPathComponent,
                 "\(path) has the wrong alias"
             )
-            XCTAssertNotNil(value("position", in: item), "\(path) has no position")
-            XCTAssertNotNil(value("script", in: item), "\(path) has no script")
+            XCTAssertNotNil(itemValue("position", in: item), "\(path) has no position")
+            XCTAssertNotNil(itemValue("script", in: item), "\(path) has no script")
         }
     }
 
@@ -150,18 +150,18 @@ final class ConfigScaffolderTests: XCTestCase {
         let files = files(for: .sbarLua)
 
         let clock = try XCTUnwrap(SbarLuaItemParser.items(in: files["items/left/clock.lua"] ?? "").first)
-        XCTAssertEqual(value("position", in: clock), "\"left\"")
-        XCTAssertEqual(value("update_freq", in: clock), "60")
+        XCTAssertEqual(itemValue("position", in: clock), "\"left\"")
+        XCTAssertEqual(itemValue("update_freq", in: clock), "60")
 
         let battery = try XCTUnwrap(SbarLuaItemParser.items(in: files["items/right/battery.lua"] ?? "").first)
-        XCTAssertEqual(value("position", in: battery), "\"right\"")
-        XCTAssertEqual(value("update_freq", in: battery), "10")
+        XCTAssertEqual(itemValue("position", in: battery), "\"right\"")
+        XCTAssertEqual(itemValue("update_freq", in: battery), "10")
     }
 
     func testTheScriptOfAnItemFillsTheLabelOfThatItem() throws {
         for (path, contents) in files(for: .sbarLua) where path.hasPrefix("items/") {
             let item = try XCTUnwrap(SbarLuaItemParser.items(in: contents).first, "\(path) does not parse")
-            let script = try XCTUnwrap(value("script", in: item), "\(path) has no script")
+            let script = try XCTUnwrap(itemValue("script", in: item), "\(path) has no script")
             XCTAssertTrue(
                 script.contains("sketchybar --set \(item.alias) label="),
                 "\(path) does not fill the label of its own item"
@@ -206,11 +206,11 @@ final class ConfigScaffolderTests: XCTestCase {
             table.entries.map(\.path),
             [["position"], ["margin"], ["height"], ["color"], ["topmost"], ["font_smoothing"]]
         )
-        XCTAssertEqual(value("position", in: table), "\"top\"")
-        XCTAssertEqual(value("margin", in: table), "4")
-        XCTAssertEqual(value("height", in: table), "28")
-        XCTAssertEqual(value("topmost", in: table), "true")
-        XCTAssertEqual(value("font_smoothing", in: table), "true")
+        XCTAssertEqual(tableValue("position", in: table), "\"top\"")
+        XCTAssertEqual(tableValue("margin", in: table), "4")
+        XCTAssertEqual(tableValue("height", in: table), "28")
+        XCTAssertEqual(tableValue("topmost", in: table), "true")
+        XCTAssertEqual(tableValue("font_smoothing", in: table), "true")
     }
 
     // MARK: - The theme and the icons
@@ -220,9 +220,9 @@ final class ConfigScaffolderTests: XCTestCase {
         let parsed = LuaTableParser.parse(source: contents)
         let table = try XCTUnwrap(parsed.tables.first)
 
-        XCTAssertEqual(value("bg", in: table), "0xff1e1e2e")
-        XCTAssertEqual(value("fg", in: table), "0xffcdd6f4")
-        XCTAssertEqual(value("accent", in: table), "0xff89b4fa")
+        XCTAssertEqual(tableValue("bg", in: table), "0xff1e1e2e")
+        XCTAssertEqual(tableValue("fg", in: table), "0xffcdd6f4")
+        XCTAssertEqual(tableValue("accent", in: table), "0xff89b4fa")
     }
 
     func testTheIconsHoldTheSymbolsOfTheItems() throws {
@@ -230,8 +230,8 @@ final class ConfigScaffolderTests: XCTestCase {
         let parsed = LuaTableParser.parse(source: contents)
         let table = try XCTUnwrap(parsed.tables.first)
 
-        XCTAssertEqual(value("clock", in: table), "\"sf.clock\"")
-        XCTAssertEqual(value("battery", in: table), "\"sf.battery.100\"")
+        XCTAssertEqual(tableValue("clock", in: table), "\"sf.clock\"")
+        XCTAssertEqual(tableValue("battery", in: table), "\"sf.battery.100\"")
     }
 
     // MARK: - The shell config
@@ -288,11 +288,7 @@ final class ConfigScaffolderTests: XCTestCase {
         )
     }
 
-    private func value(_ keyPath: String, in item: StructuredItem) -> String? {
-        item.values.first { $0.keyPath == keyPath }?.rawValue
-    }
-
-    private func value(_ keyPath: String, in table: LuaTable) -> String? {
+    private func tableValue(_ keyPath: String, in table: LuaTable) -> String? {
         table.entries.first { $0.path.joined(separator: ".") == keyPath }?.text
     }
 

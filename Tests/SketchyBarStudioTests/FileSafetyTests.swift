@@ -347,7 +347,7 @@ final class FileSafetyTests: XCTestCase {
 
         let before = try snapshot(of: configRoot)
 
-        let plan = self.plan(of: configRoot)
+        let plan = renderPlan(of: configRoot)
         let handle = try XCTUnwrap(SketchyBarPreviewC.create())
         defer { SketchyBarPreviewC.destroy(handle) }
         PreviewConfigBridge.apply(plan, to: handle)
@@ -379,7 +379,7 @@ final class FileSafetyTests: XCTestCase {
 
         let before = try snapshot(of: configRoot)
 
-        let plan = self.plan(of: configRoot)
+        let plan = renderPlan(of: configRoot)
         let handle = try XCTUnwrap(SketchyBarPreviewC.create())
         defer { SketchyBarPreviewC.destroy(handle) }
         PreviewConfigBridge.apply(plan, to: handle)
@@ -403,12 +403,6 @@ final class FileSafetyTests: XCTestCase {
             try String(contentsOf: configRoot.appendingPathComponent("backups/sketchybarrc"), encoding: .utf8),
             "user scratch\n"
         )
-    }
-
-    /// The render plan of a config root.
-    private func plan(of root: URL) -> BarRenderPlan {
-        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
-        return BarRendererService.plan(for: request)
     }
 
     /// The bytes and the modification date of every file under a folder.

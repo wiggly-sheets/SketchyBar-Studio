@@ -117,7 +117,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         try writeTestFile("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
 
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
 
         XCTAssertFalse(store.canUndo)
         XCTAssertFalse(store.canRedo)
@@ -129,7 +129,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
 
@@ -147,7 +147,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
 
@@ -166,7 +166,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root, undoStack: UndoStack(now: clock.now))
+        let store = try makeTestStore(configRoot: root, undoStack: UndoStack(now: clock.now))
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
 
@@ -187,7 +187,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root, undoStack: UndoStack(now: clock.now))
+        let store = try makeTestStore(configRoot: root, undoStack: UndoStack(now: clock.now))
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
 
@@ -204,7 +204,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
 
@@ -221,7 +221,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
         store.updateSourceContents("width = 11\n", for: file)
@@ -239,7 +239,7 @@ final class UndoRedoTests: XCTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
         try writeTestFile("width = 10\n", to: fileURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         let value = try XCTUnwrap(file.values.first)
         store.update(valueID: value.id, draftValue: "20")
@@ -261,7 +261,7 @@ final class UndoRedoTests: XCTestCase {
         try writeTestFile("width = 10\n", to: firstURL)
         try writeTestFile("width = 20\n", to: secondURL)
         try writeTestFile("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
         store.moveItem(fileID: second.id, before: first.id)
@@ -283,7 +283,7 @@ final class UndoRedoTests: XCTestCase {
         try writeTestFile("width = 10\n", to: firstURL)
         try writeTestFile("width = 20\n", to: secondURL)
         try writeTestFile("require(\"items.first\")\nrequire(\"items.second\")\n", to: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
         let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
 
@@ -302,7 +302,7 @@ final class UndoRedoTests: XCTestCase {
         try writeTestFile("width = 10\n", to: fileURL)
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
         let original = try Data(contentsOf: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
 
         store.setActive(false, fileID: file.id)
@@ -357,7 +357,7 @@ final class UndoRedoTests: XCTestCase {
         let loaderURL = root.appendingPathComponent("init.lua")
         try writeTestFile("width = 10\n", to: fileURL)
         try writeTestFile("require(\"items.first\")\n", to: loaderURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.setActive(false, fileID: file.id)
 

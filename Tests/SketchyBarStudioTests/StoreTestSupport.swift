@@ -81,6 +81,7 @@ extension XCTestCase {
         try FileManager.default.createDirectory(at: configRoot, withIntermediateDirectories: true)
         try Data("require(\"bar\")\n".utf8).write(to: configRoot.appendingPathComponent("init.lua"))
         let supportRoot = root.appendingPathComponent("support")
+        let defaults = try makeDefaults()
         return ModelFixture(root: root, configRoot: configRoot, supportRoot: supportRoot) { transport, client, dependencyService, userDefaults in
             StoreModel(
                 configRoot: configRoot,
@@ -88,7 +89,7 @@ extension XCTestCase {
                 appSupportRoot: supportRoot,
                 client: client ?? StoreClient(transport: transport),
                 dependencyService: dependencyService ?? StoreDependencyService(),
-                userDefaults: userDefaults ?? .standard
+                userDefaults: userDefaults ?? defaults
             )
         }
     }

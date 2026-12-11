@@ -13,7 +13,7 @@ final class ItemScaffolderTests: XCTestCase {
 
     func testEveryTemplateDeclaresTheItemWithItsAlias() {
         for template in scaffolder.templates(for: .sbarLua) {
-            let contents = contents(for: template, alias: "my_item")
+            let contents = scaffolderContents(for: template, alias: "my_item")
 
             XCTAssertTrue(
                 contents.contains("sbar.add(\"item\", \"my_item\", {"),
@@ -32,7 +32,7 @@ final class ItemScaffolderTests: XCTestCase {
     func testTheAliasInTheScriptIsTheAliasOfTheItem() {
         for template in scaffolder.templates(for: .sbarLua) {
             guard template.kind == .script || template.kind == .appIcon else { continue }
-            let contents = contents(for: template, alias: "my_item")
+            let contents = scaffolderContents(for: template, alias: "my_item")
 
             XCTAssertTrue(
                 contents.contains("sketchybar --set my_item label="),
@@ -48,22 +48,22 @@ final class ItemScaffolderTests: XCTestCase {
 
     func testTheGeneratedFileIsReadByTheSbarLuaParser() throws {
         let template = try XCTUnwrap(scaffolder.templates(for: .sbarLua).first { $0.id == "clock" })
-        let contents = contents(for: template, alias: "clock")
+        let contents = scaffolderContents(for: template, alias: "clock")
 
         let items = SbarLuaItemParser.items(in: contents)
         let item = try XCTUnwrap(items.first)
         XCTAssertEqual(items.count, 1)
         XCTAssertEqual(item.alias, "clock")
 
-        XCTAssertEqual(value("position", in: item), "\"right\"")
-        XCTAssertEqual(value("update_freq", in: item), "60")
-        let script = try XCTUnwrap(value("script", in: item))
+        XCTAssertEqual(itemValue("position", in: item), "\"right\"")
+        XCTAssertEqual(itemValue("update_freq", in: item), "60")
+        let script = try XCTUnwrap(itemValue("script", in: item))
         XCTAssertTrue(script.contains("sketchybar --set clock label="))
     }
 
     func testEveryPropertyOfTheGeneratedTableIsKnownToSketchyBar() throws {
         for template in scaffolder.templates(for: .sbarLua) {
-            let contents = contents(for: template, alias: "my_item")
+            let contents = scaffolderContents(for: template, alias: "my_item")
             let parsed = LuaTableParser.parse(source: contents)
             let table = try XCTUnwrap(parsed.tables.first, "\(template.id) has no table")
 
@@ -79,7 +79,7 @@ final class ItemScaffolderTests: XCTestCase {
 
     func testTheCustomTemplateOnlyHoldsThePosition() throws {
         let template = try XCTUnwrap(scaffolder.templates(for: .sbarLua).first { $0.id == "custom" })
-        let contents = contents(for: template, alias: "my_item")
+        let contents = scaffolderContents(for: template, alias: "my_item")
 
         let parsed = LuaTableParser.parse(source: contents)
         let table = try XCTUnwrap(parsed.tables.first)
@@ -88,7 +88,7 @@ final class ItemScaffolderTests: XCTestCase {
 
     func testTheScriptTemplateHoldsThePositionTheScriptAndTheFrequency() throws {
         let template = try XCTUnwrap(scaffolder.templates(for: .sbarLua).first { $0.id == "clock" })
-        let contents = contents(for: template, alias: "my_item")
+        let contents = scaffolderContents(for: template, alias: "my_item")
 
         let parsed = LuaTableParser.parse(source: contents)
         let table = try XCTUnwrap(parsed.tables.first)
@@ -150,12 +150,4 @@ final class ItemScaffolderTests: XCTestCase {
     }
 
     // MARK: - Helpers
-
-    private func contents(for template: ItemScaffolder.Template, alias: String) -> String {
-        scaffolderContents(for: template, alias: alias, using: scaffolder)
-    }
-
-    private func value(_ keyPath: String, in item: StructuredItem) -> String? {
-        item.values.first { $0.keyPath == keyPath }?.rawValue
-    }
 }

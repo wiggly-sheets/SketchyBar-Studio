@@ -127,7 +127,7 @@ final class BarSimulationTests: LiveValuesTestCase {
         let origin = try XCTUnwrap(result.itemOrigins["clock"])
         XCTAssertEqual(origin.file, "items/clock.lua", "the origin is the path relative to the config root")
 
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.configFile(for: origin))
         XCTAssertEqual(file.url.standardizedFileURL, itemURL.standardizedFileURL)
         XCTAssertFalse(result.hasScripts, "the item has no script, so the simulation does not poll for values")
@@ -238,7 +238,7 @@ final class BarSimulationTests: LiveValuesTestCase {
         try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", height = 20 })\n",
                   to: root.appendingPathComponent("items/clock.lua"))
 
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
 
         XCTAssertEqual(store.barValue("height")?.draftValue, "30")
         XCTAssertEqual(store.barValue("position"), nil, "the bar does not set a position here")

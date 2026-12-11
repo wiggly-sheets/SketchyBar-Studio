@@ -266,7 +266,7 @@ final class BarRenderPaneTests: LiveValuesTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioBarRenderTests", on: self)
         let itemURL = root.appendingPathComponent("items/clock.lua")
         try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n", to: itemURL)
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
         let file = try XCTUnwrap(store.files.first { $0.url == itemURL })
         store.update(valueID: try XCTUnwrap(file.values.first).id, draftValue: "11:00")
 
@@ -292,7 +292,7 @@ final class BarRenderPaneTests: LiveValuesTestCase {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioBarRenderTests", on: self)
         try writeTestFile("sbar.add(\"item\", \"clock\", { position = \"right\", label = \"10:00\" })\n",
                   to: root.appendingPathComponent("items/clock.lua"))
-        let store = SketchyBarStore(configRoot: root)
+        let store = try makeTestStore(configRoot: root)
 
         let otherRoot = try makeTestDirectory(prefix: "SketchyBarStudioBarRenderTests", on: self)
         try writeTestFile("sbar.add(\"item\", \"other\", { position = \"left\", label = \"x\" })\n",
