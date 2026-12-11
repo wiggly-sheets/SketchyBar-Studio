@@ -66,10 +66,16 @@ extension SketchyBarStore {
 
     /// The tree of the source, for the push.
     ///
-    /// The tree is the tree of the preview: the plan of every file is
-    /// combined, so the items keep the order of the files. The shell files
-    /// are read as one text, the way the preview reads them: a `--set` in
-    /// one file must resolve against the `--add` in another file here too.
+    /// The plan of every file is combined in the order of the loader, so a
+    /// run of shell files is read at its place and a duplicate alias ends at
+    /// the value of the file the loader reads last, which is the value the
+    /// daemon keeps.
+    ///
+    /// A `--set` of a shell run resolves against the items the files before
+    /// it declared, shell or Lua, so a `--set` in one file reaches the
+    /// `--add` of an earlier file. It never reaches the `--add` of a later
+    /// file: the daemon reads the config in order too, and an item that does
+    /// not exist yet is not set.
     ///
     /// The push reads the plan by the name of its items, so the plan has no
     /// origin per item and no warning about the source.

@@ -619,12 +619,15 @@ actor BarRendererService {
                 continue
             }
             // The live push follows the order of the files: a run of shell
-            // files is read as one text at its place, so an item of a Lua
-            // file is not pushed before an item of a shell file that the
-            // loader reads first. A `--set` of the run still reaches the
-            // `--add` of the same run.
+            // files is read at its place, so an item of a Lua file is not
+            // pushed before an item of a shell file that the loader reads
+            // first. The run resolves its `--set` commands against the
+            // items the files before it declared, so a value of a later run
+            // still reaches the item of an earlier one.
             if case .livePush = purpose, !shellFiles.isEmpty {
-                combined = combined.combined(with: shellPlan(for: shellFiles, root: root))
+                combined = combined.combined(with: shellPlan(for: shellFiles,
+                                                             root: root,
+                                                             resolvingAgainst: combined.items.map(\.alias)))
                 shellFiles.removeAll()
             }
             let filePlan = PreviewConfigBridge.plan(forLua: contents)
@@ -652,7 +655,18 @@ actor BarRendererService {
         }
 
         if !shellFiles.isEmpty {
-            combined = combined.combined(with: shellPlan(for: shellFiles, root: root))
+            // The preview reads the whole shell config as one text, so the
+            // declarations of every shell file are in the text itself. The
+            // live push reads a run at its place and hands it the items the
+            // files before it declared.
+            let priorAliases: [String]
+            switch purpose {
+            case .livePush: priorAliases = combined.items.map(\.alias)
+            case .preview: priorAliases = []
+            }
+            combined = combined.combined(with: shellPlan(for: shellFiles,
+                                                         root: root,
+                                                         resolvingAgainst: priorAliases))
         }
 
         switch purpose {
@@ -678,17 +692,25 @@ actor BarRendererService {
     /// text it reads, so the whole shell config is read as one text.
     /// Every item carries the origin of the file that added it.
     ///
-    /// The live push reads a run of shell files the same way, so a
-    /// `--set` in one file of the run reaches the `--add` in another
-    /// file of it.
+    /// The live push reads a run of shell files at its place in the order
+    /// of the loader. `priorAliases` names the items the files before the
+    /// run declared, and they are declared in front of the run, so a
+    /// `--set` of the run reaches the item of an earlier file too. The
+    /// values of the run stay at the place of the run, so a later file
+    /// still wins over an earlier one.
     static func shellPlan(for shellFiles: [(file: BarRenderFile, contents: String)],
-                          root: URL?) -> BarRenderPlan {
-        let parsed = PreviewConfigBridge.plan(forShell: shellFiles.map(\.contents).joined(separator: "\n"))
+                          root: URL?,
+                          resolvingAgainst priorAliases: [String] = []) -> BarRenderPlan {
+        let text = shellFiles.map(\.contents).joined(separator: "\n")
+        let parsed = PreviewConfigBridge.plan(forShell: text)
+        let items = priorAliases.isEmpty
+            ? parsed.items
+            : items(of: text, resolvingAgainst: priorAliases)
         let origins = shellOrigins(for: shellFiles, root: root)
         return BarRenderPlan(
             defaults: parsed.defaults,
             bar: parsed.bar,
-            items: parsed.items.enumerated().map { index, item in
+            items: items.enumerated().map { index, item in
                 BarRenderItemModel(alias: item.alias,
                                    properties: item.properties,
                                    addPosition: item.addPosition,
@@ -700,8 +722,42 @@ actor BarRendererService {
                                        index: index
                                    ))
             },
-            warnings: parsed.warnings
+            warnings: parsed.warnings.filter { warning in
+                !priorAliases.contains { warning == PreviewWarning.setWithoutAdd($0) }
+            }
         )
+    }
+
+    /// The items of a shell text, with the items of the files before it
+    /// declared in front of the text.
+    ///
+    /// The parser resolves a `--set` against the declarations of the text
+    /// it reads, so an alias that an earlier file declared is declared
+    /// again in front of this text. The declaration carries no values, and
+    /// an item that only holds it is dropped: it is the item of the earlier
+    /// file, and it was pushed there.
+    private static func items(of text: String,
+                              resolvingAgainst priorAliases: [String]) -> [BarRenderItemModel] {
+        // A plan can hold an alias more than once, so the aliases are
+        // declared once.
+        var declared: Set<String> = []
+        var aliases: [String] = []
+        for alias in priorAliases {
+            guard declared.insert(alias).inserted else { continue }
+            aliases.append(alias)
+        }
+        let preamble = aliases
+            .map { "sketchybar --add item \(shellWord($0)) left" }
+            .joined(separator: "\n")
+        let plan = PreviewConfigBridge.plan(forShell: preamble + "\n" + text)
+        return plan.items.filter { item in
+            !(declared.contains(item.alias) && item.properties.isEmpty)
+        }
+    }
+
+    /// A word of a shell config, quoted so the shell reads it as one word.
+    private static func shellWord(_ word: String) -> String {
+        "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     /// The text of a file: the draft of the app, or the file on disk.
