@@ -94,11 +94,13 @@ bool sync_exec(char* command, struct env_vars* env_vars);
 /* The environment of the child of the script runner, one "KEY=VALUE" per
    entry. The caller owns the array and releases every entry and the array
    itself with preview_free_environment. */
-char** preview_build_environment(struct env_vars* env_vars);
+/* Default visibility: CSketchyBarTestSupport reads this across the target boundary (MODIFICATIONS.md). */
+__attribute__((visibility("default"))) char** preview_build_environment(struct env_vars* env_vars);
 
 /* Releases an environment of preview_build_environment: every entry and the
    array itself. */
-void preview_free_environment(char** environment);
+/* Default visibility: CSketchyBarTestSupport reads this across the target boundary (MODIFICATIONS.md). */
+__attribute__((visibility("default"))) void preview_free_environment(char** environment);
 
 /* The outcome of a run of the scripts of the preview. The names carry
    OUTCOME, because PREVIEW_SCRIPT_TIMEOUT is the timeout of a script in

@@ -127,6 +127,15 @@ call does nothing. The model must not be destroyed twice, because
 
 * The field `mach_port_t event_port;` is gone, because the Mach machinery
   of the daemon is not vendored.
+* `bar_item_serialize` carries `__attribute__((visibility("default")))`.
+  The target builds with `-fvisibility=hidden`, so without the attribute
+  the symbol is local in the merged `CSketchyBar` object and
+  `CSketchyBarTestSupport` cannot bind it across the target boundary.
+  The same attribute is on `preview_find_item`
+  (`preview/preview_internal.h`), `preview_build_environment` and
+  `preview_free_environment` (`shim/preview_shim.h`): the four symbols
+  the test-support target reads. No signature or behaviour changes.
+  The patch of this header lives in `script/vendor_stage1.py`.
 
 ## `src/animation.c`
 

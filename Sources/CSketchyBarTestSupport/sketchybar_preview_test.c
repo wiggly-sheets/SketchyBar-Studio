@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "sketchybar_preview.h"
+#include "sketchybar_preview_test.h"
 
 #include "bar_item.h"
 #include "bar_manager.h"

@@ -499,6 +499,13 @@ extern int g_connection;
     )
 
     patch(
+        "bar_item.h",
+        "void bar_item_serialize(struct bar_item* bar_item, FILE* rsp);",
+        """// Default visibility: CSketchyBarTestSupport reads this across the target boundary (MODIFICATIONS.md).
+__attribute__((visibility("default"))) void bar_item_serialize(struct bar_item* bar_item, FILE* rsp);""",
+    )
+
+    patch(
         "bar_manager.c",
         """  for (int i = 0; i < bar_manager->bar_item_count; i++) {
     struct bar_item* bar_item = bar_manager->bar_items[i];

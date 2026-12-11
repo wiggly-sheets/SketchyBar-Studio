@@ -31,7 +31,8 @@ void preview_bar_manager_destroy(void);
 bool preview_parse_bar_set_message(FILE* rsp, char* message);
 
 /* The item tree of the preview. Returns NULL when no item has that alias. */
-struct bar_item* preview_find_item(const char* alias);
+/* Default visibility: CSketchyBarTestSupport reads this across the target boundary (MODIFICATIONS.md). */
+__attribute__((visibility("default"))) struct bar_item* preview_find_item(const char* alias);
 
 /* Empties the default item again, like `--default reset` does. */
 void preview_reset_default_item(void);

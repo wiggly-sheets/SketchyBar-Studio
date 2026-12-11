@@ -43,6 +43,35 @@ let package = Package(
                 .linkedFramework("CoreVideo")
             ]
         ),
+        // The test-only accessors of the preview core. They read the
+        // vendored model, so they build outside CSketchyBar: the app
+        // target never compiles them and no test symbol ships in the
+        // app. The header search paths reach the vendored headers of
+        // CSketchyBar, and the flag set matches that target.
+        .target(
+            name: "CSketchyBarTestSupport",
+            dependencies: ["CSketchyBar"],
+            path: "Sources/CSketchyBarTestSupport",
+            publicHeadersPath: "include",
+            cSettings: [
+                .unsafeFlags([
+                    "-std=c99",
+                    "-fvisibility=hidden",
+                    "-fno-common",
+                    "-fno-modules"
+                ]),
+                .headerSearchPath("../CSketchyBar/include"),
+                .headerSearchPath("../CSketchyBar/src"),
+                .headerSearchPath("../CSketchyBar/preview"),
+                .headerSearchPath("../CSketchyBar/shim")
+            ],
+            linkerSettings: [
+                .linkedFramework("AppKit"),
+                .linkedFramework("CoreGraphics"),
+                .linkedFramework("CoreText"),
+                .linkedFramework("CoreVideo")
+            ]
+        ),
         .target(
             name: "CLua",
             path: "Sources/CLua",
@@ -66,7 +95,7 @@ let package = Package(
         ),
         .testTarget(
             name: "SketchyBarStudioTests",
-            dependencies: ["SketchyBarStudio", "CSketchyBar", "CLua"],
+            dependencies: ["SketchyBarStudio", "CSketchyBar", "CSketchyBarTestSupport", "CLua"],
             path: "Tests/SketchyBarStudioTests",
             // The golden image of the render is a file of the sources: the
             // test reads it from the tree, so it is not a resource of the
