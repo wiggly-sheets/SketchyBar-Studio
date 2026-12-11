@@ -58,7 +58,10 @@ struct LuaConfigScanner: ConfigSourceScanner {
                     lineNumber: lineNumber,
                     keyPath: value.keyPath,
                     rawValue: value.rawValue,
-                    optionCatalog: optionCatalog,
+                    suggestedValues: optionCatalog.suggestedValues(
+                        for: value.keyPath,
+                        currentValue: LuaEditableValue.displayValue(for: value.rawValue, keyPath: value.keyPath)
+                    ),
                     valueStartOffset: value.valueStartOffset,
                     valueEndOffset: value.valueEndOffset,
                     sourceSnapshot: contents
@@ -121,7 +124,10 @@ struct LuaConfigScanner: ConfigSourceScanner {
                         lineNumber: lineNumber,
                         keyPath: keyPath,
                         rawValue: rawValue,
-                        optionCatalog: optionCatalog,
+                        suggestedValues: optionCatalog.suggestedValues(
+                            for: keyPath,
+                            currentValue: LuaEditableValue.displayValue(for: rawValue, keyPath: keyPath)
+                        ),
                         valueStartOffset: valueStart,
                         valueEndOffset: valueEnd,
                         sourceSnapshot: contents

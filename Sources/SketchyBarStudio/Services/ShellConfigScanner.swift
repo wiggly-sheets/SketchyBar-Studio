@@ -118,7 +118,10 @@ struct ShellConfigScanner: ConfigSourceScanner {
                         lineNumber: lineNumber,
                         keyPath: keyPath,
                         rawValue: rawValue,
-                        optionCatalog: optionCatalog,
+                        suggestedValues: optionCatalog.suggestedValues(
+                            for: keyPath,
+                            currentValue: LuaEditableValue.displayValue(for: rawValue, keyPath: keyPath)
+                        ),
                         valueStartOffset: valueStart,
                         valueEndOffset: valueEnd,
                         sourceSnapshot: contents

@@ -60,3 +60,15 @@ final class ConfigScanCache: @unchecked Sendable {
         lock.unlock()
     }
 }
+
+extension ConfigFileKind {
+    /// Reads the values of a file of this kind with its scanner.
+    func scanValues(fileURL: URL, contents: String) -> [LuaEditableValue] {
+        switch self {
+        case .lua:
+            return LuaConfigScanner().scan(fileURL: fileURL, contents: contents)
+        case .shell, .sketchybarRC:
+            return ShellConfigScanner().scan(fileURL: fileURL, contents: contents)
+        }
+    }
+}

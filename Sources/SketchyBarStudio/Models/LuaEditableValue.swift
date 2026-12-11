@@ -99,6 +99,15 @@ extension LuaEditableValue {
 }
 
 extension LuaEditableValue {
+    /// The value the editor shows for a raw value: unquoted, with the
+    /// boolean and `updates` forms normalized.
+    static func displayValue(for rawValue: String, keyPath: String) -> String {
+        SketchyBarValueRules.normalizedDisplayValue(
+            SketchyBarValueRules.displayValue(for: rawValue, keyPath: keyPath),
+            keyPath: keyPath
+        )
+    }
+
     /// One value found by a scanner.
     ///
     /// The id is the place of the value in the file, so a rescan names the
@@ -108,24 +117,21 @@ extension LuaEditableValue {
         lineNumber: Int,
         keyPath: String,
         rawValue: String,
-        optionCatalog: SketchyBarOptionCatalog,
+        suggestedValues: [String],
         valueStartOffset: Int,
         valueEndOffset: Int,
         sourceSnapshot: String
     ) -> LuaEditableValue {
-        let displayValue = SketchyBarValueRules.normalizedDisplayValue(
-            SketchyBarValueRules.displayValue(for: rawValue, keyPath: keyPath),
-            keyPath: keyPath
-        )
+        let display = Self.displayValue(for: rawValue, keyPath: keyPath)
         return LuaEditableValue(
             id: "\(fileURL.path):\(lineNumber):\(keyPath):\(valueStartOffset)",
             fileURL: fileURL,
             keyPath: keyPath,
             lineNumber: lineNumber,
             kind: SketchyBarValueRules.kind(for: rawValue, keyPath: keyPath),
-            originalValue: displayValue,
-            draftValue: displayValue,
-            suggestedValues: optionCatalog.suggestedValues(for: keyPath, currentValue: displayValue),
+            originalValue: display,
+            draftValue: display,
+            suggestedValues: suggestedValues,
             valueStartOffset: valueStartOffset,
             valueEndOffset: valueEndOffset,
             sourceSnapshot: sourceSnapshot
