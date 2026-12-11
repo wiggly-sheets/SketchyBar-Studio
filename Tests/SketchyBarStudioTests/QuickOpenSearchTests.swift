@@ -5,31 +5,11 @@ import XCTest
 final class QuickOpenSearchTests: XCTestCase {
     // MARK: - Helpers
 
-    private func value(
-        _ keyPath: String,
-        original: String,
-        line: Int = 1
-    ) -> LuaEditableValue {
-        LuaEditableValue(
-            id: "\(keyPath)-\(original)",
-            fileURL: URL(fileURLWithPath: "/tmp/root/items/clock.lua"),
-            keyPath: keyPath,
-            lineNumber: line,
-            kind: .string,
-            originalValue: original,
-            draftValue: original,
-            suggestedValues: [],
-            valueStartOffset: 0,
-            valueEndOffset: 0,
-            sourceSnapshot: ""
-        )
-    }
-
     // MARK: - Query
 
     func testEmptyQueryReturnsNoResults() {
         let files = [
-            file("items/right/clock.lua", values: [value("padding_left", original: "12")])
+            file("items/right/clock.lua", values: [editableValue("padding_left", original: "12")])
         ]
 
         XCTAssertTrue(QuickOpenSearch.search(query: "", in: files).isEmpty)
@@ -38,7 +18,7 @@ final class QuickOpenSearchTests: XCTestCase {
 
     func testQueryThatMatchesNothingReturnsAnEmptyList() {
         let files = [
-            file("items/right/clock.lua", values: [value("padding_left", original: "12")])
+            file("items/right/clock.lua", values: [editableValue("padding_left", original: "12")])
         ]
 
         XCTAssertTrue(QuickOpenSearch.search(query: "zzznothing", in: files).isEmpty)
@@ -86,7 +66,7 @@ final class QuickOpenSearchTests: XCTestCase {
 
     func testFileComesBeforeAValueWhenTheQueryLooksLikeAFileName() {
         let files = [
-            file("items/right/clock.lua", values: [value("label", original: "clock.lua")]),
+            file("items/right/clock.lua", values: [editableValue("label", original: "clock.lua")]),
             file("themes/dark.lua")
         ]
 
@@ -100,8 +80,8 @@ final class QuickOpenSearchTests: XCTestCase {
 
     func testValueIsFoundInAFileThatIsNotTheSelectedOne() {
         let files = [
-            file("items/left/clock.lua", values: [value("padding_left", original: "4")]),
-            file("items/right/battery.lua", values: [value("padding_left", original: "12", line: 7)])
+            file("items/left/clock.lua", values: [editableValue("padding_left", original: "4")]),
+            file("items/right/battery.lua", values: [editableValue("padding_left", original: "12", line: 7)])
         ]
 
         let results = QuickOpenSearch.search(query: "padding_left", in: files)
@@ -118,7 +98,7 @@ final class QuickOpenSearchTests: XCTestCase {
 
     func testKeyPathAndValueTextAreBothSearchable() {
         let files = [
-            file("items/right/clock.lua", values: [value("padding_left", original: "12")])
+            file("items/right/clock.lua", values: [editableValue("padding_left", original: "12")])
         ]
 
         let byKeyPath = QuickOpenSearch.search(query: "padding_left", in: files)
@@ -136,7 +116,7 @@ final class QuickOpenSearchTests: XCTestCase {
 
     func testResultsAreCappedAtTheLimitAndStayTheSame() {
         let files = (1...25).map { index in
-            file("items/item\(index).lua", values: [value("padding_left", original: "\(index)", line: index)])
+            file("items/item\(index).lua", values: [editableValue("padding_left", original: "\(index)", line: index)])
         }
 
         let first = QuickOpenSearch.search(query: "padding", in: files, limit: 5)
@@ -149,8 +129,8 @@ final class QuickOpenSearchTests: XCTestCase {
     func testValuesOfOneFileAreOrderedByLine() {
         let files = [
             file("items/right/clock.lua", values: [
-                value("padding_left", original: "12", line: 9),
-                value("padding_right", original: "8", line: 3)
+                editableValue("padding_left", original: "12", line: 9),
+                editableValue("padding_right", original: "8", line: 3)
             ])
         ]
 

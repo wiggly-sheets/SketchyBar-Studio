@@ -7,22 +7,6 @@ import XCTest
 final class PreviewRenderingTests: XCTestCase {
     // MARK: - Helpers
 
-    private func value(_ keyPath: String, original: String, draft: String? = nil) -> LuaEditableValue {
-        LuaEditableValue(
-            id: "\(keyPath)-\(original)",
-            fileURL: URL(fileURLWithPath: "/tmp/root/items/foo.lua"),
-            keyPath: keyPath,
-            lineNumber: 1,
-            kind: .string,
-            originalValue: original,
-            draftValue: draft ?? original,
-            suggestedValues: [],
-            valueStartOffset: 0,
-            valueEndOffset: 0,
-            sourceSnapshot: ""
-        )
-    }
-
     /// The red, green and blue parts of a color of a preview item.
     private func components(_ color: Color?) -> (red: Double, green: Double, blue: Double)? {
         guard let color, let converted = NSColor(color).usingColorSpace(.sRGB) else { return nil }
@@ -150,13 +134,13 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemReadsTheQualifiedKeys() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [
-            value("position", original: "left"),
-            value("icon.string", original: "sf.clock"),
-            value("icon.color", original: "0xffff8800"),
-            value("label.string", original: "Clock"),
-            value("label.font", original: "SF Pro:Regular:14"),
-            value("background.color", original: "0xff112233"),
-            value("background.border_color", original: "0xff445566")
+            editableValue("position", original: "left"),
+            editableValue("icon.string", original: "sf.clock"),
+            editableValue("icon.color", original: "0xffff8800"),
+            editableValue("label.string", original: "Clock"),
+            editableValue("label.font", original: "SF Pro:Regular:14"),
+            editableValue("background.color", original: "0xff112233"),
+            editableValue("background.border_color", original: "0xff445566")
         ])))
 
         XCTAssertEqual(item.icon.kind, .symbol)
@@ -178,12 +162,12 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemReadsTheFlatKeys() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [
-            value("position", original: "left"),
-            value("icon", original: "sf.clock"),
-            value("label", original: "Clock"),
-            value("width", original: "120"),
-            value("padding_left", original: "4"),
-            value("padding_right", original: "6")
+            editableValue("position", original: "left"),
+            editableValue("icon", original: "sf.clock"),
+            editableValue("label", original: "Clock"),
+            editableValue("width", original: "120"),
+            editableValue("padding_left", original: "4"),
+            editableValue("padding_right", original: "6")
         ])))
 
         XCTAssertEqual(item.icon.kind, .symbol)
@@ -196,10 +180,10 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemReadsTheFontParts() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [
-            value("position", original: "left"),
-            value("label.font.family", original: "Helvetica Neue"),
-            value("label.font.style", original: "Bold"),
-            value("label.font.size", original: "18")
+            editableValue("position", original: "left"),
+            editableValue("label.font.family", original: "Helvetica Neue"),
+            editableValue("label.font.style", original: "Bold"),
+            editableValue("label.font.size", original: "18")
         ])))
 
         XCTAssertEqual(item.labelFont.pointSize, 18)
@@ -208,8 +192,8 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemReadsTheItemFont() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [
-            value("position", original: "left"),
-            value("font", original: "SF Pro:Regular:20")
+            editableValue("position", original: "left"),
+            editableValue("font", original: "SF Pro:Regular:20")
         ])))
 
         XCTAssertEqual(item.labelFont.pointSize, 20)
@@ -217,8 +201,8 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemKeepsTheSizeWhenTheFamilyIsMissing() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [
-            value("position", original: "left"),
-            value("label.font.size", original: "11")
+            editableValue("position", original: "left"),
+            editableValue("label.font.size", original: "11")
         ])))
 
         XCTAssertEqual(item.labelFont.pointSize, 11)
@@ -226,10 +210,10 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemReadsTheSymbolModeAndTheSymbolColor() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [
-            value("position", original: "left"),
-            value("icon.string", original: "sf.clock"),
-            value("symbol_mode", original: "color"),
-            value("symbol_color", original: "0xff00ff00")
+            editableValue("position", original: "left"),
+            editableValue("icon.string", original: "sf.clock"),
+            editableValue("symbol_mode", original: "color"),
+            editableValue("symbol_color", original: "0xff00ff00")
         ])))
 
         XCTAssertEqual(item.symbolMode, .color)
@@ -238,7 +222,7 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemWithoutAnIconIsNeutral() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/wifi.lua", values: [
-            value("position", original: "right")
+            editableValue("position", original: "right")
         ])))
 
         XCTAssertEqual(item.icon.kind, .unknown)
@@ -249,8 +233,8 @@ final class PreviewRenderingTests: XCTestCase {
 
     func testPreviewItemReadsTheVerticalOffset() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [
-            value("position", original: "left"),
-            value("y_offset", original: "6")
+            editableValue("position", original: "left"),
+            editableValue("y_offset", original: "6")
         ])))
 
         XCTAssertEqual(item.yOffset, 6)

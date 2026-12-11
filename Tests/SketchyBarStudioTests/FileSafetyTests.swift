@@ -17,11 +17,11 @@ final class FileSafetyTests: XCTestCase {
         let file = ConfigFile(url: linkedFile, rootURL: configRoot, kind: .lua, values: [], activationReference: nil)
         var session = DocumentSession.loading(file)
         session.updateSourceContents("edited\n")
-        try session.save(
-            using: LuaConfigScanner(),
+        try DocumentSessionSaver(
+            luaScanner: LuaConfigScanner(),
             shellScanner: ShellConfigScanner(),
             backupService: ConfigBackupService()
-        )
+        ).save(&session)
 
         XCTAssertEqual(
             try FileManager.default.destinationOfSymbolicLink(atPath: linkedFile.path),

@@ -115,7 +115,7 @@ final class DraftStoreAccuracyTests: XCTestCase {
             ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: [], activationReference: nil)
         )
         session.updateSourceContents("width = 11\n")
-        try session.save(using: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService())
+        try DocumentSessionSaver(luaScanner: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService()).save(&session)
 
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 11\n")
         let backupURL = root.appendingPathComponent("backups/.sketchybar-studio/items/clock.lua")

@@ -44,11 +44,11 @@ func renderBar(widthPoints: Double = 480,
                                                   scale: scale),
                    SketchyBarPreviewC.Code.ok)
     if menuBarPoints > 0 {
-        XCTAssertEqual(SketchyBarPreviewC.setMenuBar(handle, heightPoints: menuBarPoints),
+        XCTAssertEqual(BarPreviewTestAccessors.setMenuBar(handle, heightPoints: menuBarPoints),
                        SketchyBarPreviewC.Code.ok)
     }
     if notch {
-        XCTAssertEqual(SketchyBarPreviewC.setNotch(handle, hasNotch: true),
+        XCTAssertEqual(BarPreviewTestAccessors.setNotch(handle, hasNotch: true),
                        SketchyBarPreviewC.Code.ok)
     }
     for property in bar {

@@ -320,24 +320,9 @@ final class SbarLuaParserTests: XCTestCase {
     }
 
     func testTheGroupTitleComesFromTheFirstKeySegment() {
-        XCTAssertEqual(EditableValueGroup.title(for: value("icon.font.size", original: "12")), "Icon")
-        XCTAssertEqual(EditableValueGroup.title(for: value("padding_left", original: "2")), "Item")
-        XCTAssertEqual(EditableValueGroup.title(for: value("click_script", original: "x")), "Scripts")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("icon.font.size", original: "12")), "Icon")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("padding_left", original: "2")), "Item")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("click_script", original: "x")), "Scripts")
     }
 
-    private func value(_ keyPath: String, original: String) -> LuaEditableValue {
-        LuaEditableValue(
-            id: keyPath,
-            fileURL: URL(fileURLWithPath: "/tmp/root/f.lua"),
-            keyPath: keyPath,
-            lineNumber: 1,
-            kind: .string,
-            originalValue: original,
-            draftValue: original,
-            suggestedValues: [],
-            valueStartOffset: 0,
-            valueEndOffset: 0,
-            sourceSnapshot: ""
-        )
-    }
 }

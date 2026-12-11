@@ -327,9 +327,9 @@ final class UndoRedoTests: XCTestCase {
         // The switch saves the choice in the defaults, so the store gets a
         // suite of its own instead of the defaults of the user.
         let defaults = try makeDefaults("SketchyBarStudioUndoTests")
-        let store = SketchyBarStore(configRoot: firstRoot,
-                                    libraryURL: firstRoot.appendingPathComponent("config-library.json"),
-                                    defaults: defaults)
+        let store = try makeTestStore(configRoot: firstRoot,
+                                      libraryURL: firstRoot.appendingPathComponent("config-library.json"),
+                                      defaults: defaults)
         let itemURL = firstRoot.appendingPathComponent("items/right/clock.lua")
         XCTAssertTrue(store.createItemFile(contents: "width = 10\n", at: itemURL))
         XCTAssertTrue(store.insertLoaderLine("require(\"items.right.clock\")", into: loaderURL, forItemFile: itemURL))

@@ -92,9 +92,9 @@ final class BarPreviewCoreTests: XCTestCase {
         defer { SketchyBarPreviewC.destroy(handle) }
 
         XCTAssertEqual(SketchyBarPreviewC.setDisplay(handle, widthPoints: 480, heightPoints: 25), SketchyBarPreviewC.Code.ok)
-        XCTAssertEqual(SketchyBarPreviewC.setMenuBar(handle, heightPoints: 24), SketchyBarPreviewC.Code.ok)
-        XCTAssertEqual(SketchyBarPreviewC.setMenuBar(handle, heightPoints: 0), SketchyBarPreviewC.Code.ok)
-        XCTAssertEqual(SketchyBarPreviewC.setMenuBar(handle, heightPoints: -1), SketchyBarPreviewC.Code.invalidArgument)
+        XCTAssertEqual(BarPreviewTestAccessors.setMenuBar(handle, heightPoints: 24), SketchyBarPreviewC.Code.ok)
+        XCTAssertEqual(BarPreviewTestAccessors.setMenuBar(handle, heightPoints: 0), SketchyBarPreviewC.Code.ok)
+        XCTAssertEqual(BarPreviewTestAccessors.setMenuBar(handle, heightPoints: -1), SketchyBarPreviewC.Code.invalidArgument)
     }
 
     // MARK: - The defaults

@@ -5,28 +5,6 @@ import XCTest
 final class ViewLogicTests: XCTestCase {
     // MARK: - Helpers
 
-    private func value(
-        _ keyPath: String,
-        original: String,
-        draft: String? = nil,
-        kind: LuaValueKind? = nil
-    ) -> LuaEditableValue {
-        let inferredKind = kind ?? (Double(original) != nil ? .number : .string)
-        return LuaEditableValue(
-            id: "\(keyPath)-\(original)-\(draft ?? original)",
-            fileURL: URL(fileURLWithPath: "/tmp/root/f.lua"),
-            keyPath: keyPath,
-            lineNumber: 1,
-            kind: inferredKind,
-            originalValue: original,
-            draftValue: draft ?? original,
-            suggestedValues: [],
-            valueStartOffset: 0,
-            valueEndOffset: 0,
-            sourceSnapshot: ""
-        )
-    }
-
     private func groupFor(_ matches: (SidebarFileGroup) -> Bool, from files: [ConfigFile]) throws -> SidebarFileGroup {
         try XCTUnwrap(SidebarGrouper.group(files: files).first(where: matches))
     }
@@ -53,11 +31,11 @@ final class ViewLogicTests: XCTestCase {
 
     func testThemeCategoryFromColorValues() throws {
         let themed = file("misc/random.lua", values: [
-            value("bg", original: "0xff000000", kind: .color),
-            value("fg", original: "0xffffffff", kind: .color),
-            value("accent", original: "0xff00ff00", kind: .color),
-            value("font", original: "SF Pro"),
-            value("size", original: "12")
+            editableValue("bg", original: "0xff000000", kind: .color),
+            editableValue("fg", original: "0xffffffff", kind: .color),
+            editableValue("accent", original: "0xff00ff00", kind: .color),
+            editableValue("font", original: "SF Pro"),
+            editableValue("size", original: "12")
         ])
 
         let group = try XCTUnwrap(SidebarGrouper.group(files: [themed]).first)
@@ -65,35 +43,35 @@ final class ViewLogicTests: XCTestCase {
     }
 
     func testScriptCategoryFromKeys() throws {
-        let config = file("misc/random.lua", values: [value("script", original: "echo hi")])
+        let config = file("misc/random.lua", values: [editableValue("script", original: "echo hi")])
 
         let group = try XCTUnwrap(SidebarGrouper.group(files: [config]).first)
         XCTAssertEqual(group.category, .scripts)
     }
 
     func testBarCategoryFromKeys() throws {
-        let config = file("misc/random.lua", values: [value("height", original: "36")])
+        let config = file("misc/random.lua", values: [editableValue("height", original: "36")])
 
         let group = try XCTUnwrap(SidebarGrouper.group(files: [config]).first)
         XCTAssertEqual(group.category, .bar)
     }
 
     func testItemsCategoryFromKeys() throws {
-        let config = file("misc/random.lua", values: [value("position", original: "left")])
+        let config = file("misc/random.lua", values: [editableValue("position", original: "left")])
 
         let group = try XCTUnwrap(SidebarGrouper.group(files: [config]).first)
         XCTAssertEqual(group.category, .items)
     }
 
     func testOtherCategoryFallback() throws {
-        let config = file("misc/random.lua", values: [value("foo", original: "bar")])
+        let config = file("misc/random.lua", values: [editableValue("foo", original: "bar")])
 
         let group = try XCTUnwrap(SidebarGrouper.group(files: [config]).first)
         XCTAssertEqual(group.category, .other)
     }
 
     func testNestedPathFirstGrouping() throws {
-        let nested = file("items/widgets/foo.lua", values: [value("position", original: "left")])
+        let nested = file("items/widgets/foo.lua", values: [editableValue("position", original: "left")])
 
         let group = try XCTUnwrap(SidebarGrouper.group(files: [nested]).first)
         XCTAssertEqual(group.category, .items)
@@ -107,7 +85,7 @@ final class ViewLogicTests: XCTestCase {
     func testItemsPositionFolders() throws {
         let files = [
             file("items/left/a.lua", values: []),
-            file("items/b.lua", values: [value("position", original: "left", draft: "right")]),
+            file("items/b.lua", values: [editableValue("position", original: "left", draft: "right")]),
             file("items/c.lua", values: [])
         ]
 
@@ -117,11 +95,11 @@ final class ViewLogicTests: XCTestCase {
 
     func testFolderSortOrder() throws {
         let files = [
-            file("items/w1.lua", values: [value("position", original: "left")]),
-            file("items/w2.lua", values: [value("position", original: "center")]),
-            file("items/w3.lua", values: [value("position", original: "right")]),
+            file("items/w1.lua", values: [editableValue("position", original: "left")]),
+            file("items/w2.lua", values: [editableValue("position", original: "center")]),
+            file("items/w3.lua", values: [editableValue("position", original: "right")]),
             file("items/w4.lua", values: []),
-            file("items/widgets/foo.lua", values: [value("position", original: "left")])
+            file("items/widgets/foo.lua", values: [editableValue("position", original: "left")])
         ]
 
         let group = try groupFor({ $0.category == .items }, from: files)
@@ -131,7 +109,7 @@ final class ViewLogicTests: XCTestCase {
     // MARK: - BarPreviewItem
 
     func testPositionFromDraftValue() throws {
-        let item = try XCTUnwrap(BarPreviewItem(file: file("items/foo.lua", values: [value("position", original: "left", draft: "right")])))
+        let item = try XCTUnwrap(BarPreviewItem(file: file("items/foo.lua", values: [editableValue("position", original: "left", draft: "right")])))
 
         XCTAssertEqual(item.position, .right)
         XCTAssertEqual(item.positionValue?.draftValue, "right")
@@ -149,15 +127,15 @@ final class ViewLogicTests: XCTestCase {
 
     func testTitleFromLabel() throws {
         let item = try XCTUnwrap(BarPreviewItem(file: file("items/foo.lua", values: [
-            value("position", original: "left"),
-            value("label", original: "x", draft: "  My Label  ")
+            editableValue("position", original: "left"),
+            editableValue("label", original: "x", draft: "  My Label  ")
         ])))
 
         XCTAssertEqual(item.title, "My Label")
     }
 
     func testTitleFallsBackToFilename() throws {
-        let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [value("position", original: "left")])))
+        let item = try XCTUnwrap(BarPreviewItem(file: file("items/clock.lua", values: [editableValue("position", original: "left")])))
 
         XCTAssertEqual(item.title, "clock")
     }
@@ -165,12 +143,12 @@ final class ViewLogicTests: XCTestCase {
     // MARK: - EditableValueGroup
 
     func testGroupTitles() {
-        XCTAssertEqual(EditableValueGroup.title(for: value("icon.string", original: "x")), "Icon")
-        XCTAssertEqual(EditableValueGroup.title(for: value("label", original: "x")), "Label")
-        XCTAssertEqual(EditableValueGroup.title(for: value("background.color", original: "x")), "Background")
-        XCTAssertEqual(EditableValueGroup.title(for: value("popup.align", original: "x")), "Popup")
-        XCTAssertEqual(EditableValueGroup.title(for: value("script", original: "x")), "Scripts")
-        XCTAssertEqual(EditableValueGroup.title(for: value("width", original: "x")), "Item")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("icon.string", original: "x")), "Icon")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("label", original: "x")), "Label")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("background.color", original: "x")), "Background")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("popup.align", original: "x")), "Popup")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("script", original: "x")), "Scripts")
+        XCTAssertEqual(EditableValueGroup.title(for: editableValue("width", original: "x")), "Item")
     }
 
     func testGroupSortRank() {
@@ -186,36 +164,36 @@ final class ViewLogicTests: XCTestCase {
     // MARK: - Search filter
 
     func testSearchMatchesKeyPath() {
-        let values = [value("position", original: "left"), value("width", original: "10")]
+        let values = [editableValue("position", original: "left"), editableValue("width", original: "10")]
         let result = EditableValueGroup.filtered(values, searchText: "position", showModifiedOnly: false)
 
         XCTAssertEqual(result.map(\.keyPath), ["position"])
     }
 
     func testSearchMatchesDraftValue() {
-        let values = [value("label", original: "x", draft: "hello world")]
+        let values = [editableValue("label", original: "x", draft: "hello world")]
         let result = EditableValueGroup.filtered(values, searchText: "hello", showModifiedOnly: false)
 
         XCTAssertEqual(result.map(\.keyPath), ["label"])
     }
 
     func testSearchIsCaseInsensitive() {
-        let values = [value("position", original: "left")]
+        let values = [editableValue("position", original: "left")]
         let result = EditableValueGroup.filtered(values, searchText: "POSITION", showModifiedOnly: false)
 
         XCTAssertEqual(result.map(\.keyPath), ["position"])
     }
 
     func testEmptySearchMatchesAll() {
-        let values = [value("a", original: "1"), value("b", original: "2")]
+        let values = [editableValue("a", original: "1"), editableValue("b", original: "2")]
 
         XCTAssertEqual(EditableValueGroup.filtered(values, searchText: "", showModifiedOnly: false).count, 2)
         XCTAssertEqual(EditableValueGroup.filtered(values, searchText: "   ", showModifiedOnly: false).count, 2)
     }
 
     func testShowModifiedOnlyFilters() {
-        let modified = value("a", original: "1", draft: "2")
-        let unchanged = value("b", original: "3")
+        let modified = editableValue("a", original: "1", draft: "2")
+        let unchanged = editableValue("b", original: "3")
         let result = EditableValueGroup.filtered([modified, unchanged], searchText: "", showModifiedOnly: true)
 
         XCTAssertEqual(result.map(\.keyPath), ["a"])
@@ -224,14 +202,14 @@ final class ViewLogicTests: XCTestCase {
     // MARK: - ConfigFile.matchesSearch
 
     func testMatchesSearchByDisplayName() {
-        let config = file("items/clock.lua", values: [value("width", original: "10")])
+        let config = file("items/clock.lua", values: [editableValue("width", original: "10")])
 
         XCTAssertTrue(config.matchesSearch("clock"))
         XCTAssertTrue(config.matchesSearch("CLOCK"))
     }
 
     func testMatchesSearchByValue() {
-        let config = file("items/foo.lua", values: [value("label", original: "plain", draft: "hello world")])
+        let config = file("items/foo.lua", values: [editableValue("label", original: "plain", draft: "hello world")])
 
         XCTAssertTrue(config.matchesSearch("hello"))
         XCTAssertTrue(config.matchesSearch("label"))
@@ -239,7 +217,7 @@ final class ViewLogicTests: XCTestCase {
     }
 
     func testMatchesSearchEmptyQuery() {
-        let config = file("items/foo.lua", values: [value("label", original: "x")])
+        let config = file("items/foo.lua", values: [editableValue("label", original: "x")])
 
         XCTAssertTrue(config.matchesSearch(""))
         XCTAssertTrue(config.matchesSearch("   "))
@@ -248,7 +226,7 @@ final class ViewLogicTests: XCTestCase {
     // MARK: - Value identity
 
     func testValueEqualityIgnoresTheSourceSnapshot() {
-        let plain = value("width", original: "10")
+        let plain = editableValue("width", original: "10")
         let withSnapshot = LuaEditableValue(
             id: plain.id,
             fileURL: plain.fileURL,
@@ -268,8 +246,8 @@ final class ViewLogicTests: XCTestCase {
     }
 
     func testValueEqualitySeesADifferentDraft() {
-        let plain = value("width", original: "10")
-        let drafted = value("width", original: "10", draft: "11")
+        let plain = editableValue("width", original: "10")
+        let drafted = editableValue("width", original: "10", draft: "11")
 
         XCTAssertNotEqual(plain, drafted)
     }

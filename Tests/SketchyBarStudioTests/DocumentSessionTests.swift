@@ -11,7 +11,7 @@ final class DocumentSessionTests: XCTestCase {
         var session = DocumentSession.loading(file)
 
         session.updateSourceContents("width = 11\n")
-        try session.save(using: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService())
+        try DocumentSessionSaver(luaScanner: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService()).save(&session)
 
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 11\n")
         XCTAssertFalse(session.hasRawDraft)
@@ -27,7 +27,7 @@ final class DocumentSessionTests: XCTestCase {
         session.updateSourceContents("width = 11\n")
         try writeTestFile("width = 12\n", to: fileURL)
 
-        XCTAssertThrowsError(try session.save(using: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService())) { error in
+        XCTAssertThrowsError(try DocumentSessionSaver(luaScanner: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService()).save(&session)) { error in
             guard case DocumentSessionError.changedOnDisk = error else {
                 return XCTFail("Expected changedOnDisk, got \(error)")
             }
@@ -50,7 +50,7 @@ final class DocumentSessionTests: XCTestCase {
 
         XCTAssertTrue(session.hasRawDraft)
         XCTAssertTrue(session.hasStructuredDraft)
-        XCTAssertThrowsError(try session.save(using: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService())) { error in
+        XCTAssertThrowsError(try DocumentSessionSaver(luaScanner: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService()).save(&session)) { error in
             guard case DocumentSessionError.competingDrafts = error else {
                 return XCTFail("Expected competingDrafts, got \(error)")
             }
@@ -70,7 +70,7 @@ final class DocumentSessionTests: XCTestCase {
         values[0].draftValue = "11"
         session.file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: values, activationReference: nil)
 
-        try session.save(using: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService())
+        try DocumentSessionSaver(luaScanner: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService()).save(&session)
 
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 11\nheight = 20\n")
     }
@@ -86,9 +86,13 @@ final class DocumentSessionTests: XCTestCase {
         values[0].draftValue = "a\nb"
         session.file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: values, activationReference: nil)
 
-        XCTAssertThrowsError(try session.save(using: LuaConfigScanner(),
-                                             shellScanner: ShellConfigScanner(),
-                                             backupService: ConfigBackupService())) { error in
+        XCTAssertThrowsError(
+            try DocumentSessionSaver(
+                luaScanner: LuaConfigScanner(),
+                shellScanner: ShellConfigScanner(),
+                backupService: ConfigBackupService()
+            ).save(&session)
+        ) { error in
             guard case DocumentSessionError.unrepresentableValue = error else {
                 return XCTFail("Expected unrepresentableValue, got \(error)")
             }

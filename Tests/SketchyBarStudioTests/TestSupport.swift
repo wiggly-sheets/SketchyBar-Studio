@@ -30,6 +30,22 @@ func files(of root: URL, drafts: [String: String] = [:]) -> [BarRenderFile] {
     }
 }
 
+/// A runner that never reaches a daemon.
+///
+/// The default runner of makeTestStore: a test that triggers a push or a
+/// restore without injecting a runner of its own must not talk to the daemon
+/// of the user. The daemon reads as missing, so a push or a restore stops
+/// before it runs a call.
+struct NoOpLiveBarRunner: LiveBarRunning {
+    func daemonIsRunning() -> Bool { false }
+
+    func liveValues(of alias: String) -> [String: String]? { nil }
+
+    func run(_ command: LiveBarCommand) -> LiveBarCommandResult {
+        LiveBarCommandResult(output: "")
+    }
+}
+
 /// A fresh folder under the temporary directory, removed when the test ends.
 ///
 /// The folder is a named folder with a UUID folder inside it, so a run never
@@ -67,18 +83,21 @@ extension XCTestCase {
         undoStack: UndoStack? = nil,
         libraryURL: URL? = nil,
         defaults: UserDefaults? = nil,
-        liveBarRunner: LiveBarRunning = SketchyBarRunner(),
-        liveBarSnapshotStore: LiveBarSnapshotStore = LiveBarSnapshotStore(),
+        liveBarRunner: LiveBarRunning = NoOpLiveBarRunner(),
+        liveBarSnapshotStore: LiveBarSnapshotStore? = nil,
         liveSketchyBarConfigURL: URL? = nil,
         liveBarDebounceInterval: TimeInterval = LiveBarDebouncer.interval
     ) throws -> SketchyBarStore {
-        SketchyBarStore(
+        let snapshotStore = try liveBarSnapshotStore ?? LiveBarSnapshotStore(
+            appSupportRoot: makeTestDirectory(prefix: "SketchyBarStudioLiveBarSnapshotTests", on: self)
+        )
+        return SketchyBarStore(
             configRoot: configRoot,
             undoStack: undoStack,
             libraryURL: libraryURL,
             defaults: try defaults ?? makeDefaults(),
             liveBarRunner: liveBarRunner,
-            liveBarSnapshotStore: liveBarSnapshotStore,
+            liveBarSnapshotStore: snapshotStore,
             liveSketchyBarConfigURL: liveSketchyBarConfigURL,
             liveBarDebounceInterval: liveBarDebounceInterval
         )
@@ -203,6 +222,40 @@ func file(_ relativePath: String, values: [LuaEditableValue] = [], kind: ConfigF
         kind: kind,
         values: values,
         activationReference: nil
+    )
+}
+
+/// One editable value of the tests, the shared copy of the factory each
+/// suite used to declare privately.
+///
+/// The defaults are the common case: the id is the key path and the original
+/// value, the kind is inferred from the original value (a number when the
+/// original reads as a number, a string otherwise), and the value belongs to
+/// /tmp/root/f.lua on line 1. A suite whose values really differ passes
+/// the difference explicitly: draft for an edited value, kind for a
+/// value of a known kind (for example a color), line for the line of the
+/// search tests, and id or fileURL when a test reads them.
+func editableValue(
+    _ keyPath: String,
+    original: String,
+    draft: String? = nil,
+    kind: LuaValueKind? = nil,
+    line: Int = 1,
+    id: String? = nil,
+    fileURL: URL = URL(fileURLWithPath: "/tmp/root/f.lua")
+) -> LuaEditableValue {
+    LuaEditableValue(
+        id: id ?? "\(keyPath)-\(original)",
+        fileURL: fileURL,
+        keyPath: keyPath,
+        lineNumber: line,
+        kind: kind ?? (Double(original) != nil ? .number : .string),
+        originalValue: original,
+        draftValue: draft ?? original,
+        suggestedValues: [],
+        valueStartOffset: 0,
+        valueEndOffset: 0,
+        sourceSnapshot: ""
     )
 }
 
