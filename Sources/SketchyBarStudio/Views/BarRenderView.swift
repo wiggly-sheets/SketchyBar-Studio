@@ -683,6 +683,51 @@ extension StoreBindingProvider {
             set: { store.update(valueID: value.id, draftValue: $0) }
         )
     }
+
+    @ViewBuilder
+    func colorField(_ value: LuaEditableValue) -> some View {
+        HStack(spacing: 6) {
+            ColorPicker("Color",
+                        selection: Binding(
+                            get: { Color(hexLike: value.draftValue) },
+                            set: { store.update(valueID: value.id, draftValue: SketchyBarColor.hexString(from: $0, preservingFormatOf: value.draftValue)) }),
+                        supportsOpacity: true)
+                .labelsHidden()
+
+            TextField("Color", text: binding(for: value))
+                .textFieldStyle(.roundedBorder)
+        }
+    }
+}
+
+/// One inspector field. The field is only shown when the config sets the
+/// value, because a missing value cannot be written safely from here.
+private struct InspectorField<Content: View>: View {
+    let title: String
+    let value: LuaEditableValue?
+    let theme: AppTheme
+    let content: (LuaEditableValue) -> Content
+
+    init(title: String,
+         value: LuaEditableValue?,
+         theme: AppTheme,
+         @ViewBuilder content: @escaping (LuaEditableValue) -> Content) {
+        self.title = title
+        self.value = value
+        self.theme = theme
+        self.content = content
+    }
+
+    var body: some View {
+        if let value {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.caption2)
+                    .foregroundStyle(theme.muted)
+                content(value)
+            }
+        }
+    }
 }
 
 /// The inspector of the selected item of the simulation.
@@ -781,29 +826,8 @@ private struct SimulationItemInspector: View, StoreBindingProvider {
     @ViewBuilder
     private func field<Content: View>(_ title: String,
                                       value: LuaEditableValue?,
-                                      @ViewBuilder content: (LuaEditableValue) -> Content) -> some View {
-        if let value {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.caption2)
-                    .foregroundStyle(theme.muted)
-                content(value)
-            }
-        }
-    }
-
-    private func colorField(_ value: LuaEditableValue) -> some View {
-        HStack(spacing: 6) {
-            ColorPicker("Color",
-                        selection: Binding(
-                            get: { Color(hexLike: value.draftValue) },
-                            set: { store.update(valueID: value.id, draftValue: SketchyBarColor.hexString(from: $0, preservingFormatOf: value.draftValue)) }),
-                        supportsOpacity: true)
-                .labelsHidden()
-
-            TextField("Color", text: binding(for: value))
-                .textFieldStyle(.roundedBorder)
-        }
+                                      @ViewBuilder content: @escaping (LuaEditableValue) -> Content) -> some View {
+        InspectorField(title: title, value: value, theme: theme, content: content)
     }
 
     /// The value of the item for one of the names the config uses.
@@ -878,17 +902,7 @@ private struct SimulationBarInspector: View, StoreBindingProvider {
                 }
 
                 field("Color", key: "color") { value in
-                    HStack(spacing: 6) {
-                        ColorPicker("Color",
-                                    selection: Binding(
-                                        get: { Color(hexLike: value.draftValue) },
-                                        set: { store.update(valueID: value.id, draftValue: SketchyBarColor.hexString(from: $0, preservingFormatOf: value.draftValue)) }),
-                                    supportsOpacity: true)
-                            .labelsHidden()
-
-                        TextField("Color", text: binding(for: value))
-                            .textFieldStyle(.roundedBorder)
-                    }
+                    colorField(value)
                 }
             }
         }
@@ -903,14 +917,7 @@ private struct SimulationBarInspector: View, StoreBindingProvider {
     @ViewBuilder
     private func field<Content: View>(_ title: String,
                                       key: String,
-                                      @ViewBuilder content: (LuaEditableValue) -> Content) -> some View {
-        if let value = store.barValue(key) {
-            VStack(alignment: .leading, spacing: 3) {
-                Text(title)
-                    .font(.caption2)
-                    .foregroundStyle(theme.muted)
-                content(value)
-            }
-        }
+                                      @ViewBuilder content: @escaping (LuaEditableValue) -> Content) -> some View {
+        InspectorField(title: title, value: store.barValue(key), theme: theme, content: content)
     }
 }
