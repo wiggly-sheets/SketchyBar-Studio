@@ -126,7 +126,7 @@ extension SketchyBarStore {
     /// so no work is lost.
     func rescanValues(in session: DocumentSession) -> DocumentSession {
         var session = session
-        let values = session.file.kind.scanValues(fileURL: session.file.url, contents: session.savedContents)
+        let values = ConfigScanCache.scanValues(kind: session.file.kind, fileURL: session.file.url, contents: session.savedContents)
         let scanned = ConfigFile(
             url: session.file.url,
             rootURL: session.file.rootURL,

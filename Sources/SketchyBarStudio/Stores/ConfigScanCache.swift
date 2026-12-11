@@ -44,7 +44,7 @@ final class ConfigScanCache: @unchecked Sendable {
             loadError = error.localizedDescription
         }
         let text = contents ?? ""
-        let values = kind.scanValues(fileURL: url, contents: text)
+        let values = Self.scanValues(kind: kind, fileURL: url, contents: text)
 
         let entry = Entry(modified: modified, size: size, contents: contents, loadError: loadError, values: values)
         lock.lock()
@@ -59,12 +59,10 @@ final class ConfigScanCache: @unchecked Sendable {
         entries = entries.filter { paths.contains($0.key) }
         lock.unlock()
     }
-}
 
-extension ConfigFileKind {
     /// Reads the values of a file of this kind with its scanner.
-    func scanValues(fileURL: URL, contents: String) -> [LuaEditableValue] {
-        switch self {
+    static func scanValues(kind: ConfigFileKind, fileURL: URL, contents: String) -> [LuaEditableValue] {
+        switch kind {
         case .lua:
             return LuaConfigScanner().scan(fileURL: fileURL, contents: contents)
         case .shell, .sketchybarRC:

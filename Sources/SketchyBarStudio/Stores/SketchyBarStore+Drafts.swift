@@ -118,7 +118,7 @@ extension SketchyBarStore {
         var fileContentsSaved = false
         do {
             if session.hasUnsavedChanges {
-                try session.save(using: luaScanner, shellScanner: shellScanner, backupService: backupService)
+                try sessionSaver.save(&session)
                 sessions[selectedFile.id] = session
                 fileContentsSaved = true
             }
@@ -163,7 +163,7 @@ extension SketchyBarStore {
                     continue
                 }
                 droppedDrafts += missingDraftCount(in: session)
-                try session.save(using: luaScanner, shellScanner: shellScanner, backupService: backupService)
+                try sessionSaver.save(&session)
                 sessions[fileID] = session
                 savedFileIDs.insert(fileID)
             }
@@ -446,7 +446,7 @@ extension SketchyBarStore {
             return true
         }
         do {
-            try session.save(using: luaScanner, shellScanner: shellScanner, backupService: backupService)
+            try sessionSaver.save(&session)
             sessions[file.id] = session
             sourceDraftRevision &+= 1
             reload(preservingDraftsExcept: [file.id])

@@ -9,8 +9,7 @@ struct ReachabilityView: View {
     let rootURL: URL
 
     @Environment(\.dismiss) private var dismiss
-    @State private var report: ConfigGraphReport?
-    @State private var isAnalyzing = false
+    @StateObject private var model = ReachabilityModel()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -19,7 +18,7 @@ struct ReachabilityView: View {
             content
         }
         .frame(width: 720, height: 520)
-        .task { await analyze() }
+        .task { await model.analyze(rootURL: rootURL) }
     }
 
     private var header: some View {
@@ -43,9 +42,9 @@ struct ReachabilityView: View {
 
     @ViewBuilder
     private var summary: some View {
-        if isAnalyzing {
+        if model.isAnalyzing {
             AnalyzingConfigLabel()
-        } else if let report {
+        } else if let report = model.report {
             Text(summaryText(for: report))
                 .font(.callout)
                 .foregroundStyle(.secondary)
@@ -56,7 +55,7 @@ struct ReachabilityView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let report {
+        if let report = model.report {
             if report.missingTargets.isEmpty && report.orphanFiles.isEmpty && report.cycles.isEmpty {
                 ContentUnavailableView("No load problems found", systemImage: "checkmark.circle")
             } else {
@@ -153,18 +152,6 @@ struct ReachabilityView: View {
     }
 
     // MARK: - Analysis
-
-    /// The analysis runs off the main actor, so a big config does not block
-    /// the window while it is read.
-    private func analyze() async {
-        isAnalyzing = true
-        let root = rootURL
-        let computed = await Task.detached(priority: .userInitiated) {
-            ConfigGraphService().report(for: root)
-        }.value
-        report = computed
-        isAnalyzing = false
-    }
 
     // MARK: - Text
 

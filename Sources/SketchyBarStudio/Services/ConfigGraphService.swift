@@ -38,11 +38,6 @@ struct ConfigGraphService: Sendable {
     /// The text before a literal that makes it a require call.
     private static let luaRequireCallPattern = #"(?:^|[^A-Za-z0-9_])(require|dofile|loadfile)\s*\(\s*$"#
     private static let luaRequireWordPattern = #"(?:^|[^A-Za-z0-9_])(require|dofile|loadfile)\s*$"#
-    /// A shell loader line.
-    private static let shellLoaderPatterns = [
-        #"^\s*(?:source|\.)\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;#]+))\s*;?\s*(?:#.*)?$"#,
-        #"^\s*(?:bash|zsh|sh)\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;#]+))\s*;?\s*(?:#.*)?$"#
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
 
     private static let knownExtensions = ["lua", "sh", "bash", "zsh"]
 
@@ -205,24 +200,16 @@ struct ConfigGraphService: Sendable {
 
         for (index, line) in contents.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
             let text = String(line)
-            let range = NSRange(text.startIndex..<text.endIndex, in: text)
 
-            for regex in Self.shellLoaderPatterns {
-                guard let match = regex.firstMatch(in: text, range: range) else { continue }
-
-                for captureIndex in 1..<match.numberOfRanges where match.range(at: captureIndex).location != NSNotFound {
-                    guard let captureRange = Range(match.range(at: captureIndex), in: text) else { continue }
-                    items.append(
-                        LoaderReference(
-                            line: index + 1,
-                            text: text.trimmingCharacters(in: .whitespaces),
-                            target: String(text[captureRange]),
-                            isRequireCall: true
-                        )
-                    )
-                    break
-                }
-            }
+            guard let target = LoaderLine.shellTarget(in: text) else { continue }
+            items.append(
+                LoaderReference(
+                    line: index + 1,
+                    text: text.trimmingCharacters(in: .whitespaces),
+                    target: target,
+                    isRequireCall: true
+                )
+            )
         }
 
         return items

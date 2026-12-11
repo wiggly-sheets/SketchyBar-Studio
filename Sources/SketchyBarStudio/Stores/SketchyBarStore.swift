@@ -195,6 +195,10 @@ final class SketchyBarStore: ObservableObject {
     let configSwitchService: ConfigSwitchService
     let profileService = ProfileArchiveService()
     let backupService = ConfigBackupService()
+    /// Writes a session's draft to disk with the store's scanners and backup.
+    var sessionSaver: DocumentSessionSaver {
+        DocumentSessionSaver(luaScanner: luaScanner, shellScanner: shellScanner, backupService: backupService)
+    }
     /// The runner of the calls of the daemon of SketchyBar.
     ///
     /// A test injects a runner of its own, so a test never pushes to the

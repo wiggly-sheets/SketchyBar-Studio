@@ -35,16 +35,6 @@ struct ActivationChange {
 struct ConfigActivationService {
     private let backupService = ConfigBackupService()
     private let replacer = SafeFileReplacer()
-    private static let luaLoaderPatterns = [
-        #"^\s*require\s*\(\s*["']([^"']+)["']\s*\)\s*;?\s*(?:--.*)?$"#,
-        #"^\s*require\s+["']([^"']+)["']\s*;?\s*(?:--.*)?$"#,
-        #"^\s*(?:dofile|loadfile)\s*\(\s*["']([^"']+)["']\s*\)\s*(?:\(\s*\))?\s*;?\s*(?:--.*)?$"#,
-        #"^\s*sbar\.exec\s*\(\s*["']([^"']+)["']\s*\)\s*;?\s*(?:--.*)?$"#
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
-    private static let shellLoaderPatterns = [
-        #"^\s*(?:source|\.)\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;#]+))\s*;?\s*(?:#.*)?$"#,
-        #"^\s*(?:bash|zsh|sh)\s+(?:\"([^\"]+)\"|'([^']+)'|([^\s;#]+))\s*;?\s*(?:#.*)?$"#
-    ].compactMap { try? NSRegularExpression(pattern: $0) }
 
     func reference(for fileURL: URL, rootURL: URL) -> ActivationReference? {
         references(for: [fileURL], rootURL: rootURL)[fileURL.path]
@@ -662,21 +652,9 @@ struct ConfigActivationService {
             statement = statement.trimmingCharacters(in: .whitespaces)
         }
 
-        let patterns = isLua ? Self.luaLoaderPatterns : Self.shellLoaderPatterns
+        let patterns = isLua ? LoaderLine.luaPatterns : LoaderLine.shellPatterns
         let range = NSRange(statement.startIndex..<statement.endIndex, in: statement)
-        for pattern in patterns {
-            guard let match = pattern.firstMatch(in: statement, range: range) else {
-                continue
-            }
-
-            for captureIndex in 1..<match.numberOfRanges where match.range(at: captureIndex).location != NSNotFound {
-                if let captureRange = Range(match.range(at: captureIndex), in: statement) {
-                    return String(statement[captureRange])
-                }
-            }
-        }
-
-        return nil
+        return LoaderLine.firstCapture(in: patterns, text: statement, range: range)
     }
 
     /// The names a loader target can match, folded to lower case.

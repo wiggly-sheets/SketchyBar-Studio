@@ -281,16 +281,7 @@ private struct CurrentConfigSettingsTab: View {
 
 private struct BarThemeSettingsTab: View {
     @ObservedObject var store: SketchyBarStore
-    @State private var pattern: BarThemePattern = .noThemesFolder
-    @State private var activeThemeName: String?
-    @State private var selectedPaletteID: String? = BarPalette.all.first?.id
-    @State private var status: Status?
-    @State private var canRestore = false
-
-    private struct Status {
-        let message: String
-        let isError: Bool
-    }
+    @StateObject private var model = BarThemeSettingsModel()
 
     var body: some View {
         Form {
@@ -299,12 +290,12 @@ private struct BarThemeSettingsTab: View {
                     Text(patternDescription)
                 }
                 LabeledContent("Active theme") {
-                    Text(activeThemeName ?? "None")
+                    Text(model.activeThemeName ?? "None")
                 }
             }
 
             Section("Palette Preview") {
-                PalettePreviewView(palette: selectedPalette)
+                PalettePreviewView(palette: model.selectedPalette)
             }
 
             Section("Palettes") {
@@ -315,11 +306,11 @@ private struct BarThemeSettingsTab: View {
                 ) {
                     ForEach(BarPalette.all) { palette in
                         Button {
-                            selectedPaletteID = palette.id
+                            model.selectedPaletteID = palette.id
                         } label: {
                             HStack(spacing: 6) {
-                                Image(systemName: palette.id == selectedPaletteID ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(palette.id == selectedPaletteID ? Color.accentColor : Color.secondary)
+                                Image(systemName: palette.id == model.selectedPaletteID ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(palette.id == model.selectedPaletteID ? Color.accentColor : Color.secondary)
 
                                 Text(palette.displayName)
                                     .lineLimit(1)
@@ -333,7 +324,7 @@ private struct BarThemeSettingsTab: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(
-                                palette.id == selectedPaletteID ? Color.accentColor.opacity(0.12) : Color.clear,
+                                palette.id == model.selectedPaletteID ? Color.accentColor.opacity(0.12) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 5)
                             )
                             .contentShape(Rectangle())
@@ -346,17 +337,17 @@ private struct BarThemeSettingsTab: View {
             }
 
             Section {
-                Button("Apply \(selectedPalette?.displayName ?? "Palette")") {
-                    apply()
+                Button("Apply \(model.selectedPalette?.displayName ?? "Palette")") {
+                    model.apply(configRoot: store.configRoot)
                 }
-                .disabled(selectedPalette == nil || !hasSupportedPattern)
+                .disabled(model.selectedPalette == nil || !model.hasSupportedPattern)
 
                 Button("Restore previous theme") {
-                    restore()
+                    model.restore(configRoot: store.configRoot)
                 }
-                .disabled(!canRestore)
+                .disabled(!model.canRestore)
 
-                if let status {
+                if let status = model.status {
                     Label(status.message, systemImage: status.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.caption)
                         .foregroundStyle(status.isError ? Color.orange : Color.secondary)
@@ -366,32 +357,15 @@ private struct BarThemeSettingsTab: View {
         }
         .formStyle(.grouped)
         .padding(.top)
-        .onAppear(perform: refresh)
+        .onAppear { model.refresh(configRoot: store.configRoot) }
         .onChange(of: store.configRoot) { _, _ in
-            status = nil
-            refresh()
-        }
-    }
-
-    private var service: BarThemeService {
-        BarThemeService(configRoot: store.configRoot)
-    }
-
-    private var selectedPalette: BarPalette? {
-        BarPalette.all.first { $0.id == selectedPaletteID }
-    }
-
-    private var hasSupportedPattern: Bool {
-        switch pattern {
-        case .themedPointer, .luaVariable, .literalRequire:
-            return true
-        case .themedPointerMissing, .noThemesFolder, .ambiguous, .shellConfigUnsupported:
-            return false
+            model.clearStatus()
+            model.refresh(configRoot: store.configRoot)
         }
     }
 
     private var patternDescription: String {
-        switch pattern {
+        switch model.pattern {
         case .themedPointer(let name):
             return "Pointer file names \(name)"
         case .luaVariable(let name, let fileURL, _):
@@ -409,44 +383,6 @@ private struct BarThemeSettingsTab: View {
         }
     }
 
-    private func refresh() {
-        pattern = service.detect()
-        activeThemeName = service.activeTheme()?.name
-        canRestore = service.previousThemeName() != nil
-
-        if selectedPaletteID == nil || selectedPalette == nil {
-            selectedPaletteID = BarPalette.all.first?.id
-        }
-        if let activeThemeName,
-           let matching = BarPalette.all.first(where: { $0.displayName == activeThemeName }) {
-            selectedPaletteID = matching.id
-        }
-    }
-
-    private func apply() {
-        guard let palette = selectedPalette else { return }
-        do {
-            let result = try service.apply(palette)
-            if result.wroteThemeFile || result.wrotePointer || result.wroteSelection {
-                status = Status(message: "Applied \(palette.displayName). Reload SketchyBar to see it.", isError: false)
-            } else {
-                status = Status(message: "\(palette.displayName) is already active.", isError: false)
-            }
-        } catch {
-            status = Status(message: error.localizedDescription, isError: true)
-        }
-        refresh()
-    }
-
-    private func restore() {
-        do {
-            let name = try service.restorePreviousTheme()
-            status = Status(message: "Restored \(name). Reload SketchyBar to see it.", isError: false)
-        } catch {
-            status = Status(message: error.localizedDescription, isError: true)
-        }
-        refresh()
-    }
 }
 
 private struct StoreSettingsTab: View {

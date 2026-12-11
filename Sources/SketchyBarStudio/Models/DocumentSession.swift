@@ -1,7 +1,7 @@
 import Foundation
 
 /// Owns a single config file's session state: raw text, parsed values, drafts,
-/// file fingerprint, backup, validation, and transactional save.
+/// and file fingerprint. Writing a draft to disk is the saver's job.
 struct DocumentSession {
     var file: ConfigFile
     private(set) var savedContents: String
@@ -162,41 +162,11 @@ struct DocumentSession {
         loadError = nil
     }
 
-    /// Validates, backs up, and writes the draft (raw or structured) to disk.
-    /// Throws on competing drafts, an external edit (fingerprint change), or
-    /// write failure. After a successful save, `savedContents` reflects the
-    /// new on-disk content and the raw draft is cleared.
-    mutating func save(using luaScanner: LuaConfigScanner, shellScanner: ShellConfigScanner, backupService: ConfigBackupService) throws {
-        guard hasUnsavedChanges else { return }
-        guard !(hasRawDraft && hasStructuredDraft) else { throw DocumentSessionError.competingDrafts }
-        if !hasRawDraft,
-           let invalid = file.values.first(where: {
-               $0.draftValue != $0.originalValue
-                   && !$0.isMissingFromFile
-                   && !SketchyBarValueRules.canSerializeDraft($0)
-           }) {
-            // A value the scanner cannot write is not dropped silently: the
-            // draft stays in memory and the user is told why.
-            throw DocumentSessionError.unrepresentableValue(invalid.keyPath, file.displayName)
-        }
-        let currentContents = try String(contentsOf: file.url, encoding: .utf8)
-        guard currentContents == savedContents else { throw DocumentSessionError.changedOnDisk }
-        // The backup holds the bytes that are about to be overwritten, not
-        // whatever another process may have written in the meantime.
-        _ = try backupService.backup(fileURL: file.url, rootURL: file.rootURL, contents: savedContents)
-        // Re-read right before the write so an external edit is not lost.
-        let finalContents = try String(contentsOf: file.url, encoding: .utf8)
-        guard finalContents == savedContents else { throw DocumentSessionError.changedOnDisk }
-        if hasRawDraft, let draftContents {
-            try SafeFileReplacer().writeAtomicallyPreservingSymlinks(draftContents, to: file.url)
-        } else {
-            switch file.kind {
-            case .lua: try luaScanner.save(values: file.values, to: file.url, rootURL: file.rootURL)
-            case .shell, .sketchybarRC: try shellScanner.save(values: file.values, to: file.url, rootURL: file.rootURL)
-            }
-        }
-        savedContents = try String(contentsOf: file.url, encoding: .utf8)
-        self.draftContents = nil
+    /// Records a successful save by the session saver: the saved contents
+    /// are what is on disk now, and the raw draft is cleared.
+    mutating func markSaved(with contents: String) {
+        savedContents = contents
+        draftContents = nil
         loadError = nil
     }
 }

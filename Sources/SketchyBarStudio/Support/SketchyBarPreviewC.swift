@@ -132,32 +132,6 @@ enum SketchyBarPreviewC {
         Double((screen ?? NSScreen.main)?.frame.height ?? 900)
     }
 
-    /// Sets the height of the menu bar above the bar, in points. Zero means
-    /// there is no menu bar and the bar starts at the top of the display.
-    /// The call comes after `setDisplay` and before the render: the menu
-    /// bar moves the bar down. The app itself never
-    /// sets it (the preview defaults to a plain display); it models the
-    /// machine and the tests pin the bar geometry with it.
-    @discardableResult
-    static func setMenuBar(_ handle: OpaquePointer?, heightPoints: Double) -> Int32 {
-        sb_preview_set_menu_bar(handle, heightPoints)
-    }
-
-    /// Sets whether the virtual display is the built-in display of the
-    /// machine, and so has the notch of a notched Mac.
-    ///
-    /// The daemon asks CoreGraphics, and the answer decides whether the
-    /// notch of the bar applies (`src/bar.c:201`, `src/bar.c:438`). The
-    /// preview has no window server, so the answer is a parameter of the
-    /// virtual display. The width, the offset and the height of the notch
-    /// are the bar properties `notch_width`, `notch_offset` and
-    /// `notch_display_height`, exactly as in the daemon. The app itself
-    /// never sets it; the tests pin the notch geometry with it.
-    @discardableResult
-    static func setNotch(_ handle: OpaquePointer?, hasNotch: Bool) -> Int32 {
-        sb_preview_set_notch(handle, hasNotch ? 1 : 0)
-    }
-
     /// Renders the bar into a bitmap.
     ///
     /// The image is the frame of the bar, in points, at the fixed backing
