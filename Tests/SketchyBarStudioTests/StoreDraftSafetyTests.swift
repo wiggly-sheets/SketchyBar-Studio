@@ -2,24 +2,6 @@ import Foundation
 @testable import SketchyBarStudio
 import XCTest
 
-/// Counts the change notifications of the store.
-final class NotificationCounter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = 0
-
-    var count: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return value
-    }
-
-    func increment() {
-        lock.lock()
-        value += 1
-        lock.unlock()
-    }
-}
-
 @MainActor
 final class StoreDraftSafetyTests: XCTestCase {
     func testSavingOneFilePreservesAnotherFilesDraft() throws {
@@ -353,14 +335,14 @@ final class StoreDraftSafetyTests: XCTestCase {
         let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
         store.prepareSourceEditing(for: file)
 
-        let notifications = NotificationCounter()
+        let notifications = Counter()
         let observation = store.objectWillChange.sink { notifications.increment() }
         defer { observation.cancel() }
 
         store.updateSourceContents("width = 11\n", for: file)
 
         XCTAssertTrue(store.sourceHasUnsavedChanges(for: file))
-        XCTAssertGreaterThan(notifications.count, 0)
+        XCTAssertGreaterThan(notifications.value, 0)
     }
 
     func testDiscardingTheSourceDraftPublishesAChangeNotification() throws {
@@ -372,14 +354,14 @@ final class StoreDraftSafetyTests: XCTestCase {
         store.prepareSourceEditing(for: file)
         store.updateSourceContents("width = 11\n", for: file)
 
-        let notifications = NotificationCounter()
+        let notifications = Counter()
         let observation = store.objectWillChange.sink { notifications.increment() }
         defer { observation.cancel() }
 
         store.discardSourceChanges(for: file)
 
         XCTAssertFalse(store.sourceHasUnsavedChanges(for: file))
-        XCTAssertGreaterThan(notifications.count, 0)
+        XCTAssertGreaterThan(notifications.value, 0)
     }
 
     func testTheSourceDraftCanBeSavedAfterAnEdit() throws {

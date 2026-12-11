@@ -120,24 +120,6 @@ final class FakeRunner: LiveBarRunning, @unchecked Sendable {
     }
 }
 
-/// A counter that several threads can use.
-final class Counter: @unchecked Sendable {
-    private let lock = NSLock()
-    private var count = 0
-
-    var value: Int {
-        lock.lock()
-        defer { lock.unlock() }
-        return count
-    }
-
-    func increment() {
-        lock.lock()
-        defer { lock.unlock() }
-        count += 1
-    }
-}
-
 extension XCTestCase {
     /// Waits for a state the app publishes, so the test never guesses a
     /// time.

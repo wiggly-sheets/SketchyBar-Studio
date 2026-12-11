@@ -25,16 +25,6 @@ final class QuickOpenSearchTests: XCTestCase {
         )
     }
 
-    private func file(_ relativePath: String, values: [LuaEditableValue] = []) -> ConfigFile {
-        ConfigFile(
-            url: URL(fileURLWithPath: "/tmp/root/\(relativePath)"),
-            rootURL: URL(fileURLWithPath: "/tmp/root"),
-            kind: .lua,
-            values: values,
-            activationReference: nil
-        )
-    }
-
     // MARK: - Query
 
     func testEmptyQueryReturnsNoResults() {

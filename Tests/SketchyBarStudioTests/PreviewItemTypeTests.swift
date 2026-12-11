@@ -11,40 +11,12 @@ import XCTest
 final class PreviewItemTypeTests: XCTestCase {
     // MARK: - The fixtures
 
-    /// The root of a fixture of the tests.
-    private func fixture(_ name: String) -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("Fixtures")
-            .appendingPathComponent(name, isDirectory: true)
-    }
-
-    /// The plan of a fixture, resolved with Lua.
-    private func plan(of name: String) -> BarRenderPlan {
-        let root = fixture(name)
-        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
-        return BarRendererService.plan(for: request)
-    }
-
     /// The item of an alias in a plan.
     private func item(_ plan: BarRenderPlan, _ alias: String) -> BarRenderItemModel? {
         plan.items.first { $0.alias == alias }
     }
 
     // MARK: - The helpers
-
-    /// The tree of an item of a plan, read back from the vendored core.
-    ///
-    /// It is nil when the core has no item with that alias, the way the
-    /// daemon creates no item for an event.
-    private func serialization(of plan: BarRenderPlan, alias: String) throws -> String? {
-        let handle = try XCTUnwrap(SketchyBarPreviewC.create())
-        defer { SketchyBarPreviewC.destroy(handle) }
-
-        PreviewConfigBridge.apply(plan, to: handle)
-
-        return BarPreviewTestAccessors.itemSerialization(handle, alias: alias)
-    }
 
     /// The number of samples of the graph of a serialized item.
     ///

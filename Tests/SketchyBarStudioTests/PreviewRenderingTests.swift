@@ -23,16 +23,6 @@ final class PreviewRenderingTests: XCTestCase {
         )
     }
 
-    private func file(_ relativePath: String, values: [LuaEditableValue]) -> ConfigFile {
-        ConfigFile(
-            url: URL(fileURLWithPath: "/tmp/root/\(relativePath)"),
-            rootURL: URL(fileURLWithPath: "/tmp/root"),
-            kind: .lua,
-            values: values,
-            activationReference: nil
-        )
-    }
-
     /// The red, green and blue parts of a color of a preview item.
     private func components(_ color: Color?) -> (red: Double, green: Double, blue: Double)? {
         guard let color, let converted = NSColor(color).usingColorSpace(.sRGB) else { return nil }

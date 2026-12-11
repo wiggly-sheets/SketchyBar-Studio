@@ -27,20 +27,6 @@ final class ViewLogicTests: XCTestCase {
         )
     }
 
-    private func file(
-        _ relativePath: String,
-        values: [LuaEditableValue],
-        kind: ConfigFileKind = .lua
-    ) -> ConfigFile {
-        ConfigFile(
-            url: URL(fileURLWithPath: "/tmp/root/\(relativePath)"),
-            rootURL: URL(fileURLWithPath: "/tmp/root"),
-            kind: kind,
-            values: values,
-            activationReference: nil
-        )
-    }
-
     private func groupFor(_ matches: (SidebarFileGroup) -> Bool, from files: [ConfigFile]) throws -> SidebarFileGroup {
         try XCTUnwrap(SidebarGrouper.group(files: files).first(where: matches))
     }

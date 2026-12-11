@@ -8,13 +8,7 @@ import XCTest
 /// These tests pin the behaviour of the vendored core that matters for
 /// exactness: max_chars truncation, symbol_name serialization, defaults
 /// inheritance, align handling, scroll_texts, and group background.
-final class BarRenderSemanticTests: XCTestCase {
-    // MARK: - The timer of the scripts
-
-    override func tearDown() async throws {
-        await BarRendererService.shared.stopLiveValues()
-    }
-
+final class BarRenderSemanticTests: LiveValuesTestCase {
     // MARK: - max_chars truncation
 
     /// The rendered item respects max_chars: the width of the item shrinks

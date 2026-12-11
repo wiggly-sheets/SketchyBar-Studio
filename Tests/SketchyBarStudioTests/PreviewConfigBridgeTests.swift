@@ -40,20 +40,9 @@ final class PreviewConfigBridgeTests: XCTestCase {
 
     /// The tree of an item, read back from the vendored core.
     private func tree(of plan: BarRenderPlan, alias: String) throws -> [String: Any] {
-        let text = try serialization(of: plan, alias: alias)
+        let text = try XCTUnwrap(serialization(of: plan, alias: alias))
         let data = try XCTUnwrap(text.data(using: .utf8))
         return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-    }
-
-    /// The serialized tree of an item, the text `sketchybar --query <item>`
-    /// answers with.
-    private func serialization(of plan: BarRenderPlan, alias: String) throws -> String {
-        let handle = try XCTUnwrap(SketchyBarPreviewC.create())
-        defer { SketchyBarPreviewC.destroy(handle) }
-
-        PreviewConfigBridge.apply(plan, to: handle)
-
-        return try XCTUnwrap(BarPreviewTestAccessors.itemSerialization(handle, alias: alias))
     }
 
     /// One value of the tree, such as `label` and `value`.
@@ -101,8 +90,8 @@ final class PreviewConfigBridgeTests: XCTestCase {
         sbar.add("item", "battery", { position = "left" })
         """)
 
-        let clock = try serialization(of: plan, alias: "clock")
-        let battery = try serialization(of: plan, alias: "battery")
+        let clock = try XCTUnwrap(serialization(of: plan, alias: "clock"))
+        let battery = try XCTUnwrap(serialization(of: plan, alias: "battery"))
 
         XCTAssertTrue(clock.contains("\"clock\""))
         XCTAssertTrue(battery.contains("\"battery\""))
@@ -271,7 +260,7 @@ final class PreviewConfigBridgeTests: XCTestCase {
         // The serialized item is not always valid JSON: the vendored code
         // writes the text of a label without escaping it
         // (`src/text.c:1027`), so the tree is read as text here.
-        let text = try serialization(of: plan, alias: "clock")
+        let text = try XCTUnwrap(serialization(of: plan, alias: "clock"))
         XCTAssertTrue(text.contains("10:00"))
     }
 
@@ -338,8 +327,8 @@ final class PreviewConfigBridgeTests: XCTestCase {
     // MARK: - The shell style
 
     func testAShellConfigProducesTheSameItemTreeAsTheLuaConfig() throws {
-        let lua = try serialization(of: PreviewConfigBridge.plan(forLua: itemLua), alias: "clock")
-        let shell = try serialization(of: PreviewConfigBridge.plan(forShell: itemShell), alias: "clock")
+        let lua = try XCTUnwrap(serialization(of: PreviewConfigBridge.plan(forLua: itemLua), alias: "clock"))
+        let shell = try XCTUnwrap(serialization(of: PreviewConfigBridge.plan(forShell: itemShell), alias: "clock"))
 
         XCTAssertEqual(lua, shell)
     }

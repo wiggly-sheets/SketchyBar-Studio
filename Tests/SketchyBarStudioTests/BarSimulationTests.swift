@@ -11,11 +11,7 @@ import XCTest
 /// item. The tests check the geometry that maps the bar onto the drawn image,
 /// the drop that picks a position and a place, and the path from an item of
 /// the render back to the file of the config.
-final class BarSimulationTests: XCTestCase {
-    override func tearDown() async throws {
-        await BarRendererService.shared.stopLiveValues()
-    }
-
+final class BarSimulationTests: LiveValuesTestCase {
     // MARK: - The geometry
 
     /// A rectangle of the bar is drawn at the factor of the pane, and a

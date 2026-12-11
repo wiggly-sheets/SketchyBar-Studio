@@ -58,7 +58,7 @@ final class BarRenderGoldenTests: XCTestCase {
         ])
 
         let rect = try XCTUnwrap(rendered.rects["apple"])
-        let red = try XCTUnwrap(redPixels(of: rendered.image), "the background of the item must be visible")
+        let red = try XCTUnwrap(redPixelBounds(of: rendered.image), "the background of the item must be visible")
 
         XCTAssertEqual(red.originX, rect.origin.x * 2, accuracy: 1)
         XCTAssertEqual(red.width, rect.width * 2, accuracy: 1)
@@ -495,31 +495,6 @@ final class BarRenderGoldenTests: XCTestCase {
                                       bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
         return context.makeImage()
-    }
-
-    /// The place of the red pixels of an image.
-    private struct RedPixels {
-        let originX: Double
-        let width: Double
-    }
-
-    /// The place of the red pixels of an image, or nil when the image holds
-    /// no red pixel.
-    private func redPixels(of image: CGImage) -> RedPixels? {
-        let bytes = pixels(of: image)
-        let width = image.width
-        var minX = width
-        var maxX = -1
-        for y in 0..<image.height {
-            for x in 0..<width {
-                let offset = (y * width + x) * 4
-                guard bytes[offset] > 200, bytes[offset + 1] < 60, bytes[offset + 2] < 60 else { continue }
-                minX = min(minX, x)
-                maxX = max(maxX, x)
-            }
-        }
-        guard maxX >= minX else { return nil }
-        return RedPixels(originX: Double(minX), width: Double(maxX - minX + 1))
     }
 
     /// The image as a PNG holds it.

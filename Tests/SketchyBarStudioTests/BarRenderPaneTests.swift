@@ -9,19 +9,8 @@ import XCTest
 /// The pane draws the image of the bar with one uniform factor, so the
 /// proportions of the real menu bar survive, and the render follows the
 /// width of the display and not the shape of the pane.
-final class BarRenderPaneTests: XCTestCase {
+final class BarRenderPaneTests: LiveValuesTestCase {
     // MARK: - The fixtures
-
-    /// The timer of the scripts of the items stops when the tests are done.
-    ///
-    /// The timer of the preview runs the scripts of the items in the
-    /// background, and the vendored core holds one preview at a time: a
-    /// timer that runs while another test holds a preview would make that
-    /// test fail. The timer is the only background work of the app, so it
-    /// stops here.
-    override func tearDown() async throws {
-        await BarRendererService.shared.stopLiveValues()
-    }
 
     /// A config with two items, one on each side of the bar.
     ///
@@ -141,7 +130,7 @@ final class BarRenderPaneTests: XCTestCase {
             let rect = try XCTUnwrap(result.itemRects[alias], "the item '\(alias)' must have a rectangle")
             XCTAssertGreaterThan(rect.width, 0)
         }
-        XCTAssertTrue(hasRedPixels(result.image),
+        XCTAssertTrue(redPixelBounds(of: result.image) != nil,
                       "the red background of the item must be in the pixels of the image")
     }
 
@@ -348,16 +337,4 @@ final class BarRenderPaneTests: XCTestCase {
             "sbar.add(\"item\", \"item\(index)\", { position = \"left\", label = \"\(index)\" })"
         }.joined(separator: "\n")
     }
-
-    /// True when the image holds a red pixel, so a painted item can be
-    /// told from an empty bar.
-    private func hasRedPixels(_ image: CGImage) -> Bool {
-        let bytes = pixels(of: image)
-        for offset in stride(from: 0, to: bytes.count, by: 4) {
-            if bytes[offset] > 200, bytes[offset + 1] < 60, bytes[offset + 2] < 60 { return true }
-        }
-        return false
-    }
-
-    /// A config folder in a temporary directory.
 }

@@ -11,21 +11,6 @@ import XCTest
 final class LuaConfigRunnerTests: XCTestCase {
     // MARK: - The fixtures
 
-    /// The root of a fixture of the tests.
-    private func fixture(_ name: String) -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("Fixtures")
-            .appendingPathComponent(name, isDirectory: true)
-    }
-
-    /// The plan of a fixture, resolved with Lua.
-    private func plan(of name: String) -> BarRenderPlan {
-        let root = fixture(name)
-        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
-        return BarRendererService.plan(for: request)
-    }
-
     /// The plan of a root from the parser alone.
     ///
     /// The request carries no root, so the renderer takes the parser path
@@ -34,11 +19,6 @@ final class LuaConfigRunnerTests: XCTestCase {
     private func parserPlan(of root: URL) -> BarRenderPlan {
         let request = BarRenderRequest(files: files(of: root), displayWidthPoints: 480, displayHeightPoints: 25)
         return BarRendererService.plan(for: request)
-    }
-
-    /// The aliases of the items of a plan, in the order of the plan.
-    private func aliases(_ plan: BarRenderPlan) -> [String] {
-        plan.items.map(\.alias)
     }
 
     // MARK: - The values of a config

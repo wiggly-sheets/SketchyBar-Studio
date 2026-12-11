@@ -8,38 +8,8 @@ import XCTest
 /// are the values of the config, the types are the types of the config and
 /// the order is the order of the load, which is the order of the daemon.
 /// The unsaved draft of the app is applied on top of the resolved config.
-final class PreviewResolvedPaneTests: XCTestCase {
+final class PreviewResolvedPaneTests: LiveValuesTestCase {
     // MARK: - The fixtures
-
-    /// The timer of the scripts of the items stops when the tests are done.
-    ///
-    /// The vendored core holds one preview at a time, and the timer of the
-    /// preview builds a tree of its own, so a timer that runs while another
-    /// test holds a preview makes that test fail.
-    override func tearDown() async throws {
-        await BarRendererService.shared.stopLiveValues()
-    }
-
-    /// The root of a fixture of the tests.
-    private func fixture(_ name: String) -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()
-            .appendingPathComponent("Fixtures")
-            .appendingPathComponent(name, isDirectory: true)
-    }
-
-    /// The files of a fixture, with the drafts of the app.
-    ///
-    /// The key of the drafts is the path of the file relative to the root
-    /// of the config, the way the sidebar names a file.
-    private func files(of root: URL, drafts: [String: String] = [:]) -> [BarRenderFile] {
-        let locator = SketchyBarConfigLocator()
-        return locator.configFiles(in: root).compactMap { url in
-            guard let kind = locator.kind(for: url) else { return nil }
-            let relative = ConfigPath.relativePath(of: url, from: root) ?? url.lastPathComponent
-            return BarRenderFile(url: url, kind: kind, contents: drafts[relative])
-        }
-    }
 
     /// The request of a render of a fixture.
     private func request(of root: URL, drafts: [String: String] = [:]) -> BarRenderRequest {
@@ -69,11 +39,6 @@ final class PreviewResolvedPaneTests: XCTestCase {
             try? FileManager.default.removeItem(at: parent)
         }
         return root
-    }
-
-    /// The aliases of the items of a plan, in the order of the plan.
-    private func aliases(_ plan: BarRenderPlan) -> [String] {
-        plan.items.map(\.alias)
     }
 
     // MARK: - The resolved config

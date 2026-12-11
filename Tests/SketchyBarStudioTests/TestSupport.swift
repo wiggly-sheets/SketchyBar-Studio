@@ -12,11 +12,15 @@ func writeTestFile(_ contents: String, to url: URL) throws {
 }
 
 /// The files of a config root, as the render reads them.
-func files(of root: URL) -> [BarRenderFile] {
+///
+/// The key of the drafts is the path of the file relative to the root of
+/// the config, the way the sidebar names a file.
+func files(of root: URL, drafts: [String: String] = [:]) -> [BarRenderFile] {
     let locator = SketchyBarConfigLocator()
     return locator.configFiles(in: root).compactMap { url in
         guard let kind = locator.kind(for: url) else { return nil }
-        return BarRenderFile(url: url, kind: kind, contents: nil)
+        let relative = ConfigPath.relativePath(of: url, from: root) ?? url.lastPathComponent
+        return BarRenderFile(url: url, kind: kind, contents: drafts[relative])
     }
 }
 
@@ -43,6 +47,29 @@ extension XCTestCase {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
         addTeardownBlock { defaults.removePersistentDomain(forName: name) }
         return defaults
+    }
+
+    /// The root of a fixture of the tests.
+    ///
+    /// The path is relative to TestSupport.swift, so the test files stay in
+    /// the same folder as it.
+    func fixture(_ name: String) -> URL {
+        URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .appendingPathComponent("Fixtures")
+            .appendingPathComponent(name, isDirectory: true)
+    }
+
+    /// The plan of a fixture, resolved with Lua.
+    func plan(of name: String) -> BarRenderPlan {
+        let root = fixture(name)
+        let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)
+        return BarRendererService.plan(for: request)
+    }
+
+    /// The aliases of the items of a plan, in the order of the plan.
+    func aliases(_ plan: BarRenderPlan) -> [String] {
+        plan.items.map(\.alias)
     }
 }
 
@@ -126,4 +153,91 @@ func scaffolderContents(for template: ItemScaffolder.Template,
         label: "Hello",
         updateFreq: scaffolder.defaultUpdateFreq(for: template)
     )
+}
+
+// MARK: - The shared fixtures
+
+/// A config file of the tests, under a root that is not on disk.
+func file(_ relativePath: String, values: [LuaEditableValue] = [], kind: ConfigFileKind = .lua) -> ConfigFile {
+    ConfigFile(
+        url: URL(fileURLWithPath: "/tmp/root/\(relativePath)"),
+        rootURL: URL(fileURLWithPath: "/tmp/root"),
+        kind: kind,
+        values: values,
+        activationReference: nil
+    )
+}
+
+/// The serialized tree of an item, the text `sketchybar --query <item>`
+/// answers with.
+///
+/// It is nil when the core has no item with that alias, the way the daemon
+/// creates no item for an event.
+func serialization(of plan: BarRenderPlan, alias: String) throws -> String? {
+    let handle = try XCTUnwrap(SketchyBarPreviewC.create())
+    defer { SketchyBarPreviewC.destroy(handle) }
+
+    PreviewConfigBridge.apply(plan, to: handle)
+
+    return BarPreviewTestAccessors.itemSerialization(handle, alias: alias)
+}
+
+/// The place of the red pixels of an image.
+struct RedPixelBounds {
+    let originX: Double
+    let width: Double
+}
+
+/// The place of the red pixels of an image, or nil when the image holds no
+/// red pixel.
+func redPixelBounds(of image: CGImage) -> RedPixelBounds? {
+    let bytes = pixels(of: image)
+    let width = image.width
+    var minX = width
+    var maxX = -1
+    for y in 0..<image.height {
+        for x in 0..<width {
+            let offset = (y * width + x) * 4
+            guard bytes[offset] > 200, bytes[offset + 1] < 60, bytes[offset + 2] < 60 else { continue }
+            minX = min(minX, x)
+            maxX = max(maxX, x)
+        }
+    }
+    guard maxX >= minX else { return nil }
+    return RedPixelBounds(originX: Double(minX), width: Double(maxX - minX + 1))
+}
+
+// MARK: - The concurrency
+
+/// A counter that several threads can use.
+final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var value: Int {
+        lock.lock()
+        defer { lock.unlock() }
+        return count
+    }
+
+    func increment() {
+        lock.lock()
+        defer { lock.unlock() }
+        count += 1
+    }
+}
+
+// MARK: - The live values
+
+/// A test case that stops the timer of the scripts of the items when the
+/// tests are done.
+///
+/// The timer of the preview runs the scripts of the items in the background,
+/// and the vendored core holds one preview at a time: a timer that runs while
+/// another test holds a preview would make that test fail. The timer is the
+/// only background work of the app, so it stops here.
+class LiveValuesTestCase: XCTestCase {
+    override func tearDown() async throws {
+        await BarRendererService.shared.stopLiveValues()
+    }
 }
