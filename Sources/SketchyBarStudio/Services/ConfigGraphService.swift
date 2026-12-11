@@ -166,7 +166,8 @@ struct ConfigGraphService: Sendable {
             if Self.matches(Self.luaDynamicRequirePattern, in: text, range: range) {
                 hasDynamicRequire = true
             }
-            if let argument = Self.firstCapture(Self.luaDynamicPCallPattern, in: text, range: range),
+            if let pattern = Self.regex(Self.luaDynamicPCallPattern),
+               let argument = LoaderLine.firstCapture(in: pattern, text: text, range: range),
                !Self.isPlainLiteral(argument) {
                 hasDynamicRequire = true
             }
@@ -273,16 +274,6 @@ struct ConfigGraphService: Sendable {
     private static func matches(_ pattern: String, in text: String, range: NSRange) -> Bool {
         guard let regex = regex(pattern) else { return false }
         return regex.firstMatch(in: text, range: range) != nil
-    }
-
-    private static func firstCapture(_ pattern: String, in text: String, range: NSRange) -> String? {
-        guard let regex = regex(pattern) else { return nil }
-        guard let match = regex.firstMatch(in: text, range: range) else { return nil }
-        for index in 1..<match.numberOfRanges where match.range(at: index).location != NSNotFound {
-            guard let capture = Range(match.range(at: index), in: text) else { continue }
-            return String(text[capture])
-        }
-        return nil
     }
 
     // MARK: - Targets

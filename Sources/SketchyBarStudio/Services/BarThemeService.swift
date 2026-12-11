@@ -701,15 +701,8 @@ struct BarThemeService {
     }
 
     private static func luminance(_ value: String) -> Double {
-        var digits = value.lowercased()
-        if digits.hasPrefix("0x") { digits.removeFirst(2) }
-        if digits.count == 8 { digits.removeFirst(2) }
-        guard digits.count == 6, let integer = UInt32(digits, radix: 16) else { return 0 }
-
-        let red = Double((integer >> 16) & 0xff) / 255
-        let green = Double((integer >> 8) & 0xff) / 255
-        let blue = Double(integer & 0xff) / 255
-        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+        guard let parsed = SketchyBarColor.parse(value) else { return 0 }
+        return 0.2126 * parsed.red + 0.7152 * parsed.green + 0.0722 * parsed.blue
     }
 
     // MARK: - Parsing

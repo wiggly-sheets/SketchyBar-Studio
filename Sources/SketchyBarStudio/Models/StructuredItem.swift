@@ -1,5 +1,36 @@
 import Foundation
 
+/// A character range inside a Lua source file.
+///
+/// The offsets count characters, the same way the rest of the app counts
+/// them, so a range can be used to cut the text out of the file.
+struct LuaSourceRange: Hashable {
+    let start: Int
+    let end: Int
+
+    var length: Int { end - start }
+
+    func intersects(_ other: LuaSourceRange) -> Bool {
+        start < other.end && other.start < end
+    }
+}
+
+/// The kind of the value of a table field.
+enum LuaLiteralKind: Equatable, Hashable {
+    /// A quoted string, such as `"left"`.
+    case string
+    /// A number, such as `12` or `0xff0000`.
+    case number
+    /// `true` or `false`.
+    case boolean
+    /// `nil`.
+    case nilLiteral
+    /// A long string, such as `[[ text ]]`.
+    case longString
+    /// Anything that is not a literal, such as `colors.red`.
+    case expression
+}
+
 /// One value of a parsed SbarLua item.
 struct StructuredItemValue: Hashable {
     /// The key path inside the item table, such as `icon.font.size`.

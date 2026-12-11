@@ -77,15 +77,19 @@ final class StoreModel: ObservableObject {
         entry.dependencies.map { dependencyPresences[$0.name] ?? .missing }
     }
 
+    private func recordPresences(for dependencies: [StoreDependency], presences: [StoreDependencyPresence]) {
+        var updated: [String: StoreDependencyPresence] = [:]
+        for (dep, status) in zip(dependencies, presences) {
+            updated[dep.name] = status
+        }
+        dependencyPresences = updated
+        dependencyCheckState = .checked
+    }
+
     private func checkDependencies(for entry: StoreEntry) async {
         let presences = await dependencyService.check(entry.dependencies)
         await MainActor.run {
-            var updated: [String: StoreDependencyPresence] = [:]
-            for (dep, status) in zip(entry.dependencies, presences) {
-                updated[dep.name] = status
-            }
-            self.dependencyPresences = updated
-            self.dependencyCheckState = .checked
+            self.recordPresences(for: entry.dependencies, presences: presences)
         }
     }
 
@@ -312,12 +316,7 @@ final class StoreModel: ObservableObject {
         do {
             // Re-check dependencies at install time.
             let presences = await dependencyService.check(entry.dependencies)
-            var updated: [String: StoreDependencyPresence] = [:]
-            for (dep, status) in zip(entry.dependencies, presences) {
-                updated[dep.name] = status
-            }
-            self.dependencyPresences = updated
-            self.dependencyCheckState = .checked
+            recordPresences(for: entry.dependencies, presences: presences)
 
             let policy = policyOverride ?? dependencyPolicy
             let classification = StoreDependencyClassification(

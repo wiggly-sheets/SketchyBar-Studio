@@ -94,19 +94,17 @@ struct BarPalette: Identifiable, Equatable {
     }
 
     private static func relativeLuminance(_ value: String) -> Double? {
-        let digits = digits(value)
-        guard digits.count == 6, let integer = UInt32(digits, radix: 16) else { return nil }
+        guard let parsed = SketchyBarColor.parse(value) else { return nil }
 
-        func channel(_ byte: UInt32) -> Double {
-            let component = Double(byte) / 255
-            return component <= 0.04045
+        func channel(_ component: Double) -> Double {
+            component <= 0.04045
                 ? component / 12.92
                 : pow((component + 0.055) / 1.055, 2.4)
         }
 
-        return 0.2126 * channel((integer >> 16) & 0xff)
-            + 0.7152 * channel((integer >> 8) & 0xff)
-            + 0.0722 * channel(integer & 0xff)
+        return 0.2126 * channel(parsed.red)
+            + 0.7152 * channel(parsed.green)
+            + 0.0722 * channel(parsed.blue)
     }
 
     /// The role colour as six lowercase hex digits, the form a SketchyBar
@@ -151,12 +149,11 @@ struct BarPalette: Identifiable, Equatable {
     }
 
     private static func hueComponents(of value: String) -> (hue: Double, saturation: Double, lightness: Double)? {
-        let digits = digits(value)
-        guard digits.count == 6, let integer = UInt32(digits, radix: 16) else { return nil }
+        guard let parsed = SketchyBarColor.parse(value) else { return nil }
 
-        let red = Double((integer >> 16) & 0xff) / 255
-        let green = Double((integer >> 8) & 0xff) / 255
-        let blue = Double(integer & 0xff) / 255
+        let red = parsed.red
+        let green = parsed.green
+        let blue = parsed.blue
         let maximum = max(red, green, blue)
         let minimum = min(red, green, blue)
         let lightness = (maximum + minimum) / 2
