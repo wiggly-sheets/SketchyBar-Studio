@@ -1,6 +1,6 @@
 import Foundation
 
-struct ShellConfigScanner {
+struct ShellConfigScanner: ConfigSourceScanner {
     private static let assignmentRegex = try? NSRegularExpression(
         pattern: #"(?:^|[ \t])([A-Za-z_][A-Za-z0-9_\.]*)=("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\.|[^ \t\\])*)"#
     )
@@ -112,21 +112,13 @@ struct ShellConfigScanner {
                     continue
                 }
 
-                let displayValue = SketchyBarValueRules.normalizedDisplayValue(
-                    SketchyBarValueRules.displayValue(for: rawValue, keyPath: keyPath),
-                    keyPath: keyPath
-                )
-
                 lineValues.append(
-                    LuaEditableValue(
-                        id: "\(fileURL.path):\(lineNumber):\(keyPath):\(valueStart)",
+                    LuaEditableValue.scanned(
                         fileURL: fileURL,
-                        keyPath: keyPath,
                         lineNumber: lineNumber,
-                        kind: SketchyBarValueRules.kind(for: rawValue, keyPath: keyPath),
-                        originalValue: displayValue,
-                        draftValue: displayValue,
-                        suggestedValues: optionCatalog.suggestedValues(for: keyPath, currentValue: displayValue),
+                        keyPath: keyPath,
+                        rawValue: rawValue,
+                        optionCatalog: optionCatalog,
                         valueStartOffset: valueStart,
                         valueEndOffset: valueEnd,
                         sourceSnapshot: contents
@@ -142,53 +134,17 @@ struct ShellConfigScanner {
         return LuaEditableValue.assigningStableKeys(results)
     }
 
-    func save(values: [LuaEditableValue], to fileURL: URL, rootURL: URL) throws {
-        let changedValues = values.filter { $0.draftValue != $0.originalValue && !$0.isMissingFromFile }
-        guard !changedValues.isEmpty else { return }
-        var contents = try String(contentsOf: fileURL, encoding: .utf8)
-        let luaFile = LuaSourceDetection.isLuaFile(at: fileURL, contents: contents)
-        if luaFile {
-            try LuaConfigScanner().save(values: values, to: fileURL, rootURL: rootURL)
-            return
-        }
-        guard changedValues.allSatisfy({
-            $0.fileURL.standardizedFileURL == fileURL.standardizedFileURL && $0.sourceSnapshot == contents
-        }) else {
-            throw ConfigSourceSaveError.sourceChanged(fileURL)
-        }
-
-        let originalContents = contents
-        contents = updatedContents(values: values, originalContents: contents)
-
-        // Re-read right before the write so an external edit is not lost.
-        let latestContents = try String(contentsOf: fileURL, encoding: .utf8)
-        guard latestContents == originalContents else {
-            throw ConfigSourceSaveError.sourceChanged(fileURL)
-        }
-
-        try SafeFileReplacer().writeAtomicallyPreservingSymlinks(contents, to: fileURL)
+    /// A `sketchybarrc` can hold Lua code, so a file of Lua is written by
+    /// the Lua scanner even when its extension says shell.
+    func redirectedScanner(at fileURL: URL, contents: String) -> (any ConfigSourceScanner)? {
+        LuaSourceDetection.isLuaFile(at: fileURL, contents: contents) ? LuaConfigScanner() : nil
     }
 
-    /// The contents the file would have with the drafts applied. This is the
-    /// exact text the save writes.
-    func updatedContents(values: [LuaEditableValue], originalContents: String) -> String {
-        // We don't have fileURL here, so we rely on content detection for this path.
-        // The caller should ensure the file extension check is done before calling.
-        if LuaSourceDetection.isLua(originalContents) {
-            return LuaConfigScanner().updatedContents(values: values, originalContents: originalContents)
-        }
-
-        let changedValues = values.filter { $0.draftValue != $0.originalValue && !$0.isMissingFromFile }
-        var contents = originalContents
-        for value in changedValues.sorted(by: { $0.valueStartOffset > $1.valueStartOffset }) {
-            let start = contents.index(contents.startIndex, offsetBy: value.valueStartOffset)
-            let end = contents.index(contents.startIndex, offsetBy: value.valueEndOffset)
-            contents.replaceSubrange(start..<end, with: serializedValue(value))
-        }
-        return contents
+    func redirectedScanner(contents: String) -> (any ConfigSourceScanner)? {
+        LuaSourceDetection.isLua(contents) ? LuaConfigScanner() : nil
     }
 
-    private func serializedValue(_ value: LuaEditableValue) -> String {
+    func serializedValue(_ value: LuaEditableValue) -> String {
         let original = String(originalSerializedValue(for: value))
 
         switch value.kind {
@@ -202,12 +158,6 @@ struct ShellConfigScanner {
         case .boolean:
             return SketchyBarValueRules.serializedBoolean(value.draftValue, original: original)
         }
-    }
-
-    private func originalSerializedValue(for value: LuaEditableValue) -> Substring {
-        let start = value.sourceSnapshot.index(value.sourceSnapshot.startIndex, offsetBy: value.valueStartOffset)
-        let end = value.sourceSnapshot.index(value.sourceSnapshot.startIndex, offsetBy: value.valueEndOffset)
-        return value.sourceSnapshot[start..<end]
     }
 
     // MARK: - Shell quoting

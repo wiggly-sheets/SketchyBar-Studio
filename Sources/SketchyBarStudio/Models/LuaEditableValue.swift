@@ -97,3 +97,38 @@ extension LuaEditableValue {
         }
     }
 }
+
+extension LuaEditableValue {
+    /// One value found by a scanner.
+    ///
+    /// The id is the place of the value in the file, so a rescan names the
+    /// same value the same way and every scanner names a value alike.
+    static func scanned(
+        fileURL: URL,
+        lineNumber: Int,
+        keyPath: String,
+        rawValue: String,
+        optionCatalog: SketchyBarOptionCatalog,
+        valueStartOffset: Int,
+        valueEndOffset: Int,
+        sourceSnapshot: String
+    ) -> LuaEditableValue {
+        let displayValue = SketchyBarValueRules.normalizedDisplayValue(
+            SketchyBarValueRules.displayValue(for: rawValue, keyPath: keyPath),
+            keyPath: keyPath
+        )
+        return LuaEditableValue(
+            id: "\(fileURL.path):\(lineNumber):\(keyPath):\(valueStartOffset)",
+            fileURL: fileURL,
+            keyPath: keyPath,
+            lineNumber: lineNumber,
+            kind: SketchyBarValueRules.kind(for: rawValue, keyPath: keyPath),
+            originalValue: displayValue,
+            draftValue: displayValue,
+            suggestedValues: optionCatalog.suggestedValues(for: keyPath, currentValue: displayValue),
+            valueStartOffset: valueStartOffset,
+            valueEndOffset: valueEndOffset,
+            sourceSnapshot: sourceSnapshot
+        )
+    }
+}
