@@ -69,7 +69,7 @@ The live-bar test needs a running daemon. It is skipped when `sketchybar --query
 * A fixture config directory that holds a Lua config, a shell config and an `sbar.default({...})` block, used by the bridge tests and by the golden tests.
 * One fixture directory per case of the Lua path, under `Tests/SketchyBarStudioTests/Fixtures/`, each with its own `sketchybarrc` and `init.lua`: the sandbox, the endless loop, the generated names, the shared counter of the names, an unsupported type, the text of a number and the last argument of an add.
 * A fake `sketchybar` on `PATH` for the shim tests: a script that records what it was called with, so the tests can assert that the real binary was never invoked.
-* A stub daemon for the query parser tests: a saved `--query` reply with a value that holds a backslash, and a saved `"[!] …"` error reply, so the parser is tested without a running daemon.
+* No stub daemon for the query reader tests: `LiveBarQueryReaderTests.swift` builds its `--query` replies as inline strings (a reply keyed by path, a reply with a value that holds a backslash, and a `"[!] …"` error reply), so `LiveBarQuery` is tested without a running daemon.
 
 ## What each stage has to add
 

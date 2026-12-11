@@ -126,7 +126,7 @@ Files added or moved during implementation, after the stage Files lists were wri
 * `Support/ConfigPath.swift` — the path of a file relative to a config root, standardized, with the root also tried resolved so a symlinked root counts.
 * `Support/SourceLineMap.swift` — the line starts of a source text in UTF-16 units (for `NSTextView`) and in character units (for the Lua and shell parsers, CRLF as one break).
 * `Stores/ConfigScanCache.swift` — the parsed form of the config files between reloads, keyed by path, modification date and size.
-* `Views/StoreModel.swift` — the model of the Store pane and the rendering of README markdown (`StoreMarkdown`); moved from `Services/StoreModel.swift` to the Views layer during implementation.
+* `Stores/StoreModel.swift` and `Views/StoreMarkdown.swift` — the model of the Store pane, and the rendering of README markdown; the model was extracted from `Views/StoreView.swift` and later moved to `Stores` (observable state containers live there), and the markdown renderer moved to `Views`.
 
 Public API sketch of the Swift side. The C API and its contract are in [Stage 2](phase-2-headless-core.md).
 

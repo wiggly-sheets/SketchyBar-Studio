@@ -19,7 +19,7 @@ The user can let Studio change the running SketchyBar, under their control, and 
 1. Add `LiveUpdateMode` to the models and a setting in `Views/SettingsView.swift`.
 2. Write `Services/LiveBarService.swift`: take a snapshot of the live bar, push a set of property assignments to the running daemon, and restore the snapshot.
 3. The snapshot holds the current property values of every item of the live bar, read with `sketchybar --query <item>`, and the bar level properties.
-4. Wire `On Apply` into the existing apply path (`SketchyBarStore.applySketchyBarReload`, `Stores/SketchyBarStore.swift:899-905`).
+4. Wire `On Apply` into the existing apply path (`SketchyBarStore.applySketchyBarReload`, `Stores/SketchyBarStore.swift:546`).
 5. Wire `While Editing` into the draft-change path, with a debounce.
 6. Add the Restore button and its confirmation.
 
