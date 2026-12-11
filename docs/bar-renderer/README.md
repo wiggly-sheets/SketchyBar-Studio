@@ -1,6 +1,6 @@
 # Bar Renderer — stage documents
 
-Status: **Approved design. Stages 0-8 merged (including Stage 3d); the next stage is Stage 9 (docs and release prep).**
+Status: **Approved design. Stages 0-9 merged (including Stage 3d).**
 Date: 2026-10-21
 Owner: repository owner (sole contributor)
 Audience: orchestrating agents and coding agents picking this work up.
@@ -289,4 +289,4 @@ The `icon` prefix semantics are a separate question to confirm, written up in [r
 
 Read this file, then read the stage file you were given, then execute that stage. Nothing else needs to be read first.
 
-Status: Stage 8 (exactness) is done and merged, with Stages 0-8 merged (including Stage 3d). The next stage to run is Stage 9 (docs and release prep) — see docs/bar-renderer/phase-9-docs-and-release.md.
+Status: Stages 0-9 merged (including Stage 3d) and v1.1.0 shipped.
