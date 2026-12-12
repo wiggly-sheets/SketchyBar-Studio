@@ -100,7 +100,7 @@ final class FilesystemSafetyTests: XCTestCase {
         try service.saveProfile(named: "Stable", from: originalRoot, configID: "workspace")
 
         let failingService = ProfileArchiveService(
-            fileManager: ProfileCopyFailingFileManager(),
+            fileManager: FailingFileManager(failsCopyItem: true),
             appSupportRoot: appSupportRoot
         )
         XCTAssertThrowsError(
@@ -191,7 +191,7 @@ final class FilesystemSafetyTests: XCTestCase {
         try writeTestFile("current\n", to: liveFile)
         try writeTestFile("restored\n", to: profileRoot.appendingPathComponent("bar.lua"))
         let service = ProfileArchiveService(
-            fileManager: StagedRestoreMoveFailingFileManager(),
+            fileManager: FailingFileManager(stagedMoveMarker: ".studio-restore-"),
             appSupportRoot: testRoot.appendingPathComponent("Application Support/SketchyBarStudio")
         )
 
@@ -303,20 +303,3 @@ private final class SymlinkCreationFailingFileManager: FileManager, @unchecked S
     }
 }
 
-private final class StagedRestoreMoveFailingFileManager: FileManager, @unchecked Sendable {
-    private var hasFailedStagedMove = false
-
-    override func moveItem(at srcURL: URL, to dstURL: URL) throws {
-        if !hasFailedStagedMove, srcURL.lastPathComponent.contains(".studio-restore-") {
-            hasFailedStagedMove = true
-            throw CocoaError(.fileWriteUnknown)
-        }
-        try super.moveItem(at: srcURL, to: dstURL)
-    }
-}
-
-private final class ProfileCopyFailingFileManager: FileManager, @unchecked Sendable {
-    override func copyItem(at srcURL: URL, to dstURL: URL) throws {
-        throw CocoaError(.fileWriteUnknown)
-    }
-}

@@ -11,6 +11,41 @@ func writeTestFile(_ contents: String, to url: URL) throws {
     try contents.write(to: url, atomically: true, encoding: .utf8)
 }
 
+/// A file manager that fails the one operation a test needs to fail.
+///
+/// `failsCopyItem` makes every copy throw, the way a backup or a profile
+/// copy that cannot be written fails. `stagedMoveMarker` makes the first
+/// move of a staged item (whose name contains the marker) throw once, so
+/// the rollback that follows runs against a working file manager.
+final class FailingFileManager: FileManager, @unchecked Sendable {
+    private let failsCopyItem: Bool
+    private let stagedMoveMarker: String?
+    private var hasFailedStagedMove = false
+
+    init(failsCopyItem: Bool = false, stagedMoveMarker: String? = nil) {
+        self.failsCopyItem = failsCopyItem
+        self.stagedMoveMarker = stagedMoveMarker
+        super.init()
+    }
+
+    override func copyItem(at srcURL: URL, to dstURL: URL) throws {
+        if failsCopyItem {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try super.copyItem(at: srcURL, to: dstURL)
+    }
+
+    override func moveItem(at srcURL: URL, to dstURL: URL) throws {
+        if !hasFailedStagedMove,
+           let stagedMoveMarker,
+           srcURL.lastPathComponent.contains(stagedMoveMarker) {
+            hasFailedStagedMove = true
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try super.moveItem(at: srcURL, to: dstURL)
+    }
+}
+
 /// The render plan of a config root.
 func renderPlan(of root: URL) -> BarRenderPlan {
     let request = BarRenderRequest(files: files(of: root), root: root, displayWidthPoints: 480, displayHeightPoints: 25)

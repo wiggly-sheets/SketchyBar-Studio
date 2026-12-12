@@ -111,7 +111,7 @@ enum SourceSyntaxHighlighter {
         }
 
         if character == 34 || character == 39 {
-            let end = quotedEnd(text, from: start, quote: character, allowsEscapes: true)
+            let end = QuotedStringScanner.endOfQuotedString(text, from: start, quote: character, allowsEscapes: true)
             tokens.append(SourceToken(kind: .string, range: NSRange(location: start, length: end - start)))
             return end
         }
@@ -178,13 +178,13 @@ enum SourceSyntaxHighlighter {
         }
 
         if character == 34 {
-            let end = quotedEnd(text, from: start, quote: character, allowsEscapes: true)
+            let end = QuotedStringScanner.endOfQuotedString(text, from: start, quote: character, allowsEscapes: true)
             tokens.append(SourceToken(kind: .string, range: NSRange(location: start, length: end - start)))
             return end
         }
 
         if character == 39 {
-            let end = quotedEnd(text, from: start, quote: character, allowsEscapes: false)
+            let end = QuotedStringScanner.endOfQuotedString(text, from: start, quote: character, allowsEscapes: false)
             tokens.append(SourceToken(kind: .string, range: NSRange(location: start, length: end - start)))
             return end
         }
@@ -261,23 +261,6 @@ enum SourceSyntaxHighlighter {
             end += 1
         }
         return end
-    }
-
-    private static func quotedEnd(_ text: NSString, from start: Int, quote: unichar, allowsEscapes: Bool) -> Int {
-        var index = start + 1
-        var escaped = false
-        while index < text.length {
-            let character = text.character(at: index)
-            if character == quote && !escaped {
-                return index + 1
-            }
-            if allowsEscapes {
-                escaped = character == 92 && !escaped
-                if character != 92 { escaped = false }
-            }
-            index += 1
-        }
-        return text.length
     }
 
     private static func numberEnd(_ text: NSString, from start: Int) -> Int {

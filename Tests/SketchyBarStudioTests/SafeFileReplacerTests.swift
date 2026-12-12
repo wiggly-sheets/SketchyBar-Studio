@@ -19,7 +19,7 @@ final class SafeFileReplacerTests: XCTestCase {
     func testInstallRollsBackWhenStagedMoveFails() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioSafeFileReplacerTests", on: self)
         let replacer = SafeFileReplacer(
-            fileManager: StagedInstallMoveFailingFileManager(),
+            fileManager: FailingFileManager(stagedMoveMarker: ".studio-test-"),
             appSupportRoot: root.appendingPathComponent("Application Support/SketchyBarStudio")
         )
         let destination = root.appendingPathComponent("dest", isDirectory: true)
@@ -91,17 +91,5 @@ final class SafeFileReplacerTests: XCTestCase {
         )
         let siblings = try FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)
         XCTAssertFalse(siblings.contains { $0.lastPathComponent.hasPrefix("backup-") })
-    }
-}
-
-private final class StagedInstallMoveFailingFileManager: FileManager, @unchecked Sendable {
-    private var hasFailedStagedMove = false
-
-    override func moveItem(at srcURL: URL, to dstURL: URL) throws {
-        if !hasFailedStagedMove, srcURL.lastPathComponent.contains(".studio-test-") {
-            hasFailedStagedMove = true
-            throw CocoaError(.fileWriteUnknown)
-        }
-        try super.moveItem(at: srcURL, to: dstURL)
     }
 }

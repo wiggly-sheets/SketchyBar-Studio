@@ -537,10 +537,7 @@ actor BarRendererService {
         if addsFileOrder, request.filesAreInFileOrder {
             warnings.append(PreviewWarning.fileOrder())
         }
-        return BarRenderPlan(defaults: parsed.defaults,
-                             bar: parsed.bar,
-                             items: parsed.items,
-                             warnings: warnings)
+        return parsed.withWarnings(warnings)
     }
 
     /// The file that added each alias of a shell config.
@@ -641,12 +638,7 @@ actor BarRendererService {
                     defaults: filePlan.defaults,
                     bar: filePlan.bar,
                     items: filePlan.items.enumerated().map { index, item in
-                        BarRenderItemModel(alias: item.alias,
-                                           properties: item.properties,
-                                           addPosition: item.addPosition,
-                                           type: item.type,
-                                           argument: item.argument,
-                                           origin: BarRenderOrigin(file: relative, index: index))
+                        item.withOrigin(BarRenderOrigin(file: relative, index: index))
                     },
                     warnings: filePlan.warnings
                 )
@@ -676,10 +668,7 @@ actor BarRendererService {
             // A source without a readable file paints an empty bar, so the
             // pane has to say that there was nothing to render.
             guard readable > 0 else {
-                return BarRenderPlan(defaults: combined.defaults,
-                                     bar: combined.bar,
-                                     items: combined.items,
-                                     warnings: combined.warnings + [BarRenderWarning.noReadableFile()])
+                return combined.withWarnings(combined.warnings + [BarRenderWarning.noReadableFile()])
             }
             return combined
         }
@@ -712,16 +701,11 @@ actor BarRendererService {
             defaults: parsed.defaults,
             bar: parsed.bar,
             items: items.enumerated().map { index, item in
-                BarRenderItemModel(alias: item.alias,
-                                   properties: item.properties,
-                                   addPosition: item.addPosition,
-                                   type: item.type,
-                                   argument: item.argument,
-                                   origin: origins[item.alias] ?? BarRenderOrigin(
-                                       file: root.map { ConfigPath.relativePath(of: shellFiles[0].file.url, from: $0) ?? shellFiles[0].file.url.lastPathComponent }
-                                           ?? shellFiles[0].file.url.lastPathComponent,
-                                       index: index
-                                   ))
+                item.withOrigin(origins[item.alias] ?? BarRenderOrigin(
+                    file: root.map { ConfigPath.relativePath(of: shellFiles[0].file.url, from: $0) ?? shellFiles[0].file.url.lastPathComponent }
+                        ?? shellFiles[0].file.url.lastPathComponent,
+                    index: index
+                ))
             },
             // An alias whose resolved item was dropped keeps its warning:
             // the run set it, but every value of the set is built by the
@@ -771,7 +755,7 @@ actor BarRendererService {
 
     /// A word of a shell config, quoted so the shell reads it as one word.
     private static func shellWord(_ word: String) -> String {
-        "'" + word.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        "'" + ShellConfigScanner.escapeSingleQuoted(word) + "'"
     }
 
     /// The text of a file: the draft of the app, or the file on disk.

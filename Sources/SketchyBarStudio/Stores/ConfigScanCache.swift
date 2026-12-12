@@ -2,13 +2,13 @@ import Foundation
 
 /// The parsed form of the config files between reloads.
 ///
-/// The key is the path, the modification date and the size. A file that did
+/// The key is the path, and the entry holds the signature of the file
+/// from `FileSignature` (its path, modification date and size). A file that did
 /// not change hands back the text and the values the last scan produced, so
 /// a reload after one save parses one file instead of the whole config.
 final class ConfigScanCache: @unchecked Sendable {
     private struct Entry {
-        let modified: Date?
-        let size: Int
+        let signature: Int
         let contents: String?
         let loadError: String?
         let values: [LuaEditableValue]
@@ -24,15 +24,13 @@ final class ConfigScanCache: @unchecked Sendable {
     }
 
     func scanned(url: URL, kind: ConfigFileKind) -> Scanned {
-        let resource = try? url.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
-        let modified = resource?.contentModificationDate
-        let size = resource?.fileSize ?? -1
+        let signature = FileSignature.of([url])
         let key = url.path
 
         lock.lock()
         let cached = entries[key]
         lock.unlock()
-        if let cached, cached.modified == modified, cached.size == size {
+        if let cached, cached.signature == signature {
             return Scanned(contents: cached.contents, loadError: cached.loadError, values: cached.values)
         }
 
@@ -46,7 +44,7 @@ final class ConfigScanCache: @unchecked Sendable {
         let text = contents ?? ""
         let values = Self.scanValues(kind: kind, fileURL: url, contents: text)
 
-        let entry = Entry(modified: modified, size: size, contents: contents, loadError: loadError, values: values)
+        let entry = Entry(signature: signature, contents: contents, loadError: loadError, values: values)
         lock.lock()
         entries[key] = entry
         lock.unlock()

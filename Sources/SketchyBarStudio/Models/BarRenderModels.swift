@@ -44,6 +44,11 @@ struct BarRenderPlan: Hashable {
             warnings: warnings + other.warnings
         )
     }
+
+    /// The plan with other warnings, keeping everything else.
+    func withWarnings(_ warnings: [String]) -> BarRenderPlan {
+        BarRenderPlan(defaults: defaults, bar: bar, items: items, warnings: warnings)
+    }
 }
 
 /// The draft of the app: the items the parser reads from the text of the
@@ -105,6 +110,18 @@ struct BarRenderUnreadableValue: Hashable {
     let keyPath: String
     /// How the value was written.
     let kind: LuaLiteralKind
+}
+
+extension BarRenderItemModel {
+    /// The item with another origin, keeping everything else.
+    func withOrigin(_ origin: BarRenderOrigin) -> BarRenderItemModel {
+        BarRenderItemModel(alias: alias,
+                           properties: properties,
+                           addPosition: addPosition,
+                           type: type,
+                           argument: argument,
+                           origin: origin)
+    }
 }
 
 extension BarRenderPlan {
