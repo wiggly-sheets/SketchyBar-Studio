@@ -356,13 +356,10 @@ enum LiveBarService {
 
         // The bar. Only the properties that the automatic modes may push
         // are here.
-        let barProperties = liveBarProperties(of: plan)
-        if !barProperties.isEmpty, let live = runner.liveValues(of: "bar") {
-            for property in barProperties {
-                guard let path = liveBarPath(of: property.key), let current = live[path] else { continue }
-                guard !sameValue(key: property.key, planned: property.value, live: current) else { continue }
-                change.bar.append(property)
-                change.previous.append(LiveBarSnapshot.Property(alias: "", key: property.key, value: current))
+        if let changedBar = barPropertyChanges(liveBarProperties(of: plan), runner: runner) {
+            for barChange in changedBar {
+                change.bar.append(barChange.property)
+                change.previous.append(LiveBarSnapshot.Property(alias: "", key: barChange.property.key, value: barChange.current))
             }
         }
 
@@ -479,15 +476,28 @@ enum LiveBarService {
     /// now.
     static func barChanges(of plan: BarRenderPlan, runner: LiveBarRunning) -> [LiveBarPropertyChange] {
         let properties = destructiveBarProperties(of: plan)
+        guard let changes = barPropertyChanges(properties, runner: runner) else { return [] }
+        return changes.map {
+            LiveBarPropertyChange(key: $0.property.key, oldValue: $0.current, newValue: $0.property.value)
+        }
+    }
+
+    /// The properties of the bar that really change, with the value the
+    /// live bar has now.
+    ///
+    /// The live bar is read once, and only when a property is there to
+    /// check. The result is nil when the live bar could not be read:
+    /// `change(of:)` and `barChanges(of:)` then leave the bar alone,
+    /// and `pushBarSettings` reports that the bar could not be read.
+    private static func barPropertyChanges(_ properties: [LiveBarProperty],
+                                           runner: LiveBarRunning) -> [(property: LiveBarProperty, current: String)]? {
         guard !properties.isEmpty else { return [] }
-        guard let live = runner.liveValues(of: "bar") else { return [] }
-        var changes: [LiveBarPropertyChange] = []
+        guard let live = runner.liveValues(of: "bar") else { return nil }
+        var changes: [(property: LiveBarProperty, current: String)] = []
         for property in properties {
             guard let path = liveBarPath(of: property.key), let current = live[path] else { continue }
             guard !sameValue(key: property.key, planned: property.value, live: current) else { continue }
-            changes.append(LiveBarPropertyChange(key: property.key,
-                                                 oldValue: current,
-                                                 newValue: property.value))
+            changes.append((property, current))
         }
         return changes
     }
@@ -509,24 +519,11 @@ enum LiveBarService {
         var outcome = PushOutcome()
         outcome.known = known
 
-        guard runner.daemonIsRunning() else {
-            outcome.daemonIsMissing = true
-            outcome.failures.append("SketchyBar is not running, so the live bar cannot be reached and nothing was pushed.")
-            return outcome
-        }
+        guard daemonIsRunning(&outcome, runner: runner) else { return outcome }
 
         let change = change(of: plan, runner: runner, known: known)
         outcome.notes += change.notes
         outcome.known.merge(change.known) { _, new in new }
-
-        var snapshot = snapshotStore.load() ?? LiveBarSnapshot()
-        var newProperties: [LiveBarSnapshot.Property] = []
-        var seenProperties: Set<String> = []
-        for property in change.previous where !snapshot.holds(alias: property.alias, key: property.key) {
-            let identity = "\(property.alias)\0\(property.key)"
-            guard seenProperties.insert(identity).inserted else { continue }
-            newProperties.append(property)
-        }
 
         var pending: [(command: LiveBarCommand, item: LiveBarItem?)] = []
         if !change.bar.isEmpty {
@@ -536,21 +533,120 @@ enum LiveBarService {
             pending.append((LiveBarCommand.set(alias: item.alias, properties: item.properties), item))
         }
 
-        // The snapshot is written before the first push, so a restart can
-        // still put the live bar back.
-        if !newProperties.isEmpty {
-            snapshot.properties += newProperties
+        let execution = execute(commands: pending,
+                                previous: change.previous,
+                                deduplicatesPrevious: true,
+                                snapshotStore: snapshotStore,
+                                runner: runner,
+                                outcome: &outcome)
+
+        // The known values of an alias are its merged planned values,
+        // and only when every push of the alias succeeded and every
+        // live value of the alias could be read back. A refused
+        // entry keeps the previous known values, so the next push tries
+        // the alias again instead of skipping to an earlier value.
+        let plannedByAlias = plannedValues(of: liveItems(of: plan).items)
+        for alias in execution.pushedAliases where !execution.failedAliases.contains(alias) && !change.incompleteAliases.contains(alias) {
+            outcome.known[alias] = plannedByAlias[alias]
+        }
+
+        return outcome
+    }
+
+    /// Pushes the properties of the bar to the live bar.
+    ///
+    /// The properties of the bar change the bar of the user, so this is
+    /// the only path that pushes them and it runs only when the user
+    /// asked for it.
+    static func pushBarSettings(plan: BarRenderPlan,
+                                snapshotStore: LiveBarSnapshotStore,
+                                runner: LiveBarRunning) -> PushOutcome {
+        var outcome = PushOutcome()
+
+        guard daemonIsRunning(&outcome, runner: runner) else { return outcome }
+
+        let properties = destructiveBarProperties(of: plan)
+        guard !properties.isEmpty else { return outcome }
+
+        guard let changes = barPropertyChanges(properties, runner: runner) else {
+            outcome.failures.append("The live bar could not be read, so the settings of the bar were not pushed.")
+            return outcome
+        }
+        guard !changes.isEmpty else { return outcome }
+
+        let changed = changes.map { $0.property }
+        let previous = changes.map {
+            LiveBarSnapshot.Property(alias: "", key: $0.property.key, value: $0.current)
+        }
+
+        _ = execute(commands: [(command: LiveBarCommand.setBar(properties: changed), item: nil)],
+                    previous: previous,
+                    deduplicatesPrevious: false,
+                    snapshotStore: snapshotStore,
+                    runner: runner,
+                    outcome: &outcome)
+        return outcome
+    }
+
+    /// True when the daemon answers, so a push can run.
+    ///
+    /// When it does not answer, the outcome says the daemon is missing
+    /// and that nothing was pushed.
+    private static func daemonIsRunning(_ outcome: inout PushOutcome, runner: LiveBarRunning) -> Bool {
+        guard runner.daemonIsRunning() else {
+            outcome.daemonIsMissing = true
+            outcome.failures.append("SketchyBar is not running, so the live bar cannot be reached and nothing was pushed.")
+            return false
+        }
+        return true
+    }
+
+    /// Writes the snapshot entries a push has not taken yet, then runs
+    /// its commands.
+    ///
+    /// The snapshot is written before the first command, so a restart
+    /// can still put the live bar back. A snapshot that cannot be
+    /// written runs no command. Every refusal of the daemon is a
+    /// failure of the outcome, and a refused item stays a candidate,
+    /// so the next push tries it again.
+    ///
+    /// `deduplicatesPrevious` is true for `push`: the previous values
+    /// can hold an alias and a key more than once, when a later file
+    /// sets an item an earlier file declared. `pushBarSettings` passes
+    /// false, as it did before the two paths shared this code: its
+    /// previous values go into the snapshot as they come.
+    private static func execute(commands: [(command: LiveBarCommand, item: LiveBarItem?)],
+                                previous: [LiveBarSnapshot.Property],
+                                deduplicatesPrevious: Bool,
+                                snapshotStore: LiveBarSnapshotStore,
+                                runner: LiveBarRunning,
+                                outcome: inout PushOutcome) -> (pushedAliases: Set<String>, failedAliases: Set<String>) {
+        var snapshot = snapshotStore.load() ?? LiveBarSnapshot()
+        var fresh: [LiveBarSnapshot.Property] = []
+        if deduplicatesPrevious {
+            var seenProperties: Set<String> = []
+            for property in previous where !snapshot.holds(alias: property.alias, key: property.key) {
+                let identity = "\(property.alias)\0\(property.key)"
+                guard seenProperties.insert(identity).inserted else { continue }
+                fresh.append(property)
+            }
+        } else {
+            fresh = previous.filter { !snapshot.holds(alias: $0.alias, key: $0.key) }
+        }
+
+        if !fresh.isEmpty {
+            snapshot.properties += fresh
             do {
                 try snapshotStore.save(snapshot)
             } catch {
                 outcome.failures.append("The snapshot of the live bar could not be written (\(error.localizedDescription)), so nothing was pushed.")
-                return outcome
+                return (pushedAliases: [], failedAliases: [])
             }
         }
 
         var pushedAliases: Set<String> = []
         var failedAliases: Set<String> = []
-        for entry in pending {
+        for entry in commands {
             let result = runner.run(entry.command)
             if let failure = result.failure {
                 // The item stays a candidate, so the next push tries it
@@ -574,73 +670,7 @@ enum LiveBarService {
             }
         }
 
-        // The known values of an alias are its merged planned values,
-        // and only when every push of the alias succeeded and every
-        // live value of the alias could be read back. A refused
-        // entry keeps the previous known values, so the next push tries
-        // the alias again instead of skipping to an earlier value.
-        let plannedByAlias = plannedValues(of: liveItems(of: plan).items)
-        for alias in pushedAliases where !failedAliases.contains(alias) && !change.incompleteAliases.contains(alias) {
-            outcome.known[alias] = plannedByAlias[alias]
-        }
-
-        return outcome
-    }
-
-    /// Pushes the properties of the bar to the live bar.
-    ///
-    /// The properties of the bar change the bar of the user, so this is
-    /// the only path that pushes them and it runs only when the user
-    /// asked for it.
-    static func pushBarSettings(plan: BarRenderPlan,
-                                snapshotStore: LiveBarSnapshotStore,
-                                runner: LiveBarRunning) -> PushOutcome {
-        var outcome = PushOutcome()
-
-        guard runner.daemonIsRunning() else {
-            outcome.daemonIsMissing = true
-            outcome.failures.append("SketchyBar is not running, so the live bar cannot be reached and nothing was pushed.")
-            return outcome
-        }
-
-        let properties = destructiveBarProperties(of: plan)
-        guard !properties.isEmpty else { return outcome }
-
-        guard let live = runner.liveValues(of: "bar") else {
-            outcome.failures.append("The live bar could not be read, so the settings of the bar were not pushed.")
-            return outcome
-        }
-
-        var changed: [LiveBarProperty] = []
-        var newProperties: [LiveBarSnapshot.Property] = []
-        for property in properties {
-            guard let path = liveBarPath(of: property.key), let current = live[path] else { continue }
-            guard !sameValue(key: property.key, planned: property.value, live: current) else { continue }
-            changed.append(property)
-            newProperties.append(LiveBarSnapshot.Property(alias: "", key: property.key, value: current))
-        }
-        guard !changed.isEmpty else { return outcome }
-
-        var snapshot = snapshotStore.load() ?? LiveBarSnapshot()
-        let fresh = newProperties.filter { !snapshot.holds(alias: $0.alias, key: $0.key) }
-        if !fresh.isEmpty {
-            snapshot.properties += fresh
-            do {
-                try snapshotStore.save(snapshot)
-            } catch {
-                outcome.failures.append("The snapshot of the live bar could not be written (\(error.localizedDescription)), so nothing was pushed.")
-                return outcome
-            }
-        }
-
-        let command = LiveBarCommand.setBar(properties: changed)
-        let result = runner.run(command)
-        if let failure = result.failure {
-            outcome.failures.append("'\(command.displayText)' was refused: \(failure)")
-            return outcome
-        }
-        outcome.pushedProperties += changed.count
-        return outcome
+        return (pushedAliases: pushedAliases, failedAliases: failedAliases)
     }
 
     /// The last property for every live path, in the order of those
