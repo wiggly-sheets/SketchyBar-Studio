@@ -640,4 +640,105 @@ final class PreviewConfigBridgeTests: XCTestCase {
         XCTAssertTrue(plan.items.contains { $0.alias == "popup_item" })
         // No parser warning for popup position - it's a valid position.
     }
+
+    // MARK: - The draft overlay with duplicate keys
+
+    /// The plan of a resolved clock item with a draft on top.
+    ///
+    /// The file on disk holds the resolved item, and the draft carries
+    /// `draftSource`, so an unreadable value of the draft is an edit the
+    /// resolver never saw.
+    private func planWithDraft(draftSource: String, resolved: [BarRenderProperty]) throws -> BarRenderPlan {
+        let root = try makeTestDirectory(prefix: "PreviewConfigBridgeDraftTests", on: self)
+        let url = root.appendingPathComponent("items/clock.lua")
+        try writeTestFile("""
+        sbar.add("item", "clock", { label = { string = "resolved" } })
+        """, to: url)
+        let draft = PreviewConfigBridge.draft(of: [BarRenderFile(url: url, kind: .lua, contents: draftSource)],
+                                              root: root)
+        let origin = BarRenderOrigin(file: "items/clock.lua", index: 0)
+        let plan = BarRenderPlan(defaults: [],
+                                 bar: [],
+                                 items: [BarRenderItemModel(alias: "clock", properties: resolved, origin: origin)],
+                                 warnings: [])
+        return plan.overlaying(draft: draft)
+    }
+
+    func testDraftWithDuplicateReadableKeysShowsTheLastValue() throws {
+        // Lua keeps the last value of a duplicate key, so the preview of
+        // the draft shows the second label, not the first.
+        let plan = try planWithDraft(draftSource: """
+        sbar.add("item", "clock", {
+            label = { string = "first" },
+            label = { string = "second" },
+        })
+        """, resolved: [BarRenderProperty(key: "label.string", value: "resolved")])
+
+        XCTAssertEqual(plan.items.first?.properties,
+                       [BarRenderProperty(key: "label.string", value: "second")])
+        XCTAssertTrue(plan.warnings.isEmpty)
+    }
+
+    func testDraftWithUnreadableFirstAndReadableLastShowsTheReadableValue() throws {
+        // The last occurrence is readable, so it wins over the unreadable
+        // expression before it and no warning is shown for it.
+        let plan = try planWithDraft(draftSource: """
+        sbar.add("item", "clock", {
+            label = { string = colors.label },
+            label = { string = "second" },
+        })
+        """, resolved: [BarRenderProperty(key: "label.string", value: "resolved")])
+
+        XCTAssertEqual(plan.items.first?.properties,
+                       [BarRenderProperty(key: "label.string", value: "second")])
+        XCTAssertTrue(plan.warnings.isEmpty)
+    }
+
+    func testDraftWithReadableFirstAndUnreadableLastKeepsTheResolvedValue() throws {
+        // The last occurrence cannot be read, so it wins over the readable
+        // value before it: the preview keeps the resolved value and warns.
+        let plan = try planWithDraft(draftSource: """
+        sbar.add("item", "clock", {
+            label = { string = "first" },
+            label = { string = colors.label },
+        })
+        """, resolved: [BarRenderProperty(key: "label.string", value: "resolved")])
+
+        XCTAssertEqual(plan.items.first?.properties,
+                       [BarRenderProperty(key: "label.string", value: "resolved")])
+        XCTAssertEqual(plan.warnings,
+                       ["The value of 'label.string' of the item 'clock' is an expression, so the preview cannot show your edit."])
+    }
+
+    func testOverlayWithDuplicateDraftPropertiesShowsTheLastValue() {
+        // A draft built by hand keeps its duplicates, so the overlay
+        // itself takes the last value of a duplicate key too, for a value
+        // it changes and for a value it adds.
+        let origin = BarRenderOrigin(file: "items/clock.lua", index: 0)
+        let plan = BarRenderPlan(defaults: [],
+                                 bar: [],
+                                 items: [BarRenderItemModel(alias: "clock",
+                                                            properties: [BarRenderProperty(key: "label.string", value: "resolved")],
+                                                            origin: origin)],
+                                 warnings: [])
+        let draft = BarRenderDraft(items: [
+            BarRenderDraftItem(origin: origin,
+                               alias: "clock",
+                               properties: [
+                                   BarRenderProperty(key: "label.string", value: "first"),
+                                   BarRenderProperty(key: "label.string", value: "second"),
+                                   BarRenderProperty(key: "icon.string", value: "first-icon"),
+                                   BarRenderProperty(key: "icon.string", value: "second-icon"),
+                               ],
+                               unreadable: [])
+        ])
+
+        let overlaid = plan.overlaying(draft: draft)
+
+        XCTAssertEqual(overlaid.items.first?.properties, [
+            BarRenderProperty(key: "label.string", value: "second"),
+            BarRenderProperty(key: "icon.string", value: "second-icon"),
+        ])
+        XCTAssertTrue(overlaid.warnings.isEmpty)
+    }
 }

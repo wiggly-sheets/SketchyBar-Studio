@@ -36,6 +36,34 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 12\n")
     }
 
+    func testRawSaveRefusedAfterExternalEditKeepsPreviousMirrorBackup() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
+        let fileURL = root.appendingPathComponent("items/first.lua")
+        try writeTestFile("width = 10\n", to: fileURL)
+        // A previous mirror backup, distinct from both the saved contents
+        // and the external edit, so a backup taken during a refused save
+        // would visibly replace it.
+        let backupURL = root.appendingPathComponent("backups/.sketchybar-studio/items/first.lua")
+        try writeTestFile("width = 9\nprevious backup\n", to: backupURL)
+        let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: [], activationReference: nil)
+        var session = DocumentSession.loading(file)
+        session.updateSourceContents("width = 11\n")
+        try writeTestFile("width = 12\n", to: fileURL)
+
+        XCTAssertThrowsError(try DocumentSessionSaver(luaScanner: LuaConfigScanner(), shellScanner: ShellConfigScanner(), backupService: ConfigBackupService()).save(&session)) { error in
+            guard case DocumentSessionError.changedOnDisk = error else {
+                return XCTFail("Expected changedOnDisk, got \(error)")
+            }
+        }
+
+        XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 12\n")
+        XCTAssertEqual(
+            try String(contentsOf: backupURL, encoding: .utf8),
+            "width = 9\nprevious backup\n",
+            "a refused save must not replace the previous mirror backup"
+        )
+    }
+
     func testCompetingDraftsRejected() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")

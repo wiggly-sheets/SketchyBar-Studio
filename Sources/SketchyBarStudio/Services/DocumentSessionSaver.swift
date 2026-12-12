@@ -41,12 +41,13 @@ struct DocumentSessionSaver {
         }
         let currentContents = try String(contentsOf: session.file.url, encoding: .utf8)
         guard currentContents == session.savedContents else { throw DocumentSessionError.changedOnDisk }
+        // Re-read right before the backup so an external edit is not lost
+        // and a refused save never replaces the previous mirror backup.
+        let finalContents = try String(contentsOf: session.file.url, encoding: .utf8)
+        guard finalContents == session.savedContents else { throw DocumentSessionError.changedOnDisk }
         // The backup holds the bytes that are about to be overwritten, not
         // whatever another process may have written in the meantime.
         _ = try backupService.backup(fileURL: session.file.url, rootURL: session.file.rootURL, contents: session.savedContents)
-        // Re-read right before the write so an external edit is not lost.
-        let finalContents = try String(contentsOf: session.file.url, encoding: .utf8)
-        guard finalContents == session.savedContents else { throw DocumentSessionError.changedOnDisk }
         if session.hasRawDraft, let draftContents = session.draftContents {
             try replacer.writeAtomicallyPreservingSymlinks(draftContents, to: session.file.url)
         } else {

@@ -87,12 +87,14 @@ enum SourceRegions {
 
             // A quoted string is not code. The scanner checks the start of
             // the key, so `key="value"` stays editable while a `key=value`
-            // that is only text inside a string does not.
+            // that is only text inside a string does not. The shell walk
+            // applies, so a backslash inside single quotes stays literal
+            // and the string ends at the next single quote.
             var quoteIndex = 0
             while quoteIndex < line.count {
                 let character = line[quoteIndex]
                 if character == "\"" || character == "'" {
-                    let end = QuotedStringScanner.endOfQuotedString(line, from: quoteIndex, quote: character)
+                    let end = QuotedStringScanner.endOfShellQuotedString(line, from: quoteIndex, quote: character)
                     regions.append(Region(start: index + quoteIndex, end: index + end))
                     quoteIndex = end
                 } else {
@@ -146,11 +148,11 @@ enum SourceRegions {
         while index < line.count {
             let character = line[index]
             if character == "\"" {
-                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "\"")
+                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "\"")
                 continue
             }
             if character == "'" {
-                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "'")
+                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "'")
                 continue
             }
             if character == "#" {
@@ -169,11 +171,11 @@ enum SourceRegions {
         while index < line.count {
             let character = line[index]
             if character == "\"" {
-                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "\"")
+                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "\"")
                 continue
             }
             if character == "'" {
-                index = QuotedStringScanner.endOfQuotedString(line, from: index, quote: "'")
+                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "'")
                 continue
             }
             if character == "<", index + 1 < line.count, line[index + 1] == "<" {

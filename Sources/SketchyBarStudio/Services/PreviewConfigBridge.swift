@@ -110,18 +110,25 @@ enum PreviewConfigBridge {
 
             let relative = ConfigPath.relativePath(of: file.url, from: root) ?? file.url.lastPathComponent
             let disk = SbarLuaItemParser.draftItems(in: diskText(of: file) ?? "")
+            let entries = Self.entriesByDeclaration(in: contents)
 
             for declaration in SbarLuaItemParser.draftItems(in: contents) {
+                // Lua keeps the last value of a duplicate key, so the
+                // draft of a declaration keeps only the last occurrence
+                // of every key, readable or not.
+                let collapsed = Self.collapsed(properties: declaration.properties,
+                                               unreadable: declaration.unreadable,
+                                               entries: entries[declaration.index])
                 // A value the parser cannot read is only a problem when the
                 // file on disk had a value there: the resolver read the
                 // value of the file on disk, and the draft cannot be run.
                 let diskItem = disk.first { $0.alias == declaration.alias }
-                let unreadable = declaration.unreadable.filter { value in
+                let unreadable = collapsed.unreadable.filter { value in
                     !(diskItem?.unreadable.contains { $0.keyPath == value.keyPath } ?? false)
                 }
                 items.append(BarRenderDraftItem(origin: BarRenderOrigin(file: relative, index: declaration.index),
                                                  alias: declaration.alias,
-                                                 properties: declaration.properties,
+                                                 properties: collapsed.properties,
                                                  unreadable: unreadable))
             }
         }
@@ -132,6 +139,81 @@ enum PreviewConfigBridge {
     /// The text of a file on disk.
     private static func diskText(of file: BarRenderFile) -> String? {
         try? String(contentsOf: file.url, encoding: .utf8)
+    }
+
+    /// The table entries of every `sbar.add` call of a source, by the number of the call.
+    ///
+    /// The number counts every call of `sbar.add` of the file, the same way
+    /// `SbarLuaItemParser.draftItems(in:)` counts them, so the number names
+    /// the same declaration on both sides. The entries of a call are in the
+    /// order of the source, duplicates included.
+    private static func entriesByDeclaration(in source: String) -> [Int: [LuaTableEntry]] {
+        var result: [Int: [LuaTableEntry]] = [:]
+        var index = 0
+
+        for call in LuaTableParser.parse(source: source).calls where call.path == ["sbar", "add"] {
+            let number = index
+            index += 1
+            guard let table = call.arguments.compactMap({ argument -> LuaTable? in
+                if case .table(let table) = argument { return table }
+                return nil
+            }).first else { continue }
+            result[number] = table.entries
+        }
+
+        return result
+    }
+
+    /// The values of a draft declaration with duplicate keys collapsed.
+    ///
+    /// Lua keeps the last value of a duplicate key, so the last occurrence
+    /// in the source wins: its value, and whether the parser can read it.
+    /// A key whose last occurrence the parser cannot read keeps only that
+    /// unreadable value, and a key whose last occurrence it can read keeps
+    /// only that value. Without the entries of the call the order of the
+    /// readable and unreadable values cannot be told apart, so an
+    /// unreadable value wins over a readable one, as the overlay did.
+    private static func collapsed(properties: [BarRenderProperty],
+                                  unreadable: [BarRenderUnreadableValue],
+                                  entries: [LuaTableEntry]?) -> (properties: [BarRenderProperty],
+                                                                  unreadable: [BarRenderUnreadableValue]) {
+        var lastIsReadable: [String: Bool] = [:]
+
+        if let entries {
+            for entry in entries where !entry.path.isEmpty {
+                switch entry.kind {
+                case .string, .number, .boolean:
+                    lastIsReadable[entry.path.joined(separator: ".")] = true
+                case .expression, .longString, .nilLiteral:
+                    lastIsReadable[entry.path.joined(separator: ".")] = false
+                }
+            }
+        } else {
+            for property in properties {
+                lastIsReadable[property.key] = true
+            }
+            for value in unreadable {
+                lastIsReadable[value.keyPath] = false
+            }
+        }
+
+        let collapsedProperties = keepingLast(properties.filter { lastIsReadable[$0.key] == true },
+                                              key: { $0.key })
+        let collapsedUnreadable = keepingLast(unreadable.filter { lastIsReadable[$0.keyPath] == false },
+                                              key: { $0.keyPath })
+        return (collapsedProperties, collapsedUnreadable)
+    }
+
+    /// The last value for every key, in the order of those values.
+    private static func keepingLast<T>(_ values: [T], key: (T) -> String) -> [T] {
+        var seen: Set<String> = []
+        var kept: [T] = []
+
+        for value in values.reversed() where seen.insert(key(value)).inserted {
+            kept.append(value)
+        }
+
+        return kept.reversed()
     }
 
     /// The tree of a parsed config.
@@ -645,18 +727,19 @@ extension BarRenderItemModel {
     ///
     /// A value the draft changes wins: it is the value the user wrote. A
     /// value the draft cannot read, such as an expression, keeps the value
-    /// of the resolved config, and the warning says so.
+    /// of the resolved config, and the warning says so. A duplicate key
+    /// keeps its last value, as Lua does.
     func overlaying(draft: BarRenderDraftItem, warnings: inout [String]) -> BarRenderItemModel {
         var properties = properties
 
         for index in properties.indices {
             // A value the draft cannot read keeps the value of the
             // resolved config, and the pane says so.
-            if let unreadable = draft.unreadable.first(where: { $0.keyPath == properties[index].key }) {
+            if let unreadable = draft.unreadable.last(where: { $0.keyPath == properties[index].key }) {
                 warnings.append(PreviewWarning.draftValueUnreadable(unreadable, alias: alias))
                 continue
             }
-            guard let drafted = draft.properties.first(where: { $0.key == properties[index].key }) else { continue }
+            guard let drafted = draft.properties.last(where: { $0.key == properties[index].key }) else { continue }
             let value = PreviewValue.drafted(drafted.value, keyPath: properties[index].key)
             if value != properties[index].value {
                 properties[index] = BarRenderProperty(key: properties[index].key, value: value)
@@ -665,14 +748,18 @@ extension BarRenderItemModel {
 
         // The values the draft adds: the user typed them, so the preview
         // shows them.
-        for drafted in draft.properties where !properties.contains(where: { $0.key == drafted.key }) {
+        for (offset, drafted) in draft.properties.enumerated()
+            where draft.properties.lastIndex(where: { $0.key == drafted.key }) == offset
+                  && !properties.contains(where: { $0.key == drafted.key }) {
             properties.append(BarRenderProperty(key: drafted.key,
                                                 value: PreviewValue.drafted(drafted.value, keyPath: drafted.key)))
         }
 
         // A value the draft adds that the app cannot read is not shown
         // either, so the pane says so as well.
-        for unreadable in draft.unreadable where !properties.contains(where: { $0.key == unreadable.keyPath }) {
+        for (offset, unreadable) in draft.unreadable.enumerated()
+            where draft.unreadable.lastIndex(where: { $0.keyPath == unreadable.keyPath }) == offset
+                  && !properties.contains(where: { $0.key == unreadable.keyPath }) {
             warnings.append(PreviewWarning.draftValueUnreadable(unreadable, alias: alias))
         }
 

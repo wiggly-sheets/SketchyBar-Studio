@@ -1,8 +1,11 @@
 import Foundation
 
 struct ShellConfigScanner: ConfigSourceScanner {
+    // Shell single quotes have no escapes, so the single-quoted branch
+    // is `'[^']*'`: a backslash before the closing quote stays literal
+    // and never hides the key that follows the string.
     private static let assignmentRegex = try? NSRegularExpression(
-        pattern: #"(?:^|[ \t])([A-Za-z_][A-Za-z0-9_\.]*)=("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|(?:\\.|[^ \t\\])*)"#
+        pattern: #"(?:^|[ \t])([A-Za-z_][A-Za-z0-9_\.]*)=("(?:\\.|[^"\\])*"|'[^']*'|(?:\\.|[^ \t\\])*)"#
     )
 
     /// Keywords that declare a variable inside a function instead of setting
@@ -182,7 +185,7 @@ struct ShellConfigScanner: ConfigSourceScanner {
 
     /// Escapes a value for a single quoted string. Only the single quote
     /// itself needs escaping, everything else stays literal.
-    private static func escapeSingleQuoted(_ string: String) -> String {
+    static func escapeSingleQuoted(_ string: String) -> String {
         string.replacingOccurrences(of: "'", with: "'\\''")
     }
 
