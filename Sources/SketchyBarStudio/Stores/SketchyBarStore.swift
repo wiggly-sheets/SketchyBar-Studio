@@ -688,28 +688,25 @@ final class SketchyBarStore: ObservableObject {
     /// the call shares its timeout, its SIGKILL escalation and its pipe
     /// draining instead of a process of its own here.
     ///
-    /// The status words stay the ones the store showed before it
-    /// delegated: a refusal the runner already words as a
-    /// `sketchybar --reload ...` sentence (the timeout and the exit
-    /// code) passes through, and the two failures the runner words as
-    /// sentences of its own (the missing binary and the binary that
-    /// would not start) take the old wording again. Any other refusal,
-    /// a `[!]` of the daemon above all, is shown after the old
-    /// `Could not run ...` prefix.
+    /// The status words are the ones the store showed before it delegated,
+    /// now formatted from the kind of the failure: the timeout and exit
+    /// code sentences word this call, and every other failure is shown
+    /// after the `Could not run ...` prefix.
     nonisolated private static func runSketchyBarReload(using runner: LiveBarRunning) -> String {
         let result = runner.run(LiveBarCommand(arguments: ["--reload"]))
-        guard let failure = result.failure else { return "SketchyBar reloaded." }
-        if failure == "The SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again." {
+        guard let failure = result.failureKind else { return "SketchyBar reloaded." }
+        switch failure {
+        case .binaryMissing:
             return "Could not run sketchybar --reload: the SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again."
+        case .launchFailed(let reason):
+            return "Could not run sketchybar --reload: \(reason)"
+        case .timedOut(let seconds):
+            return "sketchybar --reload did not finish within \(Int(seconds)) seconds and was stopped."
+        case .exited(let code):
+            return "sketchybar --reload exited with code \(code)."
+        case .daemon(let reason):
+            return "Could not run sketchybar --reload: \(reason)"
         }
-        let launchFailurePrefix = "The binary of SketchyBar could not be run: "
-        if failure.hasPrefix(launchFailurePrefix) {
-            return "Could not run sketchybar --reload: \(failure.dropFirst(launchFailurePrefix.count))"
-        }
-        if failure.hasPrefix("sketchybar --reload ") {
-            return failure
-        }
-        return "Could not run sketchybar --reload: \(failure)"
     }
 
     /// Two paths point at the same folder when they resolve to the same

@@ -247,31 +247,6 @@ struct StoreDependencyService {
 
 }
 
-/// A thread-safe box for the output of a command.
-///
-/// The readers run on two queues. A command that stops and leaves a child
-/// holding the pipe open must not make the caller read a value the reader
-/// is still writing, and the caller must not wait forever for the drain.
-private final class CommandDataBox {
-    private let lock = NSLock()
-    private var data = Data()
-    private var finished = false
-
-    func finish(_ value: Data) {
-        lock.lock()
-        data = value
-        finished = true
-        lock.unlock()
-    }
-
-    /// The data when the reader finished, otherwise nil.
-    func value() -> Data? {
-        lock.lock()
-        defer { lock.unlock() }
-        return finished ? data : nil
-    }
-}
-
 /// Default command runner that execs the system shell binaries.
 struct RealCommandRunner: CommandRunner, Sendable {
     func run(_ command: String, _ args: [String]) async -> CommandOutcome {
@@ -285,68 +260,21 @@ struct RealCommandRunner: CommandRunner, Sendable {
     /// Blocking variant used for the synchronous presence probes and the
     /// fallback install path when no streaming runner is injected.
     ///
-    /// The pipes are drained on two background queues while the process
-    /// runs. Reading them only after `waitUntilExit` deadlocks as soon as a
-    /// child writes more than a pipe buffer, which `brew install` does.
-    /// A command that runs past the timeout is terminated, so a stuck
-    /// dependency install cannot block the app for good.
+    /// The shared `ProcessRunner` drains the pipes while the command runs
+    /// and stops a command that runs past the timeout, so a stuck
+    /// dependency install cannot block the app for good. A launch failure
+    /// comes back as status -1 with the error as the stderr, as before.
     func runBlocking(_ command: String, _ args: [String], timeout: TimeInterval = 900) -> CommandOutcome {
-        let process = Process()
-        if let url = StoreDependencyService.binURL(for: command) {
-            process.executableURL = url
-        } else {
-            process.executableURL = URL(fileURLWithPath: command)
-        }
-        process.arguments = args
-        let stdout = Pipe()
-        let stderr = Pipe()
-        process.standardOutput = stdout
-        process.standardError = stderr
-        do {
-            try process.run()
-        } catch {
-            return CommandOutcome(status: -1, stdout: "", stderr: error.localizedDescription)
-        }
-
-        let group = DispatchGroup()
-        let outBox = CommandDataBox()
-        let errBox = CommandDataBox()
-        group.enter()
-        DispatchQueue.global().async {
-            outBox.finish(stdout.fileHandleForReading.readDataToEndOfFile())
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global().async {
-            errBox.finish(stderr.fileHandleForReading.readDataToEndOfFile())
-            group.leave()
-        }
-
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning, Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        if process.isRunning {
-            process.terminate()
-            Thread.sleep(forTimeInterval: 0.5)
-            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
-        }
-        process.waitUntilExit()
-        // The drain is bounded: a child that the command left behind can
-        // hold the pipe open, and the app must not wait for it forever.
-        let drained = group.wait(timeout: .now() + 2) == .success
-        let out = outBox.value() ?? Data()
-        let err = errBox.value() ?? Data()
-
-        let timedOut = Date() >= deadline && process.terminationStatus != 0
-        var stderrText = String(decoding: err, as: UTF8.self)
-        if timedOut {
+        let executable = StoreDependencyService.binURL(for: command) ?? URL(fileURLWithPath: command)
+        let outcome = ProcessRunner.run(executable: executable, arguments: args, timeout: timeout)
+        var stderrText = String(decoding: outcome.stderr, as: UTF8.self)
+        if outcome.timedOut {
             stderrText += "\nThe command did not finish within \(Int(timeout)) seconds."
-        } else if !drained {
+        } else if !outcome.drained {
             stderrText += "\nThe command left a child process holding its output open."
         }
-        return CommandOutcome(status: process.terminationStatus,
-                              stdout: String(decoding: out, as: UTF8.self),
+        return CommandOutcome(status: outcome.status,
+                              stdout: String(decoding: outcome.stdout, as: UTF8.self),
                               stderr: stderrText)
     }
 }

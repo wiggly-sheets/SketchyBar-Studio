@@ -307,4 +307,48 @@ final class StoreDependencyServiceTests: XCTestCase {
 
         XCTAssertNil(model.resolveCandidate)
     }
+
+    // MARK: - Shared process runner
+
+    func testSharedRunnerReturnsStatusAndBothPipes() {
+        let outcome = ProcessRunner.run(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "printf out; printf err >&2; exit 3"],
+            timeout: 10
+        )
+        XCTAssertEqual(outcome.status, 3)
+        XCTAssertEqual(String(decoding: outcome.stdout, as: UTF8.self), "out")
+        XCTAssertEqual(String(decoding: outcome.stderr, as: UTF8.self), "err")
+        XCTAssertFalse(outcome.timedOut)
+        XCTAssertTrue(outcome.drained)
+        XCTAssertNil(outcome.launchError)
+    }
+
+    func testSharedRunnerStopsAProcessPastItsTimeout() {
+        let outcome = ProcessRunner.run(
+            executable: URL(fileURLWithPath: "/bin/sleep"),
+            arguments: ["10"],
+            timeout: 0.2
+        )
+        XCTAssertTrue(outcome.timedOut)
+        XCTAssertTrue(outcome.drained)
+        XCTAssertNil(outcome.launchError)
+    }
+
+    func testSharedRunnerReportsALaunchFailure() {
+        let outcome = ProcessRunner.run(
+            executable: URL(fileURLWithPath: "/nonexistent/sketchybar-studio-test"),
+            arguments: [],
+            timeout: 10
+        )
+        XCTAssertEqual(outcome.status, -1)
+        XCTAssertNotNil(outcome.launchError)
+        XCTAssertFalse(outcome.timedOut)
+    }
+
+    func testRealCommandRunnerWordsATimeoutInTheOldSentence() {
+        let outcome = RealCommandRunner().runBlocking("/bin/sleep", ["10"], timeout: 0.5)
+        XCTAssertTrue(outcome.stderr.contains("The command did not finish within"),
+                      outcome.stderr)
+    }
 }

@@ -153,6 +153,10 @@ struct StoreClient {
     static let maxExtractedBytes = 200 * 1024 * 1024
     static let maxReadmeBytes = 256 * 1024
 
+    /// The time one run of tar may take before it is stopped. The archive
+    /// is capped at 20 MB, so this is generous and still bounds a hung tar.
+    static let tarTimeout: TimeInterval = 120
+
     private final class ReadmeCache {
         private let lock = NSLock()
         private var results: [String: StoreReadmeResult] = [:]
@@ -425,34 +429,29 @@ struct StoreClient {
     }
 
     private func runTar(_ arguments: [String], workingDirectory: URL) throws -> String {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = arguments
-        process.currentDirectoryURL = workingDirectory
-
-        let stdout = Pipe()
-        let stderrURL = workingDirectory.appendingPathComponent("tar-stderr-\(UUID().uuidString).txt")
-        _ = fileManager.createFile(atPath: stderrURL.path, contents: nil)
-        guard let stderr = FileHandle(forWritingAtPath: stderrURL.path) else {
-            throw StoreError.unsafeArchive("cannot read the tar output")
+        let outcome = ProcessRunner.run(
+            executable: URL(fileURLWithPath: "/usr/bin/tar"),
+            arguments: arguments,
+            workingDirectory: workingDirectory,
+            timeout: Self.tarTimeout
+        )
+        if let launchError = outcome.launchError {
+            throw StoreError.unsafeArchive("tar did not start: \(launchError)")
         }
-        defer { try? stderr.close() }
-        process.standardOutput = stdout
-        process.standardError = stderr
-
-        do {
-            try process.run()
-        } catch {
-            throw StoreError.unsafeArchive("tar did not start: \(error.localizedDescription)")
+        let errorText = String(decoding: outcome.stderr, as: UTF8.self)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if outcome.timedOut {
+            let reason = errorText.isEmpty
+                ? "The command did not finish within \(Int(Self.tarTimeout)) seconds."
+                : "\(errorText)\nThe command did not finish within \(Int(Self.tarTimeout)) seconds."
+            throw StoreError.unsafeArchive("tar failed: \(reason)")
         }
-        let output = stdout.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        try? stderr.synchronize()
-        let errorText = (try? String(contentsOf: stderrURL, encoding: .utf8)) ?? ""
-
-        guard process.terminationStatus == 0 else {
-            throw StoreError.unsafeArchive("tar failed: \(errorText.trimmingCharacters(in: .whitespacesAndNewlines))")
+        guard outcome.drained else {
+            throw StoreError.unsafeArchive("tar failed: \(errorText.isEmpty ? "the output did not finish" : errorText)")
         }
-        return String(decoding: output, as: UTF8.self)
+        guard outcome.status == 0 else {
+            throw StoreError.unsafeArchive("tar failed: \(errorText)")
+        }
+        return String(decoding: outcome.stdout, as: UTF8.self)
     }
 }

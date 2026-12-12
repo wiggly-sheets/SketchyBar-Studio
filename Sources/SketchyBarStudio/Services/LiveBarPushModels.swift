@@ -156,20 +156,63 @@ struct LiveBarCommand: Equatable, Sendable {
     }
 }
 
+/// How a call of the binary of the daemon failed, when it failed.
+///
+/// The store formats its status from the kind, so it never rebuilds the
+/// meaning of a failure from a sentence.
+enum LiveBarCommandFailure: Equatable, Sendable {
+    /// The binary of SketchyBar is not on this machine.
+    case binaryMissing
+    /// The binary exists, but the process would not start.
+    case launchFailed(String)
+    /// The call ran past its timeout and was stopped.
+    case timedOut(seconds: TimeInterval)
+    /// The call ended with a nonzero code and no refusal of the daemon.
+    case exited(code: Int32)
+    /// A refusal of the daemon, as the payload text after `[!]` does say.
+    case daemon(String)
+}
+
 /// The answer of the daemon to a call.
 struct LiveBarCommandResult: Equatable {
     /// Everything the daemon wrote.
     let output: String
-    /// The refusal of the daemon, when it refused.
+    /// How the call failed, when it failed.
+    let failureKind: LiveBarCommandFailure?
+
+    /// The failure as one sentence, for callers that only show it.
     ///
     /// The daemon writes a refusal as `[!] …` after a timestamp
     /// (`src/misc/helpers.h:83-103`), and the client hands it back with
-    /// the exit code of a success, so the text is what says it.
-    let failure: String?
+    /// the exit code of a success, so the text is what says it. The
+    /// timeout and exit code sentences carry no call here: the caller
+    /// knows the call it made when it words the sentence for the user.
+    var failure: String? {
+        guard let failureKind else { return nil }
+        switch failureKind {
+        case .binaryMissing:
+            return "The SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again."
+        case .launchFailed(let reason):
+            return "The binary of SketchyBar could not be run: \(reason)"
+        case .timedOut(let seconds):
+            return "did not finish within \(Int(seconds)) seconds and was stopped."
+        case .exited(let code):
+            return "exited with code \(code)."
+        case .daemon(let reason):
+            return reason
+        }
+    }
 
-    init(output: String, failure: String? = nil) {
+    init(output: String, failureKind: LiveBarCommandFailure? = nil) {
         self.output = output
-        self.failure = failure
+        self.failureKind = failureKind
+    }
+
+    /// A refusal handed in as plain text is a refusal of the daemon:
+    /// test fakes hold only the text the daemon said.
+    init(output: String, failure: String?) {
+        self.output = output
+        self.failureKind = failure.map(LiveBarCommandFailure.daemon)
     }
 
     /// The refusal of a text of the daemon, when the text holds one.
