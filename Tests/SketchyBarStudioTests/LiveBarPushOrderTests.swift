@@ -341,7 +341,9 @@ final class LiveBarPushOrderTests: XCTestCase {
             warnings: []
         )
 
-        let runner = FailOnceQueryRunner(values: ["clock": ["label.value": "09:00", "icon.value": "SF:Red"]])
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "09:00", "icon.value": "SF:Red"]]
+        runner.failFirstQueryFor = ["clock"]
         let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
 
         let first = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
@@ -386,36 +388,6 @@ final class LiveBarPushOrderTests: XCTestCase {
                       "the dynamic-only set resolves but yields no previewable item, so it warns")
         XCTAssertEqual(plan.items.map(\.alias), ["clock", "battery"],
                        "the run of c.sh contributes no item")
-    }
-
-    /// A runner whose first query of the clock fails and whose later
-    /// queries answer, so a fail-then-succeed run inside one push can
-    /// be held.
-    private final class FailOnceQueryRunner: LiveBarRunning {
-        var values: [String: [String: String]]
-        var calls: [LiveBarCommand] = []
-        var queries: [String] = []
-        private var failedClockQuery = false
-
-        init(values: [String: [String: String]]) {
-            self.values = values
-        }
-
-        func daemonIsRunning() -> Bool { true }
-
-        func liveValues(of alias: String) -> [String: String]? {
-            queries.append(alias)
-            if alias == "clock", !failedClockQuery {
-                failedClockQuery = true
-                return nil
-            }
-            return values[alias]
-        }
-
-        func run(_ command: LiveBarCommand) -> LiveBarCommandResult {
-            calls.append(command)
-            return LiveBarCommandResult(output: "")
-        }
     }
 
     /// Applies the calls the runner received to the values it holds, the

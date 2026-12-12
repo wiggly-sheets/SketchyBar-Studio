@@ -19,6 +19,16 @@ final class FakeRunner: LiveBarRunning, @unchecked Sendable {
     var refusedAliases: Set<String> = []
     /// True when the daemon answers.
     var isRunning = true
+    /// The result every call gets, when the runner holds one.
+    ///
+    /// A test hands the runner the answer of a call such as `--reload`,
+    /// so the refusal of the daemon can be held without a daemon.
+    var cannedResult: LiveBarCommandResult?
+    /// The aliases whose first query fails.
+    ///
+    /// The later queries of the alias answer with the live values, so a
+    /// fail-then-succeed run inside one push can be held.
+    var failFirstQueryFor: Set<String> = []
     /// The calls the runner received, safe to read from the test while a
     /// push runs in the background.
     var calls: [LiveBarCommand] {
@@ -51,6 +61,8 @@ final class FakeRunner: LiveBarRunning, @unchecked Sendable {
     private var askedItems: [String] = []
     /// The number of queries that have answered.
     private var answers = 0
+    /// The aliases whose first query has failed.
+    private var failedFirstQueries: Set<String> = []
     /// The lock of the runner: a push runs in the background.
     private let lock = NSLock()
 
@@ -89,7 +101,10 @@ final class FakeRunner: LiveBarRunning, @unchecked Sendable {
         let reply = replies[alias]
         let known = values[alias]
         answers += 1
+        let failsFirstQuery = failFirstQueryFor.contains(alias) && !failedFirstQueries.contains(alias)
+        if failsFirstQuery { failedFirstQueries.insert(alias) }
         lock.unlock()
+        if failsFirstQuery { return nil }
         if let reply {
             let parsed = LiveBarQuery.values(in: reply)
             return parsed.isEmpty ? nil : parsed
@@ -109,6 +124,9 @@ final class FakeRunner: LiveBarRunning, @unchecked Sendable {
 
         lock.lock()
         defer { lock.unlock() }
+        if let cannedResult {
+            return cannedResult
+        }
         guard command.arguments.first == "--set", command.arguments.count > 1 else {
             return LiveBarCommandResult(output: "")
         }

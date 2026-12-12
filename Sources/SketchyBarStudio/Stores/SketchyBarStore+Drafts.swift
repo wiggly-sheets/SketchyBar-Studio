@@ -1,14 +1,17 @@
 import Foundation
 
 extension SketchyBarStore {
+    /// The status when the value of a draft is gone.
+    static let missingValueStatusMessage = "That value no longer exists — reload the file to pick up changes."
+
     @discardableResult
     func update(valueID: LuaEditableValue.ID, draftValue: String) -> Bool {
         guard let location = valueIndex[valueID] else {
-            statusMessage = "That value no longer exists — reload the file to pick up changes."
+            statusMessage = Self.missingValueStatusMessage
             return false
         }
         guard let previous = value(at: location)?.draftValue else {
-            statusMessage = "That value no longer exists — reload the file to pick up changes."
+            statusMessage = Self.missingValueStatusMessage
             return false
         }
         guard applyDraft(valueID: valueID, draftValue: draftValue) else { return false }
@@ -37,7 +40,7 @@ extension SketchyBarStore {
     @discardableResult
     private func applyDraft(valueID: LuaEditableValue.ID, draftValue: String) -> Bool {
         guard let location = valueIndex[valueID] else {
-            statusMessage = "That value no longer exists — reload the file to pick up changes."
+            statusMessage = Self.missingValueStatusMessage
             return false
         }
         guard sessions[location.fileID]?.hasRawDraft != true else {
@@ -45,7 +48,7 @@ extension SketchyBarStore {
             return false
         }
         guard var session = sessions[location.fileID], value(at: location) != nil else {
-            statusMessage = "That value no longer exists — reload the file to pick up changes."
+            statusMessage = Self.missingValueStatusMessage
             return false
         }
         var values = session.file.values
