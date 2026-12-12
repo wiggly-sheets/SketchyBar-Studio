@@ -173,7 +173,10 @@ enum LiveBarService {
     /// A file may declare several items, so the push is per declared item
     /// and never per file. A script is never pushed, the position of an
     /// item is never pushed, and a property whose live value cannot be
-    /// read back is not pushed either.
+    /// read back is not pushed either. A merged declaration can hold one
+    /// key more than once: only the last value of a property is kept, so
+    /// an earlier value is never pushed when the last one already
+    /// matches the live bar.
     static func liveItems(of plan: BarRenderPlan) -> (items: [LiveBarItem], notes: [String]) {
         var items: [LiveBarItem] = []
         var notes: [String] = []
@@ -217,6 +220,7 @@ enum LiveBarService {
                 }
                 properties.append(LiveBarProperty(key: property.key, value: property.value))
             }
+            properties = keepingLast(properties, path: { livePath(of: $0) })
             guard !properties.isEmpty else { continue }
             items.append(LiveBarItem(alias: item.alias, properties: properties))
         }
@@ -637,6 +641,25 @@ enum LiveBarService {
         }
         outcome.pushedProperties += changed.count
         return outcome
+    }
+
+    /// The last property for every live path, in the order of those
+    /// properties.
+    ///
+    /// The properties of one item can hold one key more than once when
+    /// declarations are merged. The daemon keeps the last value it is
+    /// pushed, so only the last declaration of a property is kept:
+    /// with the live bar already at the last value, no earlier value
+    /// of the property is pushed.
+    private static func keepingLast(_ properties: [LiveBarProperty],
+                                    path: (String) -> String?) -> [LiveBarProperty] {
+        var seen: Set<String> = []
+        var kept: [LiveBarProperty] = []
+        for property in properties.reversed() {
+            guard let path = path(property.key), seen.insert(path).inserted else { continue }
+            kept.append(property)
+        }
+        return kept.reversed()
     }
 
     /// The values of an item, keyed by the name of the property.
