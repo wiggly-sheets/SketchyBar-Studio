@@ -38,4 +38,69 @@ final class SourceRegionsTests: XCTestCase {
         // and the next key.
         XCTAssertTrue(regions.contains { $0.start == quoteStart && $0.end == drawingStart - 2 })
     }
+
+    func testShellMultiLineDoubleQuotedRegionCoversContinuationLine() {
+        let source = "LABEL=\"one\nDRAWING=inside\n\"\nDRAWING=on\n"
+
+        let regions = SourceRegions.shellIgnoredRegions(in: source)
+
+        let quoteStart = source.distance(
+            from: source.startIndex,
+            to: source.firstIndex(of: "\"")!
+        )
+        let insideStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "DRAWING=inside")!.lowerBound
+        )
+        let afterStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "DRAWING=on")!.lowerBound
+        )
+        // One region runs from the opening quote to the closing quote on
+        // the third line, so the key on the continuation line is text.
+        XCTAssertTrue(regions.contains { $0.start == quoteStart && insideStart > $0.start && insideStart < $0.end })
+        XCTAssertTrue(regions.contains { $0.intersects(insideStart, insideStart + 1) })
+        XCTAssertFalse(regions.contains { $0.intersects(afterStart, afterStart + 1) })
+    }
+
+    func testShellMultiLineSingleQuotedRegionCoversContinuationLine() {
+        let source = "LABEL='one\nDRAWING=inside'\nDRAWING=on\n"
+
+        let regions = SourceRegions.shellIgnoredRegions(in: source)
+
+        let quoteStart = source.distance(
+            from: source.startIndex,
+            to: source.firstIndex(of: "'")!
+        )
+        let insideStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "DRAWING=inside")!.lowerBound
+        )
+        let afterStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "DRAWING=on")!.lowerBound
+        )
+        XCTAssertTrue(regions.contains { $0.start == quoteStart && insideStart > $0.start && insideStart < $0.end })
+        XCTAssertTrue(regions.contains { $0.intersects(insideStart, insideStart + 1) })
+        XCTAssertFalse(regions.contains { $0.intersects(afterStart, afterStart + 1) })
+    }
+
+    func testLuaCodeRegionCoversContinuationLineOfMultiLineString() {
+        // The Lua walk scans the whole text, so a quoted string keeps
+        // its region across lines and a key inside it is text.
+        let source = "label = \"one\ndrawing = inside\n\", drawing = true\n"
+
+        let regions = SourceRegions.luaCodeRegions(in: source)
+
+        let insideStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "drawing = inside")!.lowerBound
+        )
+        let afterStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "drawing = true")!.lowerBound
+        )
+        XCTAssertTrue(regions.contains { $0.intersects(insideStart, insideStart + 1) })
+        XCTAssertFalse(regions.contains { $0.intersects(afterStart, afterStart + 1) })
+    }
 }

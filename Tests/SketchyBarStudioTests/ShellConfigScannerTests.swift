@@ -15,4 +15,43 @@ final class ShellConfigScannerTests: XCTestCase {
         // A boolean option is shown in its canonical form, as the Lua scanner does.
         XCTAssertEqual(values.last?.draftValue, "true")
     }
+
+    func testShellScannerIgnoresKeyInsideMultiLineDoubleQuotedString() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellScannerTests", on: self)
+        let fileURL = root.appendingPathComponent("multiline-double-quoted.sh")
+        try writeTestFile("LABEL=\"one\nDRAWING=inside\n\"\nDRAWING=on\n", to: fileURL)
+
+        let values = ShellConfigScanner().scan(fileURL: fileURL)
+
+        // The DRAWING on the continuation line is text inside the
+        // string, so only the real key after the closing quote is
+        // offered.
+        let drawings = values.filter { $0.keyPath == "DRAWING" }
+        XCTAssertEqual(values.map(\.keyPath), ["LABEL", "DRAWING"])
+        XCTAssertEqual(drawings.count, 1)
+        XCTAssertEqual(drawings.first?.draftValue, "true")
+    }
+
+    func testShellScannerIgnoresKeyInsideMultiLineSingleQuotedString() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellScannerTests", on: self)
+        let fileURL = root.appendingPathComponent("multiline-single-quoted.sh")
+        try writeTestFile("LABEL='one\nDRAWING=inside'\nDRAWING=on\n", to: fileURL)
+
+        let values = ShellConfigScanner().scan(fileURL: fileURL)
+
+        let drawings = values.filter { $0.keyPath == "DRAWING" }
+        XCTAssertEqual(values.map(\.keyPath), ["LABEL", "DRAWING"])
+        XCTAssertEqual(drawings.count, 1)
+        XCTAssertEqual(drawings.first?.draftValue, "true")
+    }
+
+    func testShellScannerSeesKeyAfterClosingQuoteOnSameLine() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellScannerTests", on: self)
+        let fileURL = root.appendingPathComponent("after-closing-quote.sh")
+        try writeTestFile("LABEL=\"one\ninside\" DRAWING=on\n", to: fileURL)
+
+        let values = ShellConfigScanner().scan(fileURL: fileURL)
+
+        XCTAssertEqual(values.map(\.keyPath), ["LABEL", "DRAWING"])
+    }
 }

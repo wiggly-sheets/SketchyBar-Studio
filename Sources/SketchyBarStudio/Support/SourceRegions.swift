@@ -73,60 +73,102 @@ enum SourceRegions {
         return regions
     }
 
-    /// Shell comments (`#`) and heredoc bodies.
+    /// Shell comments (`#`), quoted strings and heredoc bodies.
+    ///
+    /// The walk runs over the whole text, not one line at a time, so a
+    /// quoted string that spans lines keeps its quote state: every
+    /// continuation line stays inside the quoted region and a
+    /// `key=value` there is text, not an assignment. A quoted string is
+    /// not code, and the scanner checks the start of the key, so
+    /// `key="value"` stays editable while a `key=value` that is only
+    /// text inside a string does not. The shell walk applies, so a
+    /// backslash inside single quotes stays literal and the string
+    /// ends at the next single quote.
     static func shellIgnoredRegions(in source: String) -> [Region] {
         let characters = Array(source)
         var regions: [Region] = []
         var index = 0
+        // The heredoc queued on the current line. Its body starts at
+        // the newline, so the rest of the line is walked as code first.
+        var pendingHeredoc: Heredoc?
+        var pendingBodyStart = 0
 
         while index < characters.count {
-            let lineEnd = indexOfLineEnd(characters, from: index)
-            let line = Array(characters[index..<lineEnd])
-            let commentStart = shellCommentStart(line)
-            let heredoc = shellHeredocStart(line)
+            let character = characters[index]
 
-            // A quoted string is not code. The scanner checks the start of
-            // the key, so `key="value"` stays editable while a `key=value`
-            // that is only text inside a string does not. The shell walk
-            // applies, so a backslash inside single quotes stays literal
-            // and the string ends at the next single quote.
-            var quoteIndex = 0
-            while quoteIndex < line.count {
-                let character = line[quoteIndex]
-                if character == "\"" || character == "'" {
-                    let end = QuotedStringScanner.endOfShellQuotedString(line, from: quoteIndex, quote: character)
-                    regions.append(Region(start: index + quoteIndex, end: index + end))
-                    quoteIndex = end
-                } else {
-                    quoteIndex += 1
+            if character == "\n" {
+                if let heredoc = pendingHeredoc {
+                    pendingHeredoc = nil
+                    if let terminatorEnd = indexOfHeredocTerminator(
+                        characters,
+                        from: pendingBodyStart,
+                        delimiter: heredoc.delimiter,
+                        stripTabs: heredoc.stripTabs
+                    ) {
+                        regions.append(Region(start: pendingBodyStart, end: terminatorEnd))
+                        index = terminatorEnd
+                    } else {
+                        // The terminator is missing, so the body is unknown.
+                        // The region stays empty instead of hiding the rest of
+                        // the file.
+                        regions.append(Region(start: pendingBodyStart, end: pendingBodyStart))
+                        index = pendingBodyStart
+                    }
+                    continue
                 }
-            }
-
-            if let commentStart {
-                regions.append(Region(start: index + commentStart, end: lineEnd))
-            }
-
-            if let heredoc {
-                let bodyStart = lineEnd + 1
-                if let terminatorEnd = indexOfHeredocTerminator(
-                    characters,
-                    from: bodyStart,
-                    delimiter: heredoc.delimiter,
-                    stripTabs: heredoc.stripTabs
-                ) {
-                    regions.append(Region(start: bodyStart, end: terminatorEnd))
-                    index = terminatorEnd
-                } else {
-                    // The terminator is missing, so the body is unknown.
-                    // The region stays empty instead of hiding the rest of
-                    // the file.
-                    regions.append(Region(start: bodyStart, end: bodyStart))
-                    index = lineEnd + 1
-                }
+                index += 1
                 continue
             }
 
-            index = lineEnd + 1
+            if character == "\"" || character == "'" {
+                let end = QuotedStringScanner.endOfShellQuotedString(characters, from: index, quote: character)
+                regions.append(Region(start: index, end: end))
+                index = end
+                continue
+            }
+
+            // A `#` outside quotes starts a comment when it begins a
+            // new word.
+            if character == "#" {
+                let previous: Character? = index > 0 ? characters[index - 1] : nil
+                if previous == nil || previous!.isWhitespace || previous == "\"" || previous == "'" {
+                    let end = indexOfLineEnd(characters, from: index)
+                    regions.append(Region(start: index, end: end))
+                    index = end
+                    continue
+                }
+            }
+
+            if character == "<", index + 1 < characters.count, characters[index + 1] == "<" {
+                if index + 2 < characters.count, characters[index + 2] == "<" {
+                    index += 3
+                    continue
+                }
+                // A heredoc starts a word: the `<<` is preceded by
+                // whitespace or it begins the line. One heredoc per
+                // line.
+                let previous: Character? = index > 0 ? characters[index - 1] : nil
+                guard pendingHeredoc == nil, previous == nil || previous!.isWhitespace else {
+                    index += 2
+                    continue
+                }
+                let lineEnd = indexOfLineEnd(characters, from: index)
+                if let heredoc = parseHeredoc(characters, from: index + 2, lineEnd: lineEnd) {
+                    pendingHeredoc = heredoc
+                    pendingBodyStart = lineEnd + 1
+                    index = heredoc.endIndex
+                    continue
+                }
+                index += 2
+                continue
+            }
+
+            index += 1
+        }
+
+        if pendingHeredoc != nil {
+            // The file ends on the heredoc line, so there is no body.
+            regions.append(Region(start: pendingBodyStart, end: pendingBodyStart))
         }
 
         return regions
@@ -142,91 +184,33 @@ enum SourceRegions {
         return index
     }
 
-    /// A `#` outside quotes starts a comment when it begins a new word.
-    private static func shellCommentStart(_ line: [Character]) -> Int? {
-        var index = 0
-        while index < line.count {
-            let character = line[index]
-            if character == "\"" {
-                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "\"")
-                continue
-            }
-            if character == "'" {
-                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "'")
-                continue
-            }
-            if character == "#" {
-                let previous = index > 0 ? line[index - 1] : nil
-                if previous == nil || previous!.isWhitespace || previous == "\"" || previous == "'" {
-                    return index
-                }
-            }
-            index += 1
-        }
-        return nil
-    }
-
-    private static func shellHeredocStart(_ line: [Character]) -> Heredoc? {
-        var index = 0
-        while index < line.count {
-            let character = line[index]
-            if character == "\"" {
-                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "\"")
-                continue
-            }
-            if character == "'" {
-                index = QuotedStringScanner.endOfShellQuotedString(line, from: index, quote: "'")
-                continue
-            }
-            if character == "<", index + 1 < line.count, line[index + 1] == "<" {
-                if index + 2 < line.count, line[index + 2] == "<" {
-                    index += 3
-                    continue
-                }
-                // A heredoc starts a word: the `<<` is preceded by
-                // whitespace or it begins the line.
-                guard index == 0 || line[index - 1].isWhitespace else {
-                    index += 2
-                    continue
-                }
-                if let heredoc = parseHeredoc(line, from: index + 2) {
-                    return heredoc
-                }
-                index += 2
-                continue
-            }
-            index += 1
-        }
-        return nil
-    }
-
-    private static func parseHeredoc(_ line: [Character], from start: Int) -> Heredoc? {
+    private static func parseHeredoc(_ characters: [Character], from start: Int, lineEnd: Int) -> Heredoc? {
         var index = start
         var stripTabs = false
-        if index < line.count, line[index] == "-" {
+        if index < lineEnd, characters[index] == "-" {
             stripTabs = true
             index += 1
         }
-        while index < line.count, line[index].isWhitespace {
+        while index < lineEnd, characters[index].isWhitespace {
             index += 1
         }
 
         var delimiter = ""
         var isQuoted = false
-        if index < line.count, line[index] == "\"" || line[index] == "'" {
+        if index < lineEnd, characters[index] == "\"" || characters[index] == "'" {
             isQuoted = true
-            let quote = line[index]
+            let quote = characters[index]
             index += 1
-            while index < line.count, line[index] != quote {
-                delimiter.append(line[index])
+            while index < lineEnd, characters[index] != quote {
+                delimiter.append(characters[index])
                 index += 1
             }
-            if index < line.count {
+            if index < lineEnd {
                 index += 1
             }
         } else {
-            while index < line.count, !line[index].isWhitespace {
-                delimiter.append(line[index])
+            while index < lineEnd, !characters[index].isWhitespace {
+                delimiter.append(characters[index])
                 index += 1
             }
         }
