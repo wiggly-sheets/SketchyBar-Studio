@@ -242,4 +242,43 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertEqual(session.sourceContents, "width = 12\n")
         XCTAssertFalse(session.hasRawDraft)
     }
+
+    func testExtensionlessLuaSnapshotRefusesAnInvalidLuaEscape() {
+        let luaValue = LuaEditableValue(
+            id: "sketchybarrc:2:label:8",
+            fileURL: URL(fileURLWithPath: "/tmp/sketchybarrc"),
+            keyPath: "label",
+            lineNumber: 2,
+            kind: .string,
+            originalValue: "a",
+            draftValue: "C:\\Users",
+            suggestedValues: [],
+            valueStartOffset: 8,
+            valueEndOffset: 11,
+            sourceSnapshot: "require(\"items/clock\")\nlabel = \"a\"\n"
+        )
+        XCTAssertFalse(SketchyBarValueRules.canSerializeDraft(luaValue),
+                       "an invalid Lua escape in an extensionless Lua rc is refused")
+
+        var escaped = luaValue
+        escaped.draftValue = "C:\\\\Users"
+        XCTAssertTrue(SketchyBarValueRules.canSerializeDraft(escaped),
+                      "an escaped backslash stays writable")
+
+        let shellValue = LuaEditableValue(
+            id: "config.sh:2:LABEL:8",
+            fileURL: URL(fileURLWithPath: "/tmp/config.sh"),
+            keyPath: "LABEL",
+            lineNumber: 2,
+            kind: .string,
+            originalValue: "a",
+            draftValue: "C:\\Users",
+            suggestedValues: [],
+            valueStartOffset: 8,
+            valueEndOffset: 11,
+            sourceSnapshot: "#!/bin/sh\nLABEL=a\n"
+        )
+        XCTAssertTrue(SketchyBarValueRules.canSerializeDraft(shellValue),
+                      "a shell file keeps the backslash")
+    }
 }

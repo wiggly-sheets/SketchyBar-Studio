@@ -198,7 +198,8 @@ enum SketchyBarValueRules {
         switch value.kind {
         case .string:
             guard !containsLineBreak(value.draftValue) else { return false }
-            if value.fileURL.pathExtension.lowercased() == "lua" {
+            if LuaSourceDetection.isLuaFile(at: value.fileURL,
+                                               contents: LoaderLine.normalizedLineEndings(in: value.sourceSnapshot)) {
                 // The Lua scanner keeps the backslashes of the file and only
                 // escapes the delimiter. A draft with an escape Lua cannot
                 // read would make the whole file unloadable, so it is

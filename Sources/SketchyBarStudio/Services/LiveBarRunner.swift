@@ -46,11 +46,23 @@ struct SketchyBarRunner: LiveBarRunning {
         // The app runs from Finder, where PATH does not hold the Homebrew
         // directories, so the binary is resolved explicitly before it runs.
         let outcome = ProcessRunner.run(executable: binary, arguments: command.arguments, timeout: Self.timeout)
+        return Self.result(from: outcome)
+    }
+
+    /// The result of a call, read from the outcome of its process.
+    ///
+    /// A call whose output was not drained is a failure, not a success:
+    /// a child that holds a pipe open can hide the refusal of the daemon
+    /// in the output that never arrived.
+    static func result(from outcome: ProcessRunOutcome) -> LiveBarCommandResult {
         if let launchError = outcome.launchError {
             return LiveBarCommandResult(output: "", failureKind: .launchFailed(launchError))
         }
         if outcome.timedOut {
             return LiveBarCommandResult(output: "", failureKind: .timedOut(seconds: Self.timeout))
+        }
+        if !outcome.drained {
+            return LiveBarCommandResult(output: "", failureKind: .daemon("the output of the call did not finish"))
         }
 
         let text = String(data: outcome.stdout, encoding: .utf8) ?? ""

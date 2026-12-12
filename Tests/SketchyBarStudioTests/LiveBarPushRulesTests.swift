@@ -59,6 +59,54 @@ final class LiveBarPushRulesTests: XCTestCase {
         XCTAssertEqual(call.arguments, ["--bar", "drawing=true"])
     }
 
+    /// A property of the bar can repeat when the values of several files
+    /// concatenate: only its last value is kept, so an earlier value is
+    /// never pushed when the last one already matches the live bar.
+    func testARepeatedBarPropertyKeepsOnlyItsLastValue() throws {
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [
+                BarRenderProperty(key: "drawing", value: "true"),
+                BarRenderProperty(key: "drawing", value: "false"),
+                BarRenderProperty(key: "blur_radius", value: "10"),
+                BarRenderProperty(key: "blur_radius", value: "20"),
+                BarRenderProperty(key: "height", value: "30"),
+                BarRenderProperty(key: "height", value: "40")
+            ],
+            items: [],
+            warnings: []
+        )
+
+        XCTAssertEqual(LiveBarService.liveBarProperties(of: plan).map(\.value), ["false", "20"])
+        XCTAssertEqual(LiveBarService.destructiveBarProperties(of: plan).map(\.value), ["40"])
+
+        let runner = FakeRunner()
+        runner.values = ["bar": ["drawing": "off", "height": "40"]]
+        XCTAssertTrue(LiveBarService.barChanges(of: plan, runner: runner).isEmpty)
+
+        let root = try liveBarTestRoot()
+        let store = LiveBarSnapshotStore(appSupportRoot: root.appendingPathComponent("support"))
+        let outcome = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+        XCTAssertEqual(outcome.pushedProperties, 0)
+        XCTAssertTrue(runner.calls.isEmpty)
+    }
+
+    /// A call whose output was not drained is a failure, not a success:
+    /// the refusal of the daemon can sit in the output that never arrived.
+    func testACommandWhoseOutputWasNotDrainedIsNotASuccess() {
+        let drained = SketchyBarRunner.result(from: ProcessRunOutcome(
+            status: 0, stdout: Data(), stderr: Data(),
+            timedOut: false, drained: true, launchError: nil))
+        XCTAssertNil(drained.failureKind)
+        XCTAssertNil(drained.failure)
+
+        let notDrained = SketchyBarRunner.result(from: ProcessRunOutcome(
+            status: 0, stdout: Data(), stderr: Data(),
+            timedOut: false, drained: false, launchError: nil))
+        XCTAssertEqual(notDrained.failureKind, .daemon("the output of the call did not finish"))
+        XCTAssertNotNil(notDrained.failure)
+    }
+
     /// The name of a property of the bar reaches the daemon without the
     /// `bar.` prefix, because the daemon does not know that prefix.
     func testTheNameOfAPropertyOfTheBarReachesTheDaemonWithoutThePrefix() {

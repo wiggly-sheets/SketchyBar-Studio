@@ -96,7 +96,7 @@ enum SourceRegions {
         while index < characters.count {
             let character = characters[index]
 
-            if character == "\n" {
+            if character.isNewline {
                 if let heredoc = pendingHeredoc {
                     pendingHeredoc = nil
                     if let terminatorEnd = indexOfHeredocTerminator(

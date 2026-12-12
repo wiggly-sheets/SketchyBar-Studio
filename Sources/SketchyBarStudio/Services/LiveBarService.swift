@@ -243,25 +243,29 @@ enum LiveBarService {
     /// The properties of the bar that the automatic modes may push.
     ///
     /// The properties that change the bar of the user are not here: they
-    /// are pushed only by the explicit action of the user.
+    /// are pushed only by the explicit action of the user. The bar values
+    /// of a plan concatenate across files, so a property can repeat: only
+    /// its last value is kept, as for an item.
     static func liveBarProperties(of plan: BarRenderPlan) -> [LiveBarProperty] {
-        plan.bar.compactMap { property in
+        keepingLast(plan.bar.compactMap { property in
             guard isSafeBarProperty(property.key) else { return nil }
             guard liveBarPath(of: property.key) != nil else { return nil }
             return LiveBarProperty(key: property.key, value: property.value)
-        }
+        }, path: { liveBarPath(of: $0) })
     }
 
     /// The properties of the bar that change the bar of the user.
     ///
     /// They are pushed only by the explicit action of the user, and only
-    /// after the user saw what changes.
+    /// after the user saw what changes. Only the last value of a property
+    /// that repeats is kept, so the confirmation shows the value that
+    /// would be pushed last.
     static func destructiveBarProperties(of plan: BarRenderPlan) -> [LiveBarProperty] {
-        plan.bar.compactMap { property in
+        keepingLast(plan.bar.compactMap { property in
             guard isDestructiveBarProperty(property.key) else { return nil }
             guard liveBarPath(of: property.key) != nil else { return nil }
             return LiveBarProperty(key: property.key, value: property.value)
-        }
+        }, path: { liveBarPath(of: $0) })
     }
 
     /// What a push did.

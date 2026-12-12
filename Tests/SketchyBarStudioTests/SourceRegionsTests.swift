@@ -135,4 +135,24 @@ final class SourceRegionsTests: XCTestCase {
         XCTAssertTrue(regions.contains { $0.intersects(insideStart, insideStart + 1) })
         XCTAssertFalse(regions.contains { $0.intersects(afterStart, afterStart + 1) })
     }
+
+    func testShellHeredocBodyIsIgnoredInCRLFAndLoneCRFiles() {
+        for ending in ["\r\n", "\r"] {
+            let source = "cat <<EOF\(ending)DRAWING=inside\(ending)EOF\(ending)DRAWING=on\(ending)"
+            let regions = SourceRegions.shellIgnoredRegions(in: source)
+
+            let insideStart = source.distance(
+                from: source.startIndex,
+                to: source.range(of: "DRAWING=inside")!.lowerBound
+            )
+            let afterStart = source.distance(
+                from: source.startIndex,
+                to: source.range(of: "DRAWING=on")!.lowerBound
+            )
+            XCTAssertTrue(regions.contains { $0.intersects(insideStart, insideStart + 1) },
+                          "the heredoc body stays ignored")
+            XCTAssertFalse(regions.contains { $0.intersects(afterStart, afterStart + 1) },
+                           "the key after the terminator stays code")
+        }
+    }
 }
