@@ -292,4 +292,62 @@ final class ParserActivationSafetyTests: XCTestCase {
         XCTAssertNil(shellReferences[shellLua.path], "a shell source must not reach the Lua file")
         XCTAssertNotNil(shellReferences[shellScript.path], "a shell source must reach the shell file")
     }
+
+    func testActivationLookupCountsCRLFAndLoneCRLineEndings() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
+        let fileURL = root.appendingPathComponent("items/battery.lua")
+        try writeTestFile("drawing = true\n", to: fileURL)
+        try writeTestFile(
+            "-- first\r\n" + #"require("items.battery")"# + "\r",
+            to: root.appendingPathComponent("init.lua")
+        )
+
+        let reference = ConfigActivationService().reference(for: fileURL, rootURL: root)
+
+        XCTAssertEqual(reference?.lineNumber, 2)
+    }
+
+    func testReorderPreservesCRLFAndLoneCREndings() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
+        let firstURL = root.appendingPathComponent("items/first.lua")
+        let secondURL = root.appendingPathComponent("items/second.lua")
+        try writeTestFile("drawing = true\n", to: firstURL)
+        try writeTestFile("drawing = true\n", to: secondURL)
+        let entrypointURL = root.appendingPathComponent("init.lua")
+        let service = ConfigActivationService()
+
+        try writeTestFile(
+            #"require("items.first")"# + "\r\n" + #"require("items.second")"# + "\r\n",
+            to: entrypointURL
+        )
+        let crlfFile = ConfigFile(
+            url: secondURL,
+            rootURL: root,
+            kind: .lua,
+            values: [],
+            activationReference: try XCTUnwrap(service.reference(for: secondURL, rootURL: root))
+        )
+        try service.moveReference(for: crlfFile, direction: .up)
+        XCTAssertEqual(
+            try String(contentsOf: entrypointURL, encoding: .utf8),
+            #"require("items.second")"# + "\r\n" + #"require("items.first")"# + "\r\n"
+        )
+
+        try writeTestFile(
+            #"require("items.first")"# + "\r" + #"require("items.second")"# + "\r",
+            to: entrypointURL
+        )
+        let crFile = ConfigFile(
+            url: secondURL,
+            rootURL: root,
+            kind: .lua,
+            values: [],
+            activationReference: try XCTUnwrap(service.reference(for: secondURL, rootURL: root))
+        )
+        try service.moveReference(for: crFile, direction: .up)
+        XCTAssertEqual(
+            try String(contentsOf: entrypointURL, encoding: .utf8),
+            #"require("items.second")"# + "\r" + #"require("items.first")"# + "\r"
+        )
+    }
 }

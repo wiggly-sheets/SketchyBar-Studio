@@ -18,13 +18,14 @@ enum SketchyBarValueRules {
         "label_color"
     ]
 
+    // The leaf extraction lives in Support (KeyPathLeaf) so the Support
+    // readers do not depend on Models. This wrapper keeps existing callers.
     static func leaf(of keyPath: String) -> String {
-        let key = keyPath.lowercased()
-        return key.split(separator: ".").last.map(String.init) ?? key
+        KeyPathLeaf.leaf(of: keyPath)
     }
 
     /// Keys that always hold a SketchyBar color, even when the value is a quoted string.
-    static func isColorKey(_ keyPath: String) -> Bool {
+    private static func isColorKey(_ keyPath: String) -> Bool {
         let key = keyPath.lowercased()
         return colorLeaves.contains(leaf(of: keyPath)) || key.hasSuffix(".color")
     }

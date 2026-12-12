@@ -7,8 +7,9 @@ import Foundation
 /// without depending on Models. `SketchyBarValueRules` delegates here.
 enum QuotedString {
     static func isQuoted(_ rawValue: String) -> Bool {
-        (rawValue.hasPrefix("\"") && rawValue.hasSuffix("\"")) ||
-            (rawValue.hasPrefix("'") && rawValue.hasSuffix("'"))
+        guard rawValue.count >= 2, let first = rawValue.first, let last = rawValue.last,
+              first == last else { return false }
+        return first == "\"" || first == "'"
     }
 
     static func unquoted(_ rawValue: String) -> String {

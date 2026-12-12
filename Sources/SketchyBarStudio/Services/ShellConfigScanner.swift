@@ -5,7 +5,7 @@ struct ShellConfigScanner: ConfigSourceScanner {
     // is `'[^']*'`: a backslash before the closing quote stays literal
     // and never hides the key that follows the string.
     private static let assignmentRegex = try? NSRegularExpression(
-        pattern: #"(?:^|[ \t])([A-Za-z_][A-Za-z0-9_\.]*)=("(?:\\.|[^"\\])*"|'[^']*'|(?:\\.|[^ \t\\])*)"#
+        pattern: #"(?:^|[ \t])([A-Za-z_][A-Za-z0-9_\.]*)=("(?:\\[\s\S]|[^"\\])*"|'[^']*'|(?:\\.|[^ \t\\])*)"#
     )
 
     /// Keywords that declare a variable inside a function instead of setting
@@ -40,7 +40,7 @@ struct ShellConfigScanner: ConfigSourceScanner {
         // A `sketchybarrc` can hold Lua code. The Lua scanner knows the Lua
         // syntax, so the shell quoting never touches it.
         // Check extension first to avoid misrouting .sh files with "require(".
-        let luaFile = LuaSourceDetection.isLuaFile(at: fileURL, contents: contents)
+        let luaFile = LuaSourceDetection.isLuaFile(at: fileURL, contents: LoaderLine.normalizedLineEndings(in: contents))
         if luaFile {
             return LuaConfigScanner().scan(fileURL: fileURL, contents: contents)
         }
@@ -51,19 +51,46 @@ struct ShellConfigScanner: ConfigSourceScanner {
 
         let ignoredRegions = SourceRegions.shellIgnoredRegions(in: contents)
         var results: [LuaEditableValue] = []
-        var lineNumber = 1
 
+        var physicalLines: [(text: String, start: Int)] = []
         contents.enumerateSubstrings(in: contents.startIndex..<contents.endIndex, options: [.byLines, .substringNotRequired]) { _, lineRange, _, _ in
-            let line = String(contents[lineRange])
+            physicalLines.append((
+                text: String(contents[lineRange]),
+                start: contents.distance(from: contents.startIndex, to: lineRange.lowerBound)
+            ))
+        }
+
+        // A quoted string can span physical lines. Scan the lines it
+        // covers as one logical line, so a value that continues is read
+        // whole instead of truncated at the newline, while a key after
+        // the closing quote keeps the line it sits on.
+        var logicalLines: [(text: String, start: Int, lineNumber: Int)] = []
+        var physicalIndex = 0
+        while physicalIndex < physicalLines.count {
+            var text = physicalLines[physicalIndex].text
+            var lastIndex = physicalIndex
+            while lastIndex + 1 < physicalLines.count,
+                  Self.continuesOnNextLine(
+                      boundary: physicalLines[lastIndex].start + physicalLines[lastIndex].text.count,
+                      ignoredRegions: ignoredRegions
+                  ) {
+                lastIndex += 1
+                text += "\n" + physicalLines[lastIndex].text
+            }
+            logicalLines.append((text: text, start: physicalLines[physicalIndex].start, lineNumber: physicalIndex + 1))
+            physicalIndex = lastIndex + 1
+        }
+
+        for logicalLine in logicalLines {
+            let line = logicalLine.text
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             guard !trimmed.hasPrefix("#") else {
-                lineNumber += 1
-                return
+                continue
             }
 
             let nsLine = NSRange(line.startIndex..<line.endIndex, in: line)
             let matches = regex.matches(in: line, range: nsLine)
-            let lineStart = contents.distance(from: contents.startIndex, to: lineRange.lowerBound)
+            let lineStart = logicalLine.start
             let barFlag = Self.barFlagRange(in: line)
             var lineValues: [LuaEditableValue] = []
 
@@ -115,15 +142,19 @@ struct ShellConfigScanner: ConfigSourceScanner {
                     continue
                 }
 
+                let scannedRawValue = Self.scannedRawValue(rawValue)
+                let newlinesBeforeKey = line[..<keyRange.lowerBound].reduce(0) { count, character in
+                    count + (character == "\n" ? 1 : 0)
+                }
                 lineValues.append(
                     LuaEditableValue.scanned(
                         fileURL: fileURL,
-                        lineNumber: lineNumber,
+                        lineNumber: logicalLine.lineNumber + newlinesBeforeKey,
                         keyPath: keyPath,
-                        rawValue: rawValue,
+                        rawValue: scannedRawValue,
                         suggestedValues: optionCatalog.suggestedValues(
                             for: keyPath,
-                            currentValue: LuaEditableValue.displayValue(for: rawValue, keyPath: keyPath)
+                            currentValue: LuaEditableValue.displayValue(for: scannedRawValue, keyPath: keyPath)
                         ),
                         valueStartOffset: valueStart,
                         valueEndOffset: valueEnd,
@@ -133,8 +164,6 @@ struct ShellConfigScanner: ConfigSourceScanner {
             }
 
             results.append(contentsOf: lineValues)
-
-            lineNumber += 1
         }
 
         return LuaEditableValue.assigningStableKeys(results)
@@ -143,11 +172,11 @@ struct ShellConfigScanner: ConfigSourceScanner {
     /// A `sketchybarrc` can hold Lua code, so a file of Lua is written by
     /// the Lua scanner even when its extension says shell.
     func redirectedScanner(at fileURL: URL, contents: String) -> (any ConfigSourceScanner)? {
-        LuaSourceDetection.isLuaFile(at: fileURL, contents: contents) ? LuaConfigScanner() : nil
+        LuaSourceDetection.isLuaFile(at: fileURL, contents: LoaderLine.normalizedLineEndings(in: contents)) ? LuaConfigScanner() : nil
     }
 
     func redirectedScanner(contents: String) -> (any ConfigSourceScanner)? {
-        LuaSourceDetection.isLua(contents) ? LuaConfigScanner() : nil
+        LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents)) ? LuaConfigScanner() : nil
     }
 
     func serializedValue(_ value: LuaEditableValue) -> String {
@@ -208,7 +237,7 @@ struct ShellConfigScanner: ConfigSourceScanner {
             }
             if character == "\\" {
                 let next = string.index(after: index)
-                if next < string.endIndex, isDoubleQuotedEscape(string[next]) {
+                if next < string.endIndex, QuotedStringScanner.isShellDoubleQuotedEscape(string[next]) {
                     escaped.append("\\")
                     escaped.append(string[next])
                     index = string.index(after: next)
@@ -223,11 +252,6 @@ struct ShellConfigScanner: ConfigSourceScanner {
         }
 
         return escaped
-    }
-
-    /// The characters a backslash escapes inside a double quoted string.
-    private static func isDoubleQuotedEscape(_ character: Character) -> Bool {
-        character == "$" || character == "`" || character == "\"" || character == "\\" || character == "\n"
     }
 
     /// Escapes a value so the shell reads it literally.
@@ -253,6 +277,40 @@ struct ShellConfigScanner: ConfigSourceScanner {
     }
 
     // MARK: - Assignments
+
+    /// True when `boundary`, the end of a physical line, sits inside a
+    /// quoted string, so the string continues on the next line.
+    private static func continuesOnNextLine(boundary: Int, ignoredRegions: [SourceRegions.Region]) -> Bool {
+        ignoredRegions.contains { $0.start < boundary && boundary < $0.end }
+    }
+
+    /// The raw value a double-quoted value is scanned from. A backslash
+    /// before a newline escapes the newline there, so the backslash is
+    /// dropped and the newline stays in the value; every other escape
+    /// keeps its backslash, as the editor shows the escapes the file holds.
+    private static func scannedRawValue(_ rawValue: String) -> String {
+        guard rawValue.count >= 2, rawValue.hasPrefix("\""), rawValue.hasSuffix("\"") else {
+            return rawValue
+        }
+        let characters = Array(rawValue)
+        var result = ""
+        var index = 0
+        while index < characters.count {
+            let character = characters[index]
+            if character == "\\", index + 1 < characters.count,
+               QuotedStringScanner.isShellDoubleQuotedEscape(characters[index + 1]) {
+                if characters[index + 1] != "\n" {
+                    result.append(character)
+                }
+                result.append(characters[index + 1])
+                index += 2
+                continue
+            }
+            result.append(character)
+            index += 1
+        }
+        return result
+    }
 
     /// The last word in front of the key, such as `local` in `local result=5`.
     private static func lastWord(in prefix: String) -> String? {
@@ -688,11 +746,9 @@ struct ShellConfigCommandParser {
                         let inner = characters[index]
                         if inner == "\\" {
                             let next = index + 1
-                            // Inside double quotes the shell only escapes
-                            // these four characters.
                             if next < characters.count,
-                               characters[next] == "\"" || characters[next] == "\\"
-                               || characters[next] == "$" || characters[next] == "`" {
+                               QuotedStringScanner.isShellDoubleQuotedEscape(characters[next]) {
+                                if characters[next] == "\n" { line += 1 }
                                 text.append(characters[next])
                                 index = next + 1
                                 continue

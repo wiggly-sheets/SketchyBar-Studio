@@ -75,4 +75,23 @@ final class QuotedStringScannerTests: XCTestCase {
 
         XCTAssertEqual(String(characters[end..<characters.count]), " rest")
     }
+
+    func testShellDoubleQuotedBackslashNewlineDoesNotEndString() {
+        let characters = Array("\"one\\\ntwo\" DRAWING=on")
+
+        let end = QuotedStringScanner.endOfShellQuotedString(characters, from: 0, quote: "\"")
+
+        XCTAssertEqual(String(characters[end..<characters.count]), " DRAWING=on")
+    }
+
+    func testShellDoubleQuotedEscapeSet() {
+        let escapes: [Character] = ["$", "`", "\"", "\\", "\n"]
+        for character in escapes {
+            XCTAssertTrue(QuotedStringScanner.isShellDoubleQuotedEscape(character), "\(character)")
+        }
+        let literals: [Character] = ["t", "'", "a", " "]
+        for character in literals {
+            XCTAssertFalse(QuotedStringScanner.isShellDoubleQuotedEscape(character), "\(character)")
+        }
+    }
 }

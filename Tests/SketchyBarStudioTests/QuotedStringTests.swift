@@ -17,8 +17,11 @@ final class QuotedStringTests: XCTestCase {
         XCTAssertEqual(QuotedString.unquoted("abc"), "abc")
         XCTAssertEqual(QuotedString.unquoted("\"abc'"), "\"abc'")
         XCTAssertEqual(QuotedString.unquoted(""), "")
-        // The legacy rule treats a lone quote character as quoted.
-        XCTAssertEqual(QuotedString.unquoted("\""), "")
+        // A lone quote character is not a quoted string.
+        XCTAssertEqual(QuotedString.unquoted("\""), "\"")
+        XCTAssertFalse(QuotedString.isQuoted("\""))
+        XCTAssertTrue(QuotedString.isQuoted("\"\""))
+        XCTAssertEqual(QuotedString.unquoted("\"\""), "")
     }
 
     func testValueRulesDelegatesToQuotedString() {

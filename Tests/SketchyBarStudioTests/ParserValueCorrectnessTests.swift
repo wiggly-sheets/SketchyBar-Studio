@@ -335,4 +335,12 @@ final class ParserValueCorrectnessTests: XCTestCase {
 
         XCTAssertEqual(try String(contentsOf: luaURL, encoding: .utf8), "width = 14\r\nlabel = \"a\"\r\n")
     }
+
+    func testLeafDelegatesToSupportHelper() {
+        for keyPath in ["drawing", "label.drawing", "icon.font.family", "UPPER.DRAWING", ""] {
+            XCTAssertEqual(SketchyBarValueRules.leaf(of: keyPath), KeyPathLeaf.leaf(of: keyPath), keyPath)
+        }
+        XCTAssertTrue(SketchyBarBoolean.isBooleanKey("label.drawing"))
+        XCTAssertFalse(SketchyBarBoolean.isBooleanKey("label.color"))
+    }
 }

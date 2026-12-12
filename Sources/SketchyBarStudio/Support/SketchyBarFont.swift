@@ -50,7 +50,7 @@ struct SketchyBarFont {
     }
 
     static func value(from font: NSFont, for keyPath: String, currentValue: String) -> String {
-        let leaf = keyPath.lowercased().split(separator: ".").last.map(String.init) ?? keyPath.lowercased()
+        let leaf = KeyPathLeaf.leaf(of: keyPath)
         let family = font.familyName ?? font.displayName ?? font.fontName
         let style = font.fontDescriptor.object(forKey: .face) as? String ?? "Regular"
         let size = Double(font.pointSize)
@@ -72,7 +72,7 @@ struct SketchyBarFont {
             return fullFont.nsFont
         }
 
-        let leaf = keyPath.lowercased().split(separator: ".").last.map(String.init) ?? keyPath.lowercased()
+        let leaf = KeyPathLeaf.leaf(of: keyPath)
         switch leaf {
         case "family":
             return NSFontManager.shared.font(withFamily: value, traits: [], weight: 5, size: 14) ?? NSFont.systemFont(ofSize: 14)

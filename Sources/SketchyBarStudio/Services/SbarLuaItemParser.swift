@@ -344,10 +344,8 @@ enum SbarLuaItemParser {
     private static func value(of entry: LuaTableEntry) -> String {
         guard entry.kind == .string else { return entry.text }
         let text = entry.text
-        guard text.count >= 2 else { return text }
-        let quote = text.first!
-        guard quote == "\"" || quote == "'", text.last == quote else { return text }
-        return resolved(String(text.dropFirst().dropLast()))
+        guard QuotedString.isQuoted(text) else { return text }
+        return resolved(QuotedString.unquoted(text))
     }
 
     /// The text of a string with the escapes of Lua resolved.

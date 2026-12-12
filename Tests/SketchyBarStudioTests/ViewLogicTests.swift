@@ -1,4 +1,6 @@
+import AppKit
 import Foundation
+import SwiftUI
 @testable import SketchyBarStudio
 import XCTest
 
@@ -681,4 +683,34 @@ final class ViewLogicTests: XCTestCase {
     }
 
     // MARK: - The helpers of the store
+
+    func testSyntaxTokenColorsAgreeBetweenEditorAndPreview() throws {
+        func components(_ color: Color) throws -> [Double] {
+            let converted = try XCTUnwrap(NSColor(color).usingColorSpace(.sRGB))
+            return [
+                Double(converted.redComponent),
+                Double(converted.greenComponent),
+                Double(converted.blueComponent),
+                Double(converted.alphaComponent)
+            ]
+        }
+        func assertColorsEqual(_ first: Color, _ second: Color) throws {
+            for (left, right) in zip(try components(first), try components(second)) {
+                XCTAssertEqual(left, right, accuracy: 0.001)
+            }
+        }
+
+        let kinds: [SourceTokenKind] = [.keyword, .flag, .type, .string, .comment, .number, .variable, .plain, .operator]
+        for theme in AppTheme.allCases {
+            for kind in kinds {
+                try assertColorsEqual(
+                    SourceSyntaxAttributes.color(for: kind, theme: theme),
+                    kind.color(in: theme)
+                )
+            }
+            try assertColorsEqual(SourceTokenKind.type.color(in: theme), theme.syntaxString)
+            try assertColorsEqual(SourceTokenKind.plain.color(in: theme), theme.syntaxVariable)
+            try assertColorsEqual(SourceTokenKind.operator.color(in: theme), theme.muted)
+        }
+    }
 }

@@ -54,4 +54,16 @@ final class ShellConfigScannerTests: XCTestCase {
 
         XCTAssertEqual(values.map(\.keyPath), ["LABEL", "DRAWING"])
     }
+
+    func testShellScannerTreatsBackslashNewlineInDoubleQuotesAsEscape() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellScannerTests", on: self)
+        let fileURL = root.appendingPathComponent("continuation.sh")
+        try writeTestFile("LABEL=\"one\\\ntwo\" DRAWING=on\n", to: fileURL)
+
+        let values = ShellConfigScanner().scan(fileURL: fileURL)
+
+        XCTAssertEqual(values.map(\.keyPath), ["LABEL", "DRAWING"])
+        XCTAssertEqual(values.first?.draftValue, "one\ntwo")
+        XCTAssertEqual(values.last?.lineNumber, 2)
+    }
 }

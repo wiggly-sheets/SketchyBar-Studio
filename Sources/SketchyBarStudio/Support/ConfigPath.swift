@@ -54,7 +54,7 @@ enum ConfigPath {
     /// its standardized spelling, the same fallback the store resolver
     /// has. Returns nil when the resolved file is outside the resolved
     /// root, and for the root itself.
-    static func resolvedRelativePath(of url: URL, from root: URL) -> String? {
+    private static func resolvedRelativePath(of url: URL, from root: URL) -> String? {
         let rootPath = resolvedPath(of: root)
         let path = resolvedPath(of: url)
         let prefix = rootPath.hasSuffix("/") ? rootPath : rootPath + "/"

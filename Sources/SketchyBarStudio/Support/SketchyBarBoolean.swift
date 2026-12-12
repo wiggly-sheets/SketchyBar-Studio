@@ -46,8 +46,17 @@ enum SketchyBarBoolean {
 
     static func isBooleanKey(_ keyPath: String) -> Bool {
         let key = keyPath.lowercased()
-        let leaf = key.split(separator: ".").last.map(String.init) ?? key
+        return booleanLeaves.contains(KeyPathLeaf.leaf(of: keyPath)) || key.hasSuffix(".drawing")
+    }
+}
 
-        return booleanLeaves.contains(leaf) || key.hasSuffix(".drawing")
+/// The last component of a dotted key path, folded to lower case, or the
+/// whole key when the path has no dot. This lives in Support so the
+/// Support readers (boolean keys, font keys) do not depend on Models.
+/// SketchyBarValueRules delegates here.
+enum KeyPathLeaf {
+    static func leaf(of keyPath: String) -> String {
+        let key = keyPath.lowercased()
+        return key.split(separator: ".").last.map(String.init) ?? key
     }
 }

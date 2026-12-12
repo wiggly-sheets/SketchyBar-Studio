@@ -81,9 +81,12 @@ struct ConfigActivationService {
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         for entrypoint in entrypointURLs {
             guard let contents = try? readText(entrypoint) else { continue }
-            let isLua = LuaSourceDetection.isLua(contents)
+            // Detection walks Characters, where a CRLF pair is one
+            // Character: fold the endings first or a `--` comment before
+            // a CRLF swallows the loader line that follows it.
+            let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
 
-            for (offset, line) in contents.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
+            for (offset, line) in LoaderLine.lines(in: contents).enumerated() {
                 let text = String(line)
                 guard let target = loaderTarget(in: text, isLua: isLua) else {
                     continue
@@ -129,16 +132,16 @@ struct ConfigActivationService {
     func moveReference(for file: ConfigFile, direction: MoveDirection) throws {
         guard let reference = file.activationReference else { return }
         let contents = try readText(reference.entrypointURL)
-        let isLua = LuaSourceDetection.isLua(contents)
-        var lines = contents.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        var lines = LoaderLine.splitPreservingNewlines(in: contents)
         let index = reference.lineNumber - 1
-        guard lines.indices.contains(index),
-              line(lines[index], references: file, isLua: isLua) else {
+        guard lines.lines.indices.contains(index),
+              line(lines.lines[index], references: file, isLua: isLua) else {
             throw ActivationUpdateError.referenceChanged(reference.entrypointURL)
         }
 
-        let loaderIndices = lines.indices.filter {
-            loaderTarget(in: lines[$0], isLua: isLua) != nil
+        let loaderIndices = lines.lines.indices.filter {
+            loaderTarget(in: lines.lines[$0], isLua: isLua) != nil
         }
         guard let currentPosition = loaderIndices.firstIndex(of: index) else {
             throw ActivationUpdateError.referenceChanged(reference.entrypointURL)
@@ -146,7 +149,7 @@ struct ConfigActivationService {
         let targetPosition = direction == .up ? currentPosition - 1 : currentPosition + 1
         guard loaderIndices.indices.contains(targetPosition) else { return }
         let targetIndex = loaderIndices[targetPosition]
-        lines.swapAt(index, targetIndex)
+        lines.lines.swapAt(index, targetIndex)
         try writeIfChanged(
             lines: lines,
             originalContents: contents,
@@ -163,34 +166,34 @@ struct ConfigActivationService {
         }
 
         let contents = try readText(source.entrypointURL)
-        let isLua = LuaSourceDetection.isLua(contents)
-        var lines = contents.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        var lines = LoaderLine.splitPreservingNewlines(in: contents)
         let sourceIndex = source.lineNumber - 1
         let targetIndex = target.lineNumber - 1
-        guard lines.indices.contains(sourceIndex),
-              lines.indices.contains(targetIndex),
+        guard lines.lines.indices.contains(sourceIndex),
+              lines.lines.indices.contains(targetIndex),
               sourceIndex != targetIndex else {
             return
         }
-        guard line(lines[sourceIndex], references: file, isLua: isLua),
-              line(lines[targetIndex], references: targetFile, isLua: isLua) else {
+        guard line(lines.lines[sourceIndex], references: file, isLua: isLua),
+              line(lines.lines[targetIndex], references: targetFile, isLua: isLua) else {
             throw ActivationUpdateError.referenceChanged(source.entrypointURL)
         }
 
-        let loaderIndices = lines.indices.filter {
-            loaderTarget(in: lines[$0], isLua: isLua) != nil
+        let loaderIndices = lines.lines.indices.filter {
+            loaderTarget(in: lines.lines[$0], isLua: isLua) != nil
         }
         guard let sourcePosition = loaderIndices.firstIndex(of: sourceIndex),
               let targetPosition = loaderIndices.firstIndex(of: targetIndex) else {
             throw ActivationUpdateError.referenceChanged(source.entrypointURL)
         }
 
-        var loaderLines = loaderIndices.map { lines[$0] }
+        var loaderLines = loaderIndices.map { lines.lines[$0] }
         let movedLine = loaderLines.remove(at: sourcePosition)
         let insertionPosition = sourcePosition < targetPosition ? targetPosition - 1 : targetPosition
         loaderLines.insert(movedLine, at: insertionPosition)
         for (lineIndex, loaderLine) in zip(loaderIndices, loaderLines) {
-            lines[lineIndex] = loaderLine
+            lines.lines[lineIndex] = loaderLine
         }
         try writeIfChanged(
             lines: lines,
@@ -229,7 +232,7 @@ struct ConfigActivationService {
                 }
                 filesByEntrypoint[reference.entrypointURL.standardizedFileURL.path, default: []].append(file)
             }
-            var pending: [(url: URL, contents: String, lines: [String])] = []
+            var pending: [(url: URL, contents: String, lines: LoaderLine.PreservedLines)] = []
             for entrypointFiles in filesByEntrypoint.values {
                 guard let firstFile = entrypointFiles.first,
                       let entrypointURL = currentReferences[firstFile.url.path]?.entrypointURL else {
@@ -241,8 +244,8 @@ struct ConfigActivationService {
                 }
                 guard desiredFiles.count > 1 else { continue }
                 let contents = try readText(entrypointURL)
-                let isLua = LuaSourceDetection.isLua(contents)
-                var lines = contents.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+                let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+                var lines = LoaderLine.splitPreservingNewlines(in: contents)
                 var lineByFileID: [ConfigFile.ID: String] = [:]
                 var loaderSlots: [Int] = []
 
@@ -251,12 +254,12 @@ struct ConfigActivationService {
                         throw ActivationUpdateError.referenceChanged(entrypointURL)
                     }
                     let lineIndex = reference.lineNumber - 1
-                    guard lines.indices.contains(lineIndex),
-                          line(lines[lineIndex], references: file, isLua: isLua) else {
+                    guard lines.lines.indices.contains(lineIndex),
+                          line(lines.lines[lineIndex], references: file, isLua: isLua) else {
                         throw ActivationUpdateError.referenceChanged(entrypointURL)
                     }
                     loaderSlots.append(lineIndex)
-                    lineByFileID[file.id] = lines[lineIndex]
+                    lineByFileID[file.id] = lines.lines[lineIndex]
                 }
 
                 loaderSlots.sort()
@@ -264,7 +267,7 @@ struct ConfigActivationService {
                     guard let loaderLine = lineByFileID[file.id] else {
                         throw ActivationUpdateError.referenceChanged(entrypointURL)
                     }
-                    lines[lineIndex] = loaderLine
+                    lines.lines[lineIndex] = loaderLine
                 }
                 pending.append((entrypointURL, contents, lines))
             }
@@ -285,7 +288,7 @@ struct ConfigActivationService {
                     changes.append(ActivationChange(
                         entrypointURL: item.url,
                         previousContents: item.contents,
-                        newContents: item.lines.joined(separator: "\n")
+                        newContents: item.lines.contents
                     ))
                 } catch {
                     try? restore(changes, rootURL: rootURL)
@@ -332,7 +335,7 @@ struct ConfigActivationService {
                 changes.append(ActivationChange(
                     entrypointURL: entrypointURL,
                     previousContents: contents,
-                    newContents: lines.joined(separator: "\n")
+                    newContents: lines.contents
                 ))
             } catch {
                 // A second entrypoint can refuse the change after the first
@@ -358,20 +361,20 @@ struct ConfigActivationService {
     @discardableResult
     func insertLoaderLine(_ line: String, into entrypointURL: URL, rootURL: URL) throws -> ActivationChange {
         let contents = try readText(entrypointURL)
-        let isLua = LuaSourceDetection.isLua(contents)
-        var lines = contents.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        var lines = LoaderLine.splitPreservingNewlines(in: contents)
 
         let newLine = line.trimmingCharacters(in: .whitespaces)
         guard !newLine.isEmpty else {
             throw ActivationUpdateError.emptyLoaderLine(entrypointURL)
         }
-        guard !lines.contains(where: { $0.trimmingCharacters(in: .whitespaces) == newLine }) else {
+        guard !lines.lines.contains(where: { $0.trimmingCharacters(in: .whitespaces) == newLine }) else {
             throw ActivationUpdateError.duplicateLoaderLine(entrypointURL)
         }
 
-        let loaderIndices = lines.indices.filter { loaderTarget(in: lines[$0], isLua: isLua) != nil }
-        let insertionIndex = loaderIndices.last.map { $0 + 1 } ?? lines.count
-        lines.insert(newLine, at: insertionIndex)
+        let loaderIndices = lines.lines.indices.filter { loaderTarget(in: lines.lines[$0], isLua: isLua) != nil }
+        let insertionIndex = loaderIndices.last.map { $0 + 1 } ?? lines.lines.count
+        lines.insertLine(newLine, at: insertionIndex)
 
         try writeIfChanged(
             lines: lines,
@@ -383,7 +386,7 @@ struct ConfigActivationService {
         return ActivationChange(
             entrypointURL: entrypointURL,
             previousContents: contents,
-            newContents: lines.joined(separator: "\n")
+            newContents: lines.contents
         )
     }
 
@@ -493,17 +496,17 @@ struct ConfigActivationService {
         matches: [ActivationMatch],
         in contents: String,
         entrypointURL: URL
-    ) throws -> [String] {
-        let isLua = LuaSourceDetection.isLua(contents)
-        var lines = contents.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+    ) throws -> LoaderLine.PreservedLines {
+        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        var lines = LoaderLine.splitPreservingNewlines(in: contents)
 
         for match in matches {
             let index = match.lineNumber - 1
-            guard lines.indices.contains(index),
-                  line(lines[index], references: file, isLua: isLua) else {
+            guard lines.lines.indices.contains(index),
+                  line(lines.lines[index], references: file, isLua: isLua) else {
                 throw ActivationUpdateError.referenceChanged(entrypointURL)
             }
-            lines[index] = isActive ? uncomment(lines[index], isLua: isLua) : comment(lines[index], isLua: isLua)
+            lines.lines[index] = isActive ? uncomment(lines.lines[index], isLua: isLua) : comment(lines.lines[index], isLua: isLua)
         }
         return lines
     }
@@ -519,12 +522,12 @@ struct ConfigActivationService {
     /// Writes the entrypoint only when it still holds the content the change
     /// was computed from, so an external edit is never overwritten.
     private func writeIfChanged(
-        lines: [String],
+        lines: LoaderLine.PreservedLines,
         originalContents: String,
         entrypointURL: URL,
         rootURL: URL
     ) throws {
-        let updatedContents = lines.joined(separator: "\n")
+        let updatedContents = lines.contents
         guard updatedContents != originalContents else { return }
 
         let currentContents = try readText(entrypointURL)
@@ -682,7 +685,7 @@ struct ConfigActivationService {
         guard !target.isEmpty else { return [] }
         var forms: Set<String> = [target]
         let pathExtension = (target as NSString).pathExtension
-        if ["lua", "sh", "bash", "zsh"].contains(pathExtension) {
+        if LoaderLine.knownExtensions.contains(pathExtension) {
             forms.insert((target as NSString).deletingPathExtension)
         }
         return forms

@@ -246,12 +246,7 @@ struct ConfigGraphService: Sendable {
 
     /// True when the text is one plain quoted string.
     private static func isPlainLiteral(_ text: String) -> Bool {
-        let trimmed = text.trimmingCharacters(in: .whitespaces)
-        guard trimmed.count >= 2 else { return false }
-        let first = trimmed.first
-        let last = trimmed.last
-        guard first == "\"" || first == "'" else { return false }
-        return last == first
+        QuotedString.isQuoted(text.trimmingCharacters(in: .whitespaces))
     }
 
     private static func matches(_ pattern: String, in text: String, range: NSRange) -> Bool {

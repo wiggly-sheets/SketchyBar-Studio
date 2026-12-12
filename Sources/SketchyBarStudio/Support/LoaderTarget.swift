@@ -20,10 +20,7 @@ enum LoaderTarget {
     static func relativeTarget(_ rawTarget: String, rootURL: URL) -> String {
         var target = rawTarget.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        if (target.hasPrefix("\"") && target.hasSuffix("\"")) ||
-            (target.hasPrefix("'") && target.hasSuffix("'")) {
-            target = String(target.dropFirst().dropLast())
-        }
+        target = QuotedString.unquoted(target)
 
         let roots = [rootURL, rootURL.resolvingSymlinksInPath()]
             .map { $0.standardizedFileURL.path }

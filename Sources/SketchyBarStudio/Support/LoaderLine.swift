@@ -44,15 +44,103 @@ enum LoaderLine {
         return firstCapture(in: shellPatterns, text: text, range: range)
     }
 
+    /// The contents with every CRLF pair and lone CR folded to LF, so a
+    /// Character walk sees one LF per line break. A CRLF pair is one
+    /// Character in Swift, so a walk that only looks for LF runs past it
+    /// (and past a comment that ends with it).
+    static func normalizedLineEndings(in contents: String) -> String {
+        contents
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+    }
+
     /// The lines of a file. A CRLF pair and a lone CR each count as one
     /// line break, so line numbers agree with SourceLineMap and do not
     /// drift on CRLF files.
     static func lines(in contents: String) -> [String] {
-        contents
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
+        normalizedLineEndings(in: contents)
             .split(separator: "\n", omittingEmptySubsequences: false)
             .map(String.init)
+    }
+
+    /// The lines of a file with the exact separator that ends each one,
+    /// so a rewrite can change a line without normalizing the endings of
+    /// the file. Separators[i] ends lines[i]; the last line has no
+    /// separator. A CRLF pair and a lone CR are one separator each, the
+    /// same split lines(in:) counts.
+    struct PreservedLines {
+        var lines: [String]
+        var separators: [String]
+
+        var contents: String {
+            var result = ""
+            for (index, line) in lines.enumerated() {
+                result += line
+                if separators.indices.contains(index) {
+                    result += separators[index]
+                }
+            }
+            return result
+        }
+
+        /// Inserts a line, giving it the separator style of the line
+        /// before the insertion point (or the file last separator).
+        mutating func insertLine(_ line: String, at index: Int) {
+            let index = min(max(index, 0), lines.count)
+            guard !lines.isEmpty else {
+                lines = [line]
+                separators = []
+                return
+            }
+            if index < lines.count {
+                let separator = index > 0 ? separators[index - 1] : (separators.first ?? "\n")
+                separators.insert(separator, at: index)
+            } else {
+                separators.append(separators.last ?? "\n")
+            }
+            lines.insert(line, at: index)
+        }
+    }
+
+    /// Splits a file into lines and their exact separators. Reassembling
+    /// the result reproduces the input.
+    static func splitPreservingNewlines(in contents: String) -> PreservedLines {
+        // Scalars, not Characters: a CRLF pair is one Character in Swift,
+        // so a Character walk would never see the CR in it.
+        let scalars = Array(contents.unicodeScalars)
+        var lines: [String] = []
+        var separators: [String] = []
+        var current: [UnicodeScalar] = []
+
+        func flushLine() {
+            var line = ""
+            for scalar in current {
+                line.unicodeScalars.append(scalar)
+            }
+            lines.append(line)
+            current = []
+        }
+
+        var index = 0
+        while index < scalars.count {
+            let scalar = scalars[index]
+            if scalar == "\r", index + 1 < scalars.count, scalars[index + 1] == "\n" {
+                flushLine()
+                separators.append("\r\n")
+                index += 2
+            } else if scalar == "\r" || scalar == "\n" {
+                flushLine()
+                separators.append(String(scalar))
+                index += 1
+            } else {
+                current.append(scalar)
+                index += 1
+            }
+        }
+        if !lines.isEmpty || !current.isEmpty {
+            flushLine()
+        }
+        return PreservedLines(lines: lines, separators: separators)
     }
 
     /// Where a loader target points, after it is resolved against the
@@ -76,7 +164,7 @@ enum LoaderLine {
         "alerts"
     ]
 
-    private static let knownExtensions = ["lua", "sh", "bash", "zsh"]
+    static let knownExtensions = ["lua", "sh", "bash", "zsh"]
 
     /// Resolves a loader target the way SketchyBar does: `items/left/clock`
     /// and `items.left.clock` both mean `items/left/clock.lua`, while a bare
