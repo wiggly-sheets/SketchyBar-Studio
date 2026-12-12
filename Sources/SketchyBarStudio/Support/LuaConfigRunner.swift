@@ -345,7 +345,7 @@ enum LuaConfigRunner {
         let full = path.hasPrefix("/") ? path : root.path + "/" + path
         let file = URL(fileURLWithPath: full)
         return ConfigPath.isInside(file, root: root)
-            || ConfigPath.resolvedRelativePath(of: file, from: root) != nil
+            || ConfigPath.isResolvedInside(file, root: root)
             || file.standardizedFileURL.path == root.standardizedFileURL.path
             || file.resolvingSymlinksInPath().path == root.resolvingSymlinksInPath().path
     }

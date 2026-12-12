@@ -165,8 +165,15 @@ extension SketchyBarStore {
 
         guard let write = writeNewConfigFiles(files, rootURL: rootURL, overwrite: overwrite) else {
             // The write took the files it wrote with it. The folder of the
-            // config only goes when the app created it.
-            if !rootExisted { try? FileManager.default.removeItem(at: rootURL) }
+            // config only goes when the app created it. A failure to remove
+            // it is reported alongside the write failure, not discarded.
+            if !rootExisted, FileManager.default.fileExists(atPath: rootURL.path) {
+                do {
+                    try FileManager.default.removeItem(at: rootURL)
+                } catch {
+                    statusMessage += " Could not remove the created config folder \(rootURL.path): \(error.localizedDescription)"
+                }
+            }
             return nil
         }
         let written = write.urls
@@ -217,6 +224,10 @@ extension SketchyBarStore {
     ///
     /// A file that cannot be written takes the files that were written
     /// before it with it, so a half written config is never left behind.
+    ///
+    /// The write does not throw: callers report through `statusMessage`,
+    /// so a rollback failure is appended to the failure message there
+    /// instead of being discarded.
     private func writeNewConfigFiles(
         _ files: [String: String],
         rootURL: URL,
@@ -226,22 +237,30 @@ extension SketchyBarStore {
         var written: [URL] = []
         var previous: [URL: Data] = [:]
 
-        func rollback() {
+        func rollback() -> [String] {
             rollbackNewConfigFiles(written, previous: previous, rootURL: rootURL, removeRoot: false)
+        }
+
+        // Non-throwing by contract (see the doc comment above): the
+        // failure and any rollback failures both reach `statusMessage`.
+        func fail(_ message: String, rollbackFailures: [String]) {
+            guard !rollbackFailures.isEmpty else {
+                statusMessage = message
+                return
+            }
+            statusMessage = "\(message); rollback: \(rollbackFailures.joined(separator: "; "))"
         }
 
         for (relativePath, contents) in files.sorted(by: { $0.key < $1.key }) {
             let url = rootURL.appendingPathComponent(relativePath).standardizedFileURL
-            guard isInside(url, root: rootURL) else {
-                rollback()
-                statusMessage = "Refusing to write outside the config folder: \(url.path)"
+            guard ConfigPath.isResolvedInside(url, root: rootURL) else {
+                fail("Refusing to write outside the config folder: \(url.path)", rollbackFailures: rollback())
                 return nil
             }
 
             if replacer.itemExists(at: url) {
                 guard overwrite else {
-                    rollback()
-                    statusMessage = "\(relativePath) already exists. Confirm to replace it."
+                    fail("\(relativePath) already exists. Confirm to replace it.", rollbackFailures: rollback())
                     return nil
                 }
                 do {
@@ -253,8 +272,7 @@ extension SketchyBarStore {
                     // first.
                     _ = try backupService.backup(fileURL: url, rootURL: rootURL)
                 } catch {
-                    rollback()
-                    statusMessage = "Could not back up \(relativePath): \(error.localizedDescription)"
+                    fail("Could not back up \(relativePath): \(error.localizedDescription)", rollbackFailures: rollback())
                     return nil
                 }
             }
@@ -266,8 +284,7 @@ extension SketchyBarStore {
                 )
                 try replacer.writeAtomicallyPreservingSymlinks(contents, to: url)
             } catch {
-                rollback()
-                statusMessage = "Could not create \(relativePath): \(error.localizedDescription)"
+                fail("Could not create \(relativePath): \(error.localizedDescription)", rollbackFailures: rollback())
                 return nil
             }
             written.append(url)

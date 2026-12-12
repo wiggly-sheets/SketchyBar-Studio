@@ -1,6 +1,10 @@
 import Foundation
 
 /// Shared rules for classifying, displaying and serializing SketchyBar config values.
+///
+/// Lives in Models next to `LuaValueKind` and `LuaEditableValue`, the
+/// types it classifies (`kind` returns `LuaValueKind`;
+/// `canSerializeDraft` takes a `LuaEditableValue`).
 enum SketchyBarValueRules {
     private static let colorLeaves: Set<String> = [
         "color",

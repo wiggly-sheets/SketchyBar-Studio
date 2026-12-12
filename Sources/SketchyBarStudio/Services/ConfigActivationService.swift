@@ -461,7 +461,13 @@ struct ConfigActivationService {
                     rollbackFailures.append("\(change.entrypointURL.lastPathComponent): \(error.localizedDescription)")
                 }
             }
-            // Sibling: StoreInstallService.installPlugin (manifest-append catch) — same rollbackIncomplete contract, different domain (entrypoint restore vs plugin/loader writes).
+            // This restore throws: the original error plus the rollback
+            // detail travels in `rollbackIncomplete`, so a part-applied
+            // restore is never silent. Other rollback paths report
+            // differently by contract: new-config creation in the store
+            // is non-throwing and appends rollback failures to its
+            // status message, and StoreInstallService keeps its own
+            // rollback handling.
             if !rollbackFailures.isEmpty {
                 throw ActivationUpdateError.rollbackIncomplete(
                     "\(error.localizedDescription); rollback: \(rollbackFailures.joined(separator: "; "))"

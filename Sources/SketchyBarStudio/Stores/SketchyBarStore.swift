@@ -577,17 +577,13 @@ final class SketchyBarStore: ObservableObject {
     }
 
     /// True when the url is inside the config root of the store.
-    func isInsideConfigRoot(_ url: URL) -> Bool {
-        isInside(url, root: configRoot)
-    }
-
-    /// True when the url is inside the given root.
     ///
-    /// Both the url and the root are resolved first, so a symlinked folder
-    /// inside the root cannot be used to write outside of it. A symlinked
-    /// root is fine: the resolved root is the real folder.
-    func isInside(_ url: URL, root: URL) -> Bool {
-        ConfigPath.resolvedRelativePath(of: url, from: root) != nil
+    /// Both the url and the root are fully resolved first (see
+    /// `ConfigPath.isResolvedInside`), so a symlinked folder inside the
+    /// root cannot be used to write outside of it. A symlinked root is
+    /// fine: the resolved root is the real folder.
+    func isInsideConfigRoot(_ url: URL) -> Bool {
+        ConfigPath.isResolvedInside(url, root: configRoot)
     }
 
     /// True when the source is the config the app has open.

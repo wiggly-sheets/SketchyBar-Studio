@@ -45,6 +45,32 @@ final class FileSafetyTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: backupURL, encoding: .utf8), "original\n")
     }
 
+    // MARK: - Containment policies
+
+    func testResolvedContainmentRejectsSymlinkedFolderPointingOutside() throws {
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
+        let configRoot = testRoot.appendingPathComponent("configs/current")
+        let outside = testRoot.appendingPathComponent("outside")
+        try writeTestFile("outside\n", to: outside.appendingPathComponent("evil.lua"))
+        try FileManager.default.createDirectory(at: configRoot, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            at: configRoot.appendingPathComponent("linked"),
+            withDestinationURL: outside
+        )
+        let viaLink = configRoot.appendingPathComponent("linked/evil.lua")
+        let direct = configRoot.appendingPathComponent("bar.lua")
+        try writeTestFile("inside\n", to: direct)
+
+        // The standardized spelling is inside the root; the fully
+        // resolved path escapes it, so the resolved policy refuses it.
+        XCTAssertTrue(ConfigPath.isInside(viaLink, root: configRoot))
+        XCTAssertFalse(ConfigPath.isResolvedInside(viaLink, root: configRoot))
+        XCTAssertTrue(ConfigPath.isInside(direct, root: configRoot))
+        XCTAssertTrue(ConfigPath.isResolvedInside(direct, root: configRoot))
+        XCTAssertFalse(ConfigPath.isInside(configRoot, root: configRoot))
+        XCTAssertFalse(ConfigPath.isResolvedInside(configRoot, root: configRoot))
+    }
+
     // MARK: - Config switching
 
     func testConfigSwitchRejectsSourceNestedInsideSymlinkedLiveRoot() throws {
@@ -186,7 +212,7 @@ final class FileSafetyTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: backupURL, encoding: .utf8), "first\n")
 
         try writeTestFile("second\n", to: fileURL)
-        let failingService = ConfigBackupService(fileManager: BackupCopyFailingFileManager())
+        let failingService = ConfigBackupService(fileManager: FailingFileManager(failsCopyItem: true))
 
         XCTAssertThrowsError(try failingService.backup(fileURL: fileURL, rootURL: configRoot))
         XCTAssertEqual(try String(contentsOf: backupURL, encoding: .utf8), "first\n")
@@ -431,8 +457,3 @@ private struct FileState: Equatable {
     let modified: Date?
 }
 
-private final class BackupCopyFailingFileManager: FileManager, @unchecked Sendable {
-    override func copyItem(at srcURL: URL, to dstURL: URL) throws {
-        throw CocoaError(.fileWriteUnknown)
-    }
-}
