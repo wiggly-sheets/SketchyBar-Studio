@@ -27,23 +27,66 @@ enum LuaSourceDetection {
 
         if matches(luaShebangRegex, firstLine) { return true }
         if matches(shellShebangRegex, firstLine) { return false }
-        // A line that starts with `#` outside a Lua string or long string is
-        // a shell comment. Lua comments start with `--`, so a `require(`
-        // inside such a line does not make the file Lua.
         let regions = SourceRegions.luaCodeRegions(in: text)
-        var hasShellCommentLine = false
+
+        var lines: [(start: String.Index, text: String)] = []
         text.enumerateSubstrings(in: text.startIndex..<text.endIndex, options: [.byLines, .substringNotRequired]) { _, lineRange, _, _ in
-            let line = text[lineRange]
-            guard let first = line.firstIndex(where: { !$0.isWhitespace }), line[first] == "#" else { return }
-            let offset = text.distance(from: text.startIndex, to: first)
-            if !regions.contains(where: { $0.intersects(offset, offset + 1) }) {
-                hasShellCommentLine = true
+            lines.append((lineRange.lowerBound, String(text[lineRange])))
+        }
+        // A shell shebang on the first significant line decides the file,
+        // even when blank lines come before it.
+        if let firstSignificant = lines.first(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
+           matches(shellShebangRegex, firstSignificant.text) {
+            return false
+        }
+
+        // Character ranges of lines whose first significant character is
+        // `#`. In Lua `#` is the length operator, so such a line is only a
+        // shell comment when it is not a continuation of Lua code and the
+        // file does not already look Lua outside those lines. A `require(`
+        // on a `#` line itself does not make the file look Lua.
+        var hashLineRanges: [Range<Int>] = []
+        for line in lines {
+            guard let first = line.text.firstIndex(where: { !$0.isWhitespace }), line.text[first] == "#" else { continue }
+            let start = text.distance(from: text.startIndex, to: line.start)
+            hashLineRanges.append(start..<(start + line.text.count))
+        }
+        let luaCallOffsets = luaCallOffsets(in: text, regions: regions)
+        let hasLuaCallOutsideHashLines = luaCallOffsets.contains { offset in
+            !hashLineRanges.contains { $0.contains(offset) }
+        }
+
+        var hasShellCommentLine = false
+        var previousLine = ""
+        for line in lines {
+            if let first = line.text.firstIndex(where: { !$0.isWhitespace }), line.text[first] == "#" {
+                let start = text.distance(from: text.startIndex, to: line.start)
+                let offset = start + line.text[..<first].count
+                if !regions.contains(where: { $0.intersects(offset, offset + 1) }),
+                   !isLuaContinuation(of: previousLine), !hasLuaCallOutsideHashLines {
+                    hasShellCommentLine = true
+                }
+            }
+            if !line.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                previousLine = line.text
             }
         }
         if hasShellCommentLine { return false }
         // A `require(` inside a comment or a string does not make a shell
         // file Lua, so the call is only read where it is code.
-        return matchesOutsideIgnoredRegions(luaCallRegex, text, regions: regions)
+        return !luaCallOffsets.isEmpty
+    }
+
+    /// True when `previousLine` leaves a Lua expression open, so a line
+    /// starting with `#` continues it (the length operator) instead of
+    /// starting a shell comment.
+    private static func isLuaContinuation(of previousLine: String) -> Bool {
+        let trimmed = previousLine.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        let operators = ["==", "~=", "<=", ">=", "..", "=", "+", "-", "*", "/", "%", "^", ",", "(", "{", "[", "<", ">"]
+        if operators.contains(where: { trimmed.hasSuffix($0) }) { return true }
+        let lastWord = trimmed.split(whereSeparator: { $0.isWhitespace }).last.map(String.init) ?? ""
+        return ["and", "or", "not", "return", "then", "do", "else", "elseif"].contains(lastWord)
     }
 
     /// True when the file at the given URL holds Lua code.
@@ -63,18 +106,16 @@ enum LuaSourceDetection {
         return regex.firstMatch(in: text, range: range) != nil
     }
 
-    private static func matchesOutsideIgnoredRegions(_ regex: NSRegularExpression?,
-                                                     _ text: String,
-                                                     regions: [SourceRegions.Region]) -> Bool {
-        guard let regex else { return false }
+    /// Character offsets of Lua calls that sit in code, not in an
+    /// ignored region (comment, long string or quoted string).
+    private static func luaCallOffsets(in text: String,
+                                       regions: [SourceRegions.Region]) -> [Int] {
+        guard let luaCallRegex else { return [] }
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
-        for match in regex.matches(in: text, range: range) {
-            guard let matchRange = Range(match.range, in: text) else { continue }
+        return luaCallRegex.matches(in: text, range: range).compactMap { match in
+            guard let matchRange = Range(match.range, in: text) else { return nil }
             let start = text.distance(from: text.startIndex, to: matchRange.lowerBound)
-            if !regions.contains(where: { $0.intersects(start, start + 1) }) {
-                return true
-            }
+            return regions.contains(where: { $0.intersects(start, start + 1) }) ? nil : start
         }
-        return false
     }
 }

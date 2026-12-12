@@ -71,6 +71,38 @@ final class FileSafetyTests: XCTestCase {
         XCTAssertFalse(ConfigPath.isResolvedInside(configRoot, root: configRoot))
     }
 
+    func testResolvedContainmentResolvesDanglingSymlinks() throws {
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
+        let configRoot = testRoot.appendingPathComponent("configs/current")
+        try FileManager.default.createDirectory(at: configRoot, withIntermediateDirectories: true)
+        // The targets do not exist yet, so the links dangle and fileExists
+        // follows them to nothing. The link itself is still there, and a
+        // write through it would land at its target.
+        try FileManager.default.createSymbolicLink(
+            at: configRoot.appendingPathComponent("linked-out"),
+            withDestinationURL: testRoot.appendingPathComponent("outside/not-created-yet")
+        )
+        try FileManager.default.createSymbolicLink(
+            at: configRoot.appendingPathComponent("linked-in"),
+            withDestinationURL: configRoot.appendingPathComponent("real/not-created-yet")
+        )
+        try FileManager.default.createSymbolicLink(
+            atPath: configRoot.appendingPathComponent("linked-relative").path,
+            withDestinationPath: "../outside-relative"
+        )
+
+        XCTAssertFalse(ConfigPath.isResolvedInside(
+            configRoot.appendingPathComponent("linked-out/evil.lua"), root: configRoot))
+        XCTAssertFalse(ConfigPath.isResolvedInside(
+            configRoot.appendingPathComponent("linked-relative/evil.lua"), root: configRoot))
+        XCTAssertFalse(ConfigPath.isResolvedInside(
+            configRoot.appendingPathComponent("linked-out"), root: configRoot))
+        // A dangling link whose target stays inside the root resolves
+        // inside, to where the link points.
+        XCTAssertTrue(ConfigPath.isResolvedInside(
+            configRoot.appendingPathComponent("linked-in/evil.lua"), root: configRoot))
+    }
+
     // MARK: - Config switching
 
     func testConfigSwitchRejectsSourceNestedInsideSymlinkedLiveRoot() throws {

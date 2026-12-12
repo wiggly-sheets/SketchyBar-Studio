@@ -178,7 +178,10 @@ enum SourceRegions {
 
     private static func indexOfLineEnd(_ characters: [Character], from start: Int) -> Int {
         var index = start
-        while index < characters.count, characters[index] != "\n" {
+        // CRLF is one Character and a lone CR is not LF, so all three
+        // spellings end a line.
+        while index < characters.count, characters[index] != "\n",
+              characters[index] != "\r\n", characters[index] != "\r" {
             index += 1
         }
         return index

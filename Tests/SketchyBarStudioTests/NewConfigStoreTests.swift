@@ -132,6 +132,65 @@ final class NewConfigStoreTests: XCTestCase {
         XCTAssertEqual(store.selectedConfigID, result.configID)
     }
 
+    func testRedoingACreationDoesNotOverwriteAFileCreatedAfterTheUndo() throws {
+        let root = try makeRoot()
+        let store = try makeStore(root: root)
+
+        let result = try XCTUnwrap(store.createConfig(
+            name: "my-config",
+            in: root,
+            style: .sbarLua,
+            starterItems: scaffolder.starterItems(for: .sbarLua)
+        ))
+
+        store.undo()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: result.rootURL.path))
+
+        // Another program creates a file where the redo would write.
+        let external = result.rootURL.appendingPathComponent("init.lua")
+        try writeTestFile("external\n", to: external)
+
+        store.redo()
+
+        XCTAssertEqual(try String(contentsOf: external, encoding: .utf8), "external\n")
+        XCTAssertTrue(store.statusMessage.contains("Redo failed"))
+        // The refused step stays on the redo stack, and the config was
+        // not added to the library again.
+        XCTAssertTrue(store.canRedo)
+        XCTAssertFalse(store.configs.contains { $0.id == result.configID })
+    }
+
+    func testRedoingAReplacedConfigDoesNotOverwriteAFileChangedAfterTheUndo() throws {
+        let root = try makeRoot()
+        let oldText = "sbar = require(\"sketchybar\")\n"
+        let existing = try writeExistingConfig(in: root, name: "existing", text: oldText)
+        let store = try makeStore(root: root)
+
+        try XCTUnwrap(store.createConfig(
+            name: "existing",
+            in: root,
+            style: .sbarLua,
+            starterItems: scaffolder.starterItems(for: .sbarLua),
+            overwrite: true
+        ))
+
+        store.undo()
+        XCTAssertEqual(
+            try String(contentsOf: existing.appendingPathComponent("init.lua"), encoding: .utf8),
+            oldText
+        )
+
+        // Another program changes the restored file.
+        let external = existing.appendingPathComponent("init.lua")
+        try writeTestFile("external\n", to: external)
+
+        store.redo()
+
+        XCTAssertEqual(try String(contentsOf: external, encoding: .utf8), "external\n")
+        XCTAssertTrue(store.statusMessage.contains("Redo failed"))
+        XCTAssertTrue(store.canRedo)
+    }
+
     // MARK: - Refused creations
 
     func testCreatingIntoAFolderThatHoldsAConfigIsRefused() throws {

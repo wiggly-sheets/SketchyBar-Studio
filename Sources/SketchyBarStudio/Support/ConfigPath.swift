@@ -49,11 +49,14 @@ enum ConfigPath {
     /// folder inside the root cannot look like a folder of the root,
     /// because the file path and the root path are both resolved before
     /// they are compared. A path that does not exist yet is resolved as
-    /// far as it exists, so the folders that lead to it are resolved too;
-    /// a path with no existing ancestor above the filesystem root keeps
-    /// its standardized spelling, the same fallback the store resolver
-    /// has. Returns nil when the resolved file is outside the resolved
-    /// root, and for the root itself.
+    /// far as it exists, so the folders that lead to it are resolved too.
+    /// A dangling symlink also counts as there for this walk: it resolves
+    /// to where its link points, even when that target does not exist
+    /// yet, so a path through a dangling link out of the root is outside
+    /// the root. A path with no existing ancestor above the filesystem
+    /// root keeps its standardized spelling, the same fallback the store
+    /// resolver has. Returns nil when the resolved file is outside the
+    /// resolved root, and for the root itself.
     private static func resolvedRelativePath(of url: URL, from root: URL) -> String? {
         let rootPath = resolvedPath(of: root)
         let path = resolvedPath(of: url)
@@ -94,18 +97,42 @@ enum ConfigPath {
     /// A path that does not exist yet is resolved as far as it exists, so
     /// the folders that lead to it are resolved too. Without that, a
     /// symlinked folder inside the config root would look like a folder of
-    /// the root.
+    /// the root. A dangling symlink counts as a symlink that is there: it
+    /// resolves to the target its link names, even when the target does
+    /// not exist yet, so a path through it resolves to where a write
+    /// through the link would land.
     private static func resolvedPath(of url: URL) -> String {
-        var path = url.standardizedFileURL.path
-        var rest: [String] = []
-        while path != "/", !path.isEmpty {
-            if FileManager.default.fileExists(atPath: path) {
-                let resolved = URL(fileURLWithPath: path).resolvingSymlinksInPath().standardizedFileURL.path
-                return ([resolved] + rest).joined(separator: "/")
+        let standardized = url.standardizedFileURL.path
+        guard standardized.hasPrefix("/") else { return standardized }
+
+        var remaining = standardized.split(separator: "/").map(String.init)
+        var resolved: [String] = []
+        var symlinkCount = 0
+        while !remaining.isEmpty {
+            let component = remaining.removeFirst()
+            if component == "." { continue }
+            if component == ".." {
+                _ = resolved.popLast()
+                continue
             }
-            rest.insert((path as NSString).lastPathComponent, at: 0)
-            path = (path as NSString).deletingLastPathComponent
+
+            let candidate = "/" + (resolved + [component]).joined(separator: "/")
+            guard let destination = try? FileManager.default.destinationOfSymbolicLink(atPath: candidate) else {
+                resolved.append(component)
+                continue
+            }
+
+            // destinationOfSymbolicLink reads the link itself, so it also
+            // succeeds for a dangling link, whose target does not exist.
+            // resolvingSymlinksInPath would leave such a link unresolved.
+            symlinkCount += 1
+            // A symlink loop can never be traversed, so keep the spelling.
+            guard symlinkCount <= 40 else { return standardized }
+            if destination.hasPrefix("/") {
+                resolved.removeAll()
+            }
+            remaining = destination.split(separator: "/").map(String.init) + remaining
         }
-        return url.standardizedFileURL.path
+        return "/" + resolved.joined(separator: "/")
     }
 }

@@ -198,7 +198,7 @@ extension SketchyBarStore {
                                     removeRoot: !rootExisted) ?? false
             },
             redo: { [weak self] in
-                self?.redoNewConfig(config: config, files: files, rootURL: rootURL) ?? false
+                self?.redoNewConfig(config: config, files: files, previous: write.previous, rootURL: rootURL) ?? false
             }
         ))
         return NewConfigResult(rootURL: rootURL, fileURLs: written, configID: config.id)
@@ -368,17 +368,40 @@ extension SketchyBarStore {
         return true
     }
 
+    /// True when the file on disk is exactly the state an undo left: the
+    /// previous bytes of a replaced file, or no file at all for a file the
+    /// creation introduced. A dangling symlink counts as a file.
+    private func diskMatchesStateAfterUndo(at url: URL, expected: Data?) -> Bool {
+        if let expected {
+            return (try? Data(contentsOf: url)) == expected
+        }
+        return !SafeFileReplacer().itemExists(at: url)
+    }
+
     /// Creates a new config again after an undo.
     ///
     /// The undo put the previous files of a replaced config back, so the
     /// redo writes over them; a file the creation introduced is gone and is
-    /// written anew. The write keeps the previous bytes again, so a second
-    /// undo restores the same files.
+    /// written anew. The redo only runs from that state: when a file on
+    /// disk no longer matches what the undo left (a file the creation
+    /// introduced exists again, or a replaced file holds other bytes),
+    /// the redo refuses and changes nothing, so the next undo can never
+    /// restore over or delete the file that appeared outside the app. The
+    /// bytes the redo write captures are then the bytes the undo left,
+    /// which are the bytes the original undo restores.
     private func redoNewConfig(
         config: ConfigWorkspace,
         files: [String: String],
+        previous: [URL: Data],
         rootURL: URL
     ) -> Bool {
+        for relativePath in files.keys.sorted() {
+            let url = rootURL.appendingPathComponent(relativePath).standardizedFileURL
+            guard diskMatchesStateAfterUndo(at: url, expected: previous[url]) else {
+                statusMessage = "Redo failed: \(relativePath) changed on disk."
+                return false
+            }
+        }
         guard let write = writeNewConfigFiles(files, rootURL: rootURL, overwrite: true) else {
             return false
         }
@@ -474,7 +497,7 @@ extension SketchyBarStore {
             undo: { [weak self] in
                 self?.removeCreatedItemFile(at: url, contents: contents, previousBytes: previousBytes) ?? false
             },
-            redo: { [weak self] in self?.writeItemFile(contents: contents, at: url) ?? false }
+            redo: { [weak self] in self?.writeItemFile(contents: contents, at: url, expectedAfterUndo: previousBytes) ?? false }
         ))
         return true
     }
@@ -573,8 +596,19 @@ extension SketchyBarStore {
     }
 
     /// Writes the file of a created item again, after an undo.
-    private func writeItemFile(contents: String, at url: URL) -> Bool {
+    ///
+    /// The redo only runs from the state the undo left: no file, or the
+    /// previous bytes of a replaced file. When the file on disk no longer
+    /// matches that state, the redo refuses and changes nothing, so the
+    /// next undo (which deletes the file, or puts the previous bytes
+    /// back) can never remove or overwrite a file that appeared outside
+    /// the app.
+    private func writeItemFile(contents: String, at url: URL, expectedAfterUndo: Data?) -> Bool {
         guard isInsideConfigRoot(url) else { return false }
+        guard diskMatchesStateAfterUndo(at: url, expected: expectedAfterUndo) else {
+            statusMessage = "Redo failed: \(url.lastPathComponent) changed on disk."
+            return false
+        }
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),

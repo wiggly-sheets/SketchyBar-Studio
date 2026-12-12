@@ -235,6 +235,26 @@ final class ParserValueCorrectnessTests: XCTestCase {
         XCTAssertTrue(LuaSourceDetection.isLua("local clock = require(\"items.clock\")\n"))
     }
 
+    func testLuaCommentEndsAtCRLFAndLoneCR() {
+        XCTAssertTrue(LuaSourceDetection.isLua("-- comment\r\nrequire(\"items/x\")\r\n"))
+        XCTAssertTrue(LuaSourceDetection.isLua("-- comment\rrequire(\"items/x\")\r"))
+    }
+
+    func testLuaLengthOperatorContinuationLineIsNotAShellComment() {
+        // `#t` continues the assignment on the previous line.
+        XCTAssertTrue(LuaSourceDetection.isLua("local t = {}\nlocal n =\n#t\nrequire(\"items/x\")\n"))
+        // Continuation alone (the call sits on the `#` line) is enough.
+        XCTAssertTrue(LuaSourceDetection.isLua("local n =\n#require(\"items/x\")\n"))
+        // A `#` line after complete code is Lua when the file already
+        // looks Lua outside `#` lines.
+        XCTAssertTrue(LuaSourceDetection.isLua("require(\"items/x\")\nlocal n = compute()\n#items\n"))
+    }
+
+    func testShellShebangOnFirstSignificantLineStaysShell() {
+        XCTAssertFalse(LuaSourceDetection.isLua("#!/bin/sh\nrequire(\"items/x\")\n"))
+        XCTAssertFalse(LuaSourceDetection.isLua("\n#!/bin/sh\nrequire(\"items/x\")\n"))
+    }
+
     // MARK: - Phantom assignments inside strings
 
     func testALuaStringDoesNotOfferAValue() throws {

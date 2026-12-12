@@ -375,6 +375,54 @@ final class UndoRedoTests: XCTestCase {
         XCTAssertTrue(store.canUndo)
     }
 
+    // MARK: - Created item files
+
+    func testRedoingACreatedItemFileDoesNotOverwriteAFileCreatedAfterTheUndo() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
+        try writeTestFile("width = 10\n", to: root.appendingPathComponent("items/first.lua"))
+        let store = try makeTestStore(configRoot: root)
+        let url = root.appendingPathComponent("items/created.lua")
+
+        XCTAssertTrue(store.createItemFile(contents: "width = 20\n", at: url))
+        store.undo()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
+
+        // Another program creates a file where the redo would write.
+        try writeTestFile("external\n", to: url)
+
+        store.redo()
+
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "external\n")
+        XCTAssertTrue(store.statusMessage.contains("Redo failed"))
+        // The refused step stays on the redo stack.
+        XCTAssertTrue(store.canRedo)
+
+        // Once the external file is gone, the redo runs again.
+        try FileManager.default.removeItem(at: url)
+        store.redo()
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "width = 20\n")
+    }
+
+    func testRedoingACreatedItemFileDoesNotOverwriteAFileChangedAfterTheUndo() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioUndoTests", on: self)
+        let url = root.appendingPathComponent("items/first.lua")
+        try writeTestFile("width = 10\n", to: url)
+        let store = try makeTestStore(configRoot: root)
+
+        XCTAssertTrue(store.createItemFile(contents: "width = 20\n", at: url, overwrite: true))
+        store.undo()
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "width = 10\n")
+
+        // Another program changes the restored file.
+        try writeTestFile("external\n", to: url)
+
+        store.redo()
+
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "external\n")
+        XCTAssertTrue(store.statusMessage.contains("Redo failed"))
+        XCTAssertTrue(store.canRedo)
+    }
+
     // MARK: - Helpers
 
     private func draft(of valueID: LuaEditableValue.ID, in store: SketchyBarStore) -> String? {

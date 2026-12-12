@@ -85,6 +85,38 @@ final class SourceRegionsTests: XCTestCase {
         XCTAssertFalse(regions.contains { $0.intersects(afterStart, afterStart + 1) })
     }
 
+    func testLuaLineCommentEndsAtCRLFAndLoneCR() {
+        for source in ["-- comment\r\nrequire(\"items/x\")\r\n", "-- comment\rrequire(\"items/x\")\r"] {
+            let regions = SourceRegions.luaCodeRegions(in: source)
+            let requireStart = source.distance(
+                from: source.startIndex,
+                to: source.range(of: "require")!.lowerBound
+            )
+
+            // The comment region ends at the line ending (one Character
+            // before `require`), so the call stays visible code.
+            XCTAssertTrue(regions.contains { $0.start == 0 && $0.end == requireStart - 1 })
+            XCTAssertFalse(regions.contains { $0.intersects(requireStart, requireStart + 1) })
+        }
+    }
+
+    func testLuaCRLFDoesNotBreakLongBracketOrQuotedStringRegions() {
+        let source = "-- c\r\nlocal a = [[one\r\ntwo]]\r\nlocal b = \"three\"\r\n"
+
+        let regions = SourceRegions.luaCodeRegions(in: source)
+
+        let insideStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "two")!.lowerBound
+        )
+        XCTAssertTrue(regions.contains { $0.intersects(insideStart, insideStart + 1) })
+        let quotedStart = source.distance(
+            from: source.startIndex,
+            to: source.range(of: "\"three\"")!.lowerBound
+        )
+        XCTAssertTrue(regions.contains { $0.start == quotedStart && $0.end == quotedStart + 7 })
+    }
+
     func testLuaCodeRegionCoversContinuationLineOfMultiLineString() {
         // The Lua walk scans the whole text, so a quoted string keeps
         // its region across lines and a key inside it is text.
