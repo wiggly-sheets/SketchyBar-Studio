@@ -207,7 +207,7 @@ struct StoreClient {
     /// Used for multi-file plugins where the entry declares additional files.
     func fetchFile(_ entry: StoreEntry, path: String) async throws -> Data {
         try requireInstallable(entry)
-        guard !path.isEmpty, !path.hasPrefix("/"), !path.contains("..") else {
+        guard ConfigPath.isSafeRelativePath(path) else {
             throw StoreError.invalidEntry("The file path is unsafe.")
         }
         guard let url = URL(string: entry.rawFileURLString(for: path)) else {
@@ -334,15 +334,9 @@ struct StoreClient {
         }
     }
 
+    /// Archive members must be non-empty canonical safe relative paths.
     static func isSafeArchivePath(_ name: String) -> Bool {
-        guard !name.isEmpty,
-              !name.hasPrefix("/"),
-              !name.contains("\\"),
-              !name.contains("\0") else {
-            return false
-        }
-        let components = name.split(separator: "/", omittingEmptySubsequences: false)
-        return !components.contains("..")
+        ConfigPath.isSafeRelativePath(name)
     }
 
     private func requireInstallable(_ entry: StoreEntry) throws {
@@ -378,8 +372,7 @@ struct StoreClient {
         }
 
         let candidate = unpacked.appendingPathComponent(trimmed).standardizedFileURL
-        guard candidate.pathComponents.count > unpacked.pathComponents.count,
-              candidate.pathComponents.starts(with: unpacked.pathComponents),
+        guard ConfigPath.isInside(candidate, root: unpacked),
               fileManager.fileExists(atPath: candidate.path) else {
             throw StoreError.notFound
         }

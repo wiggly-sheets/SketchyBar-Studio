@@ -115,12 +115,11 @@ struct StoreEntry: Identifiable, Hashable {
         return !branchNames.contains(ref.lowercased()) && !ref.lowercased().hasPrefix("refs/heads/")
     }
 
-    /// Rejects absolute paths, `..` components and backslashes. An empty path
-    /// is the whole repository, which is only meaningful for a setup.
+    /// The canonical relative-path verdict (ConfigPath.isSafeRelativePath).
+    /// An empty path is the whole repository, which is only meaningful for
+    /// a setup; isInstallable requires a file path for a plugin.
     var hasSafePath: Bool {
-        guard !path.hasPrefix("/"), !path.contains("\\"), !path.contains("\0") else { return false }
-        let components = path.split(separator: "/", omittingEmptySubsequences: false)
-        return !components.contains("..")
+        ConfigPath.isSafeRelativePath(path, allowEmpty: true)
     }
 
     var isInstallable: Bool {

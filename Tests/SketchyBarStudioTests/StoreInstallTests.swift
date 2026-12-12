@@ -302,6 +302,39 @@ final class StoreInstallTests: XCTestCase {
         XCTAssertTrue(records.isEmpty, "manifest record should be removed on rollback")
     }
 
+    func testPluginInstallSurfacesRollbackFailureWhenRestoreFails() throws {
+        let (service, configRoot, _) = try makeInstallFixture()
+        let fm = FileManager.default
+        let locked = configRoot.deletingLastPathComponent().appendingPathComponent("locked-target", isDirectory: true)
+        try fm.createDirectory(at: locked, withIntermediateDirectories: true)
+        let target = locked.appendingPathComponent("existing.lua")
+        try Data("original\n".utf8).write(to: target)
+        try fm.createDirectory(at: configRoot.appendingPathComponent("plugins", isDirectory: true), withIntermediateDirectories: true)
+        try fm.createSymbolicLink(atPath: configRoot.appendingPathComponent("plugins/existing.lua").path, withDestinationPath: target.path)
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: locked.path)
+
+        // The write through the symlink fails (locked target folder), and
+        // the rollback restore fails the same way. The failure must be
+        // surfaced as rollbackIncomplete, not swallowed behind the
+        // original write error.
+        XCTAssertThrowsError(
+            try service.installPlugin(
+                makeEntry(path: "items/existing.lua"),
+                contents: Data("new\n".utf8),
+                configRoot: configRoot,
+                configID: "workspace"
+            )
+        ) { error in
+            guard case ActivationUpdateError.rollbackIncomplete = error else {
+                return XCTFail("expected rollbackIncomplete, got \(error)")
+            }
+        }
+
+        // Restore write permission so teardown can remove the folder.
+        try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: locked.path)
+        XCTAssertEqual(try Data(contentsOf: target), Data("original\n".utf8))
+    }
+
     func testBuiltInMultiFileEntriesInstallWhenPrimaryIsListedAmongFiles() async throws {
         let expectedIDs = [
             "aserranoni-sketchybar-brightness",

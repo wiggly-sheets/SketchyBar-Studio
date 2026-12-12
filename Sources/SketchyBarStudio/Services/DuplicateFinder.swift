@@ -65,17 +65,15 @@ struct DuplicateFinder: Sendable {
     /// The item signatures of the config at the given root.
     ///
     /// Only the files that declare an item are read. The backups of the
-    /// app, hidden files and hidden folders are left out.
+    /// app, hidden files and hidden folders are left out, except the root
+    /// `.sketchybarrc` entrypoint, the same as the graph. The locator
+    /// already returns only known config kinds, so no second extension
+    /// or name list is kept here.
     func signatures(in rootURL: URL) -> [ItemSignature] {
         let root = rootURL.standardizedFileURL
         var result: [ItemSignature] = []
 
         for file in SketchyBarConfigLocator().configFiles(in: root) {
-            let ext = file.pathExtension.lowercased()
-            let fileName = file.lastPathComponent.lowercased()
-            let isConfigFile = ext == "lua" || ext == "sh" || ext == "bash" || ext == "zsh" ||
-                               fileName == "sketchybarrc" || fileName == ".sketchybarrc"
-            guard isConfigFile else { continue }
             guard result.count < Self.maximumFiles else { break }
 
             let relativePath = ConfigPath.relativePath(of: file, from: root) ?? file.lastPathComponent
@@ -100,13 +98,9 @@ struct DuplicateFinder: Sendable {
         relativePath: String,
         contents: String
     ) -> ItemSignature? {
-        // Lua when the name is an rc file, when the extension is .lua, or
-        // when the contents look like Lua for any other name, including a
-        // .sh file with Lua-looking contents. Canonical isLuaFile is not
-        // used here: it would route such a .sh file to the shell parser.
-        let ext = file.pathExtension.lowercased()
-        let fileName = file.lastPathComponent.lowercased()
-        let isLuaFile = ext == "lua" || fileName == "sketchybarrc" || fileName == ".sketchybarrc" || LuaSourceDetection.isLua(contents)
+        // A .lua file is Lua and a shell file is shell; an rc file is
+        // decided by its contents.
+        let isLuaFile = LuaSourceDetection.isLuaFile(at: file, contents: contents)
         if isLuaFile {
             let items = SbarLuaItemParser.items(in: contents)
             guard !items.isEmpty else { return nil }
@@ -287,12 +281,23 @@ struct DuplicateFinder: Sendable {
     // MARK: - Paths
 
     /// True when the file sits in a folder the finder does not read, such
-    /// as the backups of the app or a hidden folder.
+    /// as the backups of the app or a hidden folder. The hidden file at
+    /// the root is kept when it is the `.sketchybarrc` entrypoint, the
+    /// same rule the graph uses.
     private static func isExcluded(_ relativePath: String) -> Bool {
-        for component in relativePath.split(separator: "/") {
-            if component == "backups" { return true }
-            if component.hasPrefix(".") { return true }
+        let components = relativePath.split(separator: "/").map(String.init)
+        guard let name = components.last else { return false }
+
+        for component in components.dropLast() {
+            if component == "backups" || component == ".git" || component.hasPrefix(".") {
+                return true
+            }
         }
+
+        if name.hasPrefix(".") {
+            return !(components.count == 1 && name == ".sketchybarrc")
+        }
+
         return false
     }
 }

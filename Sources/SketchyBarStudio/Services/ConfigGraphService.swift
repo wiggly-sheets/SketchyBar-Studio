@@ -19,16 +19,6 @@ struct ConfigGraphService: Sendable {
     /// The init file of a folder, in Lua or in shell.
     static let folderInitNames = ["init.lua", "init.sh"]
 
-    /// Modules SketchyBar and SbarLua bring themselves. A loader line that
-    /// names one of them does not point at a file in the config.
-    private static let runtimeModules: Set<String> = [
-        "sketchybar",
-        "sbar",
-        "socket",
-        "cairo",
-        "alerts"
-    ]
-
     /// A string literal in a Lua file.
     private static let luaLiteralPattern = #"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'"#
     /// A require call whose name is computed at runtime.
@@ -39,15 +29,16 @@ struct ConfigGraphService: Sendable {
     private static let luaRequireCallPattern = #"(?:^|[^A-Za-z0-9_])(require|dofile|loadfile)\s*\(\s*$"#
     private static let luaRequireWordPattern = #"(?:^|[^A-Za-z0-9_])(require|dofile|loadfile)\s*$"#
 
-    private static let knownExtensions = ["lua", "sh", "bash", "zsh"]
-
     private let locator = SketchyBarConfigLocator()
 
     /// Reads the config and returns its load graph. A file that cannot be
     /// read is skipped instead of failing the whole report.
     func report(for rootURL: URL) -> ConfigGraphReport {
         let root = rootURL.standardizedFileURL
-        let files = locator.configFiles(in: root).filter { !isExcluded($0, rootURL: root) }
+        // SketchyBarConfigLocator already skips hidden files and every
+        // backups folder, and only adds the root `.sketchybarrc` by hand,
+        // so no second exclusion filter is needed here.
+        let files = locator.configFiles(in: root)
         // The file name on disk wins, so a require that uses another case
         // still points at the file the config really has.
         var canonicalByKey: [String: URL] = [:]
@@ -296,54 +287,14 @@ struct ConfigGraphService: Sendable {
         isLua: Bool,
         canonicalByKey: [String: URL]
     ) -> ResolvedTarget {
-        let target = LoaderTarget.relativeTarget(rawTarget, rootURL: rootURL)
-        guard !target.isEmpty else { return .external }
-        if Self.runtimeModules.contains(target.lowercased()) { return .external }
-        guard !target.hasPrefix("/"), !target.hasPrefix("~") else { return .external }
-        // A module name starts with a letter, a digit, or an underscore.
-        // Everything else is not a name at all.
-        guard let first = target.first, first.isLetter || first.isNumber || first == "_" else { return .external }
-
-        for relative in candidatePaths(for: target, isLua: isLua) {
-            let url = rootURL.appendingPathComponent(relative)
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
-                continue
-            }
+        switch LoaderLine.resolve(rawTarget, rootURL: rootURL, isLua: isLua) {
+        case .file(let url):
             return .file(canonicalByKey[Self.key(for: url)] ?? url)
+        case .missing:
+            return .missing
+        case .external:
+            return .external
         }
-
-        return .missing
-    }
-
-    /// The paths a target can point at, most likely first.
-    private func candidatePaths(for target: String, isLua: Bool) -> [String] {
-        let targetExtension = (target as NSString).pathExtension.lowercased()
-
-        var bases: [String]
-        if Self.knownExtensions.contains(targetExtension) {
-            bases = [target]
-        } else if isLua, target.contains("."), !target.contains("/") {
-            bases = [target.replacingOccurrences(of: ".", with: "/"), target]
-        } else {
-            bases = [target]
-        }
-
-        var candidates: [String] = []
-        for base in bases {
-            if !Self.knownExtensions.contains((base as NSString).pathExtension.lowercased()) {
-                if isLua {
-                    // Lua loads a module from `name.lua` or from `name/init.lua`.
-                    candidates.append(base + ".lua")
-                    candidates.append(base + "/init.lua")
-                } else {
-                    candidates.append(contentsOf: [base + ".sh", base + ".bash", base + ".zsh"])
-                }
-            }
-            candidates.append(base)
-        }
-
-        return candidates
     }
 
     // MARK: - Cycles
@@ -402,32 +353,6 @@ struct ConfigGraphService: Sendable {
     }
 
     // MARK: - Files
-
-    /// Folders the analysis skips: the backup mirror, git data, and hidden
-    /// files. The hidden entrypoint `.sketchybarrc` stays.
-    private func isExcluded(_ url: URL, rootURL: URL) -> Bool {
-        let components = relativeComponents(of: url, from: rootURL)
-        guard let name = components.last else { return false }
-
-        for component in components.dropLast() {
-            if component == "backups" || component == ".git" || component.hasPrefix(".") {
-                return true
-            }
-        }
-
-        if name.hasPrefix(".") {
-            return !(components.count == 1 && name == ".sketchybarrc")
-        }
-
-        return false
-    }
-
-    private func relativeComponents(of url: URL, from rootURL: URL) -> [String] {
-        guard let relative = ConfigPath.relativePath(of: url, from: rootURL) else {
-            return [url.lastPathComponent]
-        }
-        return relative.split(separator: "/").map(String.init)
-    }
 
     /// The path a file is known by, with the symlinks resolved. The name is
     /// folded, because macOS does not tell a file with another case apart.

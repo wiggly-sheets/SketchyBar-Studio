@@ -31,10 +31,21 @@ enum ConfigPath {
         relativePath(of: url, from: root) != nil
     }
 
+    /// True when the fully resolved url is a strict descendant of the
+    /// fully resolved root.
+    ///
+    /// Unlike `isInside`, every symlink in the url is resolved first, so
+    /// a symlinked folder inside the root that points outside the root
+    /// does not count as inside. This is the policy for write guards.
+    /// The root itself is not inside itself.
+    static func isResolvedInside(_ url: URL, root: URL) -> Bool {
+        resolvedRelativePath(of: url, from: root) != nil
+    }
+
     /// The path of the url relative to the root, with every symlink in
     /// both paths resolved first.
     ///
-    /// This is the stronger check the store kept for itself: a symlinked
+    /// This backs `isResolvedInside`, the stronger policy: a symlinked
     /// folder inside the root cannot look like a folder of the root,
     /// because the file path and the root path are both resolved before
     /// they are compared. A path that does not exist yet is resolved as
@@ -50,6 +61,32 @@ enum ConfigPath {
         guard path.hasPrefix(prefix) else { return nil }
         let relative = String(path.dropFirst(prefix.count))
         return relative.isEmpty ? nil : relative
+    }
+
+    /// Canonical verdict for a relative path string. Every caller that
+    /// accepts a path from a catalogue entry, an archive member, a
+    /// manifest, or the user goes through here, so one input has one
+    /// verdict everywhere:
+    ///
+    /// - Empty: unsafe, unless allowEmpty is true. Catalogue setup
+    ///   entries use an empty path for the whole repository.
+    /// - Absolute (a leading /): unsafe.
+    /// - A backslash or a NUL anywhere: unsafe.
+    /// - A slash-separated component that is exactly two dots: unsafe.
+    ///   Dots inside a name are safe, so a..b is allowed.
+    /// - Dot components and empty components (./a, a//b, and the
+    ///   trailing slash of an archive directory entry): allowed. They
+    ///   cannot escape a root, and filesystem and URL standardization
+    ///   collapse them. Callers that join the path onto a root still
+    ///   check strict containment with isInside, which rejects the
+    ///   root itself and any escape.
+    ///
+    /// This is a string check only; it does not resolve symlinks.
+    static func isSafeRelativePath(_ path: String, allowEmpty: Bool = false) -> Bool {
+        guard !path.isEmpty else { return allowEmpty }
+        guard !path.hasPrefix("/"), !path.contains("\\"), !path.contains("\0") else { return false }
+        let components = path.split(separator: "/", omittingEmptySubsequences: false)
+        return !components.contains("..")
     }
 
     /// The path of a url with every symlink in it resolved.

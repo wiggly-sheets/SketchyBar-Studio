@@ -39,6 +39,61 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(makeEntry(kind: .setup, path: "").isInstallable)
     }
 
+    func testSafeRelativePathCanonicalVerdicts() {
+        // One canonical verdict per input. Dots inside a name, dot
+        // components, and empty components cannot escape a root and are
+        // collapsed by standardization; traversal, absolute paths,
+        // backslashes, and NUL are unsafe.
+        XCTAssertTrue(ConfigPath.isSafeRelativePath("items/clock.lua"))
+        XCTAssertTrue(ConfigPath.isSafeRelativePath("a..b.lua"))
+        XCTAssertTrue(ConfigPath.isSafeRelativePath("./a"))
+        XCTAssertTrue(ConfigPath.isSafeRelativePath("a//b"))
+        XCTAssertTrue(ConfigPath.isSafeRelativePath("a/"))
+        XCTAssertFalse(ConfigPath.isSafeRelativePath(""))
+        XCTAssertTrue(ConfigPath.isSafeRelativePath("", allowEmpty: true))
+        XCTAssertFalse(ConfigPath.isSafeRelativePath("/etc/passwd"))
+        XCTAssertFalse(ConfigPath.isSafeRelativePath(".."))
+        XCTAssertFalse(ConfigPath.isSafeRelativePath("../escape.lua"))
+        XCTAssertFalse(ConfigPath.isSafeRelativePath("a/../b"))
+        XCTAssertFalse(ConfigPath.isSafeRelativePath("a\\b.lua"))
+        XCTAssertFalse(ConfigPath.isSafeRelativePath("a\0b.lua"))
+
+        // Catalogue and archive callers delegate to the same verdict.
+        XCTAssertTrue(makeEntry(path: "a..b.lua").hasSafePath)
+        XCTAssertTrue(makeEntry(path: "").hasSafePath)
+        XCTAssertFalse(makeEntry(path: "a\\b.lua").hasSafePath)
+        XCTAssertTrue(StoreClient.isSafeArchivePath("a..b"))
+        XCTAssertTrue(StoreClient.isSafeArchivePath("pkg/"))
+        XCTAssertTrue(StoreClient.isSafeArchivePath("./pkg/a.txt"))
+        XCTAssertFalse(StoreClient.isSafeArchivePath("pkg/../escape"))
+        XCTAssertFalse(StoreClient.isSafeArchivePath(""))
+        XCTAssertFalse(StoreClient.isSafeArchivePath("a\\b"))
+    }
+
+    func testFetchFileUsesCanonicalSafePathVerdict() async throws {
+        let entry = makeEntry(path: "items/clock.lua")
+        let transport = RecordingTransport(routes: [
+            rawURL("items/a..b.lua", entry): .data(Data("x\n".utf8))
+        ])
+        let client = StoreClient(transport: transport)
+
+        // a..b is a legitimate name: only a whole .. component traverses.
+        // The old substring check rejected it; the canonical check allows it.
+        let fetched = try await client.fetchFile(entry, path: "items/a..b.lua")
+        XCTAssertEqual(fetched, Data("x\n".utf8))
+
+        for unsafe in ["../escape.lua", "a/../b.lua", "a\\b.lua", "/abs.lua", ""] {
+            do {
+                _ = try await client.fetchFile(entry, path: unsafe)
+                XCTFail("expected invalidEntry for \(unsafe)")
+            } catch let error as StoreError {
+                XCTAssertEqual(error, .invalidEntry("The file path is unsafe."), "\(unsafe)")
+            } catch {
+                XCTFail("unexpected error: \(error)")
+            }
+        }
+    }
+
     // MARK: - Client
 
     func testPluginFetchUsesThePinnedRawURL() async throws {

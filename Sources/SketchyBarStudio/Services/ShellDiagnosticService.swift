@@ -170,45 +170,32 @@ public struct ShellDiagnosticService: Sendable {
         return diagnostics
     }
 
-    /// Checks for loader lines that point at missing files.
+    /// Checks for loader lines that point at missing files. The line is
+    /// read with `LoaderLine.shellTarget` and the target is resolved with
+    /// `LoaderLine.resolve` against the config root, the same answers
+    /// the graph gives.
     private func checkBrokenLoaders(in contents: String, file: URL, root: URL) -> [Diagnostic] {
         var diagnostics: [Diagnostic] = []
         let lines = contents.components(separatedBy: .newlines)
 
         for (index, line) in lines.enumerated() {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("source ") || trimmed.hasPrefix(". ") || trimmed.hasPrefix("require ") else {
-                continue
-            }
+            guard let target = LoaderLine.shellTarget(in: line) else { continue }
 
-            // Extract the file path from the loader line
-            let path: String?
-            if trimmed.hasPrefix("source ") {
-                path = String(trimmed.dropFirst("source ".count)).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix(". ") {
-                path = String(trimmed.dropFirst(". ".count)).trimmingCharacters(in: .whitespaces)
-            } else if trimmed.hasPrefix("require ") {
-                path = String(trimmed.dropFirst("require ".count)).trimmingCharacters(in: .whitespaces)
-            } else {
-                path = nil
-            }
+            // A target the shell builds with a variable other than the
+            // config location variables `LoaderTarget` strips resolves
+            // as external, so it is not a broken loader.
+            guard case .missing = LoaderLine.resolve(target, rootURL: root, isLua: false) else { continue }
 
-            guard let target = path, !target.isEmpty else { continue }
-
-            // A path the shell builds ("$CONFIG_DIR/items/clock.sh") cannot be
-            // resolved here, so it is not a broken loader.
-            if isMissingFile(target, relativeTo: file) {
-                diagnostics.append(Diagnostic(
-                    id: "brokenLoader:\(file.path):\(index + 1):\(target)",
-                    severity: .error,
-                    kind: .brokenLoader,
-                    title: "Broken loader '\(target)'",
-                    detail: "The loader line points at a file that does not exist.",
-                    fileURL: file,
-                    line: index + 1,
-                    keyPath: target
-                ))
-            }
+            diagnostics.append(Diagnostic(
+                id: "brokenLoader:\(file.path):\(index + 1):\(target)",
+                severity: .error,
+                kind: .brokenLoader,
+                title: "Broken loader '\(target)'",
+                detail: "The loader line points at a file that does not exist.",
+                fileURL: file,
+                line: index + 1,
+                keyPath: target
+            ))
         }
 
         return diagnostics
@@ -238,11 +225,7 @@ public struct ShellDiagnosticService: Sendable {
     private func extractAlias(from string: String, pattern: String) -> String? {
         guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
         let range = NSRange(string.startIndex..<string.endIndex, in: string)
-        guard let match = regex.firstMatch(in: string, range: range),
-              let captureRange = Range(match.range(at: 1), in: string) else {
-            return nil
-        }
-        return String(string[captureRange])
+        return LoaderLine.firstCapture(in: regex, text: string, range: range)
     }
 
 }

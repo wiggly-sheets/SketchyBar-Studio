@@ -285,7 +285,7 @@ struct AddItemWizard: View {
     private var folderError: String? {
         let trimmed = folder.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { return "Choose the folder of the new file." }
-        if trimmed.hasPrefix("/") || trimmed.split(separator: "/").contains("..") {
+        if !ConfigPath.isSafeRelativePath(trimmed) {
             return "The folder must be inside the config folder."
         }
         return nil

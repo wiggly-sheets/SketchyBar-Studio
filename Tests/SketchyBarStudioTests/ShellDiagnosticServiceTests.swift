@@ -104,7 +104,13 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         XCTAssertEqual(brokenLoaders.first?.keyPath, "nonexistent_items.sh")
     }
 
-    func testIgnoresLoaderWithDynamicPath() throws {
+    func testConfigDirLoaderResolvesAgainstConfigRoot() throws {
+        // Changed from the old dynamic-path test: $CONFIG_DIR is a config
+        // location variable LoaderTarget strips, and the graph resolves
+        // the rest against the config root. One answer for both services:
+        // a missing file under $CONFIG_DIR is broken, a present file is
+        // not. Variables other than the config location ones stay
+        // external and unreported.
         let file = tempDir.appendingPathComponent("sketchybarrc")
         let contents = """
         source "$CONFIG_DIR/items/clock.sh"
@@ -112,9 +118,42 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         try contents.write(to: file, atomically: true, encoding: .utf8)
 
         let service = ShellDiagnosticService()
-        let diagnostics = service.diagnose(file: file, root: tempDir)
+        let missing = service.diagnose(file: file, root: tempDir)
+            .filter { $0.kind == .brokenLoader }
+        XCTAssertEqual(missing.count, 1)
+        XCTAssertEqual(missing.first?.keyPath, "$CONFIG_DIR/items/clock.sh")
 
-        XCTAssertTrue(diagnostics.filter { $0.kind == .brokenLoader }.isEmpty)
+        try FileManager.default.createDirectory(
+            at: tempDir.appendingPathComponent("items"), withIntermediateDirectories: true)
+        try "echo hi\n".write(
+            to: tempDir.appendingPathComponent("items/clock.sh"), atomically: true, encoding: .utf8)
+
+        let present = service.diagnose(file: file, root: tempDir)
+        XCTAssertTrue(present.filter { $0.kind == .brokenLoader }.isEmpty)
+    }
+
+    func testQuotedAndBashLoaderLinesResolveAgainstConfigRoot() throws {
+        // Quotes are stripped and the target resolves from the config
+        // root, not from the loader file folder. The bash form is a
+        // loader line too. A non-config variable stays unreported.
+        let itemsDir = tempDir.appendingPathComponent("items")
+        try FileManager.default.createDirectory(at: itemsDir, withIntermediateDirectories: true)
+        let file = itemsDir.appendingPathComponent("loader.sh")
+        let contents = """
+        source "items/clock.sh"
+        bash items/missing.sh
+        source "$PLUGIN_DIR/never.sh"
+        """
+        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try "echo hi\n".write(
+            to: itemsDir.appendingPathComponent("clock.sh"), atomically: true, encoding: .utf8)
+
+        let service = ShellDiagnosticService()
+        let broken = service.diagnose(file: file, root: tempDir)
+            .filter { $0.kind == .brokenLoader }
+
+        XCTAssertEqual(broken.count, 1)
+        XCTAssertEqual(broken.first?.keyPath, "items/missing.sh")
     }
 
     func testDetectsNoSketchyBarCommand() throws {

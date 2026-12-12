@@ -271,7 +271,10 @@ struct StoreInstallService {
                 }
             }
         } catch {
-            rollbackPluginWrites(written, absentDirectories: absentDirectories)
+            let failures = rollbackPluginWrites(written, absentDirectories: absentDirectories)
+            if !failures.isEmpty {
+                throw rollbackIncompleteError(original: error, failures: failures)
+            }
             throw error
         }
 
@@ -301,18 +304,18 @@ struct StoreInstallService {
             // cannot see, so all of it is put back before the error escapes.
             // If the loader rollback also fails, surface both failures
             // instead of hiding the leftover loader line.
-            var rollbackError: Error?
+            var rollbackFailures: [Error] = []
             do {
                 try rollbackLoader(loader, root: root)
             } catch {
-                rollbackError = error
+                rollbackFailures.append(error)
             }
-            rollbackPluginWrites(written, absentDirectories: absentDirectories)
-            // Sibling: ConfigActivationService.restore (phase-2 catch) — same rollbackIncomplete contract, different domain (plugin/loader writes vs entrypoint restore).
-            if let rollbackError {
-                throw ActivationUpdateError.rollbackIncomplete(
-                    "\(error.localizedDescription); rollback: \(rollbackError.localizedDescription)"
-                )
+            rollbackFailures.append(contentsOf: rollbackPluginWrites(written, absentDirectories: absentDirectories))
+            // Sibling: ConfigActivationService.restore (phase-2 catch) - same rollbackIncomplete contract, different domain (plugin/loader writes vs entrypoint restore).
+            // ActivationUpdateError is owned by ConfigActivationService.swift;
+            // it is the fitting type, so it stays.
+            if !rollbackFailures.isEmpty {
+                throw rollbackIncompleteError(original: error, failures: rollbackFailures)
             }
             throw error
         }
@@ -439,9 +442,7 @@ struct StoreInstallService {
         // The loader path is the relative path with the leading "plugins/"
         // stripped, so a multi-file plugin at plugins/<id>/<file> becomes
         // <id>/<file> and a single-file plugin at plugins/<file> stays <file>.
-        let loaderPath = relativePath.hasPrefix("plugins/")
-            ? String(relativePath.dropFirst("plugins/".count))
-            : relativePath
+        let loaderPath = Self.strippingPluginDirectoryPrefix(relativePath)
         let fileName = (relativePath as NSString).lastPathComponent
         let nsName = fileName as NSString
         let line: String?
@@ -558,58 +559,48 @@ struct StoreInstallService {
     // MARK: - Path checks
 
     private func validatedRelativeURL(_ relativePath: String, root: URL) throws -> URL {
-        try validatedContainedURL(
-            relativePath,
-            effectiveRelativePath: relativePath,
-            root: root,
-            rejectDotAndEmptyComponents: false
-        ) { StoreInstallError.manifestTampered($0) }
+        try validatedContainedURL(relativePath, root: root) { StoreInstallError.manifestTampered($0) }
     }
 
     /// Containment-checked destination for an extra file. Catalogue paths
-    /// are repository-rooted, so one leading `plugins/` component is
-    /// stripped and the remainder is preserved: `plugins/helper.sh` lands
+    /// are repository-rooted, so one leading plugins directory component is
+    /// stripped and the remainder is preserved: plugins/helper.sh lands
     /// beside the primary file, other paths keep every component.
     private func validatedPluginDestination(_ relativePath: String, in directory: URL) throws -> URL {
         // Catalogue paths are repository-rooted, and upstream helpers sit
-        // under `plugins/` in their repo while addressing siblings via
-        // `$DIR/plugins/<name>` from this plugin's folder. Drop exactly
-        // one leading `plugins/` component; keep all other paths verbatim.
-        let effectiveRelativePath = relativePath.hasPrefix("plugins/")
-            ? String(relativePath.dropFirst("plugins/".count))
-            : relativePath
-        return try validatedContainedURL(
-            relativePath,
-            effectiveRelativePath: effectiveRelativePath,
-            root: directory,
-            rejectDotAndEmptyComponents: true
-        ) { _ in StoreError.invalidEntry("Multi-file entry has an unsafe path: \(relativePath)") }
+        // under the plugins directory in their repo while addressing siblings
+        // from this plugin folder. Drop exactly one leading component; keep
+        // all other paths verbatim. The effective path is the string that
+        // gets validated and joined onto the directory.
+        let effectiveRelativePath = Self.strippingPluginDirectoryPrefix(relativePath)
+        return try validatedContainedURL(effectiveRelativePath, root: directory) { _ in
+            StoreError.invalidEntry("Multi-file entry has an unsafe path: \(relativePath)")
+        }
     }
 
+    /// The canonical safe-relative-path check on the effective path, then
+    /// strict containment under root. A root itself is not inside itself,
+    /// so an effective path of only dot components fails containment.
     private func validatedContainedURL(
-        _ relativePath: String,
-        effectiveRelativePath: String,
+        _ effectiveRelativePath: String,
         root: URL,
-        rejectDotAndEmptyComponents: Bool,
         makeError: (String) -> Error
     ) throws -> URL {
-        guard !relativePath.isEmpty,
-              !relativePath.hasPrefix("/"),
-              !relativePath.contains("\\"),
-              !relativePath.contains("\0") else {
-            throw makeError("an absolute or empty path")
-        }
-        let components = effectiveRelativePath.split(separator: "/", omittingEmptySubsequences: false)
-        guard !components.isEmpty,
-              !components.contains(".."),
-              !(rejectDotAndEmptyComponents && (components.contains(".") || components.contains(""))) else {
-            throw makeError("a path with .. components")
+        guard ConfigPath.isSafeRelativePath(effectiveRelativePath) else {
+            throw makeError("an unsafe relative path")
         }
         let url = root.appendingPathComponent(effectiveRelativePath).standardizedFileURL
-        guard replacer.isDescendant(url, of: root) else {
+        guard ConfigPath.isInside(url, root: root) else {
             throw makeError("a path outside the config folder")
         }
         return url
+    }
+
+    /// One leading plugins directory component, named by the
+    /// pluginDirectoryName constant, stripped from a repository-rooted path.
+    private static func strippingPluginDirectoryPrefix(_ path: String) -> String {
+        let prefix = "\(pluginDirectoryName)/"
+        return path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
     }
 
     private func validatedProfileURL(_ absolutePath: String, configID: String) throws -> URL {
@@ -647,31 +638,70 @@ struct StoreInstallService {
         return result.sorted { $0.pathComponents.count > $1.pathComponents.count }
     }
 
+    /// ActivationUpdateError is owned by ConfigActivationService.swift, not
+    /// this file. It is still the fitting type for a rollback that could
+    /// not be fully applied, so this file keeps using it.
+    private func rollbackIncompleteError(original: Error, failures: [Error]) -> Error {
+        ActivationUpdateError.rollbackIncomplete(
+            "\(original.localizedDescription); rollback: \(failures.map(\.localizedDescription).joined(separator: "; "))"
+        )
+    }
+
     /// Puts every file written by one install call back: overwritten files
     /// get their original bytes back, created files are removed (through a
     /// symlink, its target is removed so the link itself survives).
-    private func rollbackPluginWrites(_ written: [WrittenPluginFile], absentDirectories: [URL]) {
+    /// Returns every failure instead of discarding it, so the caller can
+    /// surface an incomplete rollback in the thrown error.
+    private func rollbackPluginWrites(_ written: [WrittenPluginFile], absentDirectories: [URL]) -> [Error] {
+        var failures: [Error] = []
         for file in written.reversed() {
             if file.wasDirectory { continue }
             if file.replacedExistingFile {
                 if let originalContents = file.originalContents {
-                    try? replacer.writeAtomicallyPreservingSymlinks(originalContents, to: file.destination)
-                } else if let backupURL = file.backupURL, let data = try? Data(contentsOf: backupURL) {
-                    try? replacer.writeAtomicallyPreservingSymlinks(data, to: file.destination)
+                    do {
+                        try replacer.writeAtomicallyPreservingSymlinks(originalContents, to: file.destination)
+                    } catch {
+                        failures.append(error)
+                    }
+                } else if let backupURL = file.backupURL {
+                    do {
+                        let data = try Data(contentsOf: backupURL)
+                        try replacer.writeAtomicallyPreservingSymlinks(data, to: file.destination)
+                    } catch {
+                        failures.append(error)
+                    }
+                } else {
+                    failures.append(NSError(domain: "StoreInstallService.rollback", code: 1, userInfo: [NSLocalizedDescriptionKey: "no original contents or backup to restore \(file.destination.path)"]))
                 }
                 // The atomic restore lands with default permissions, the
                 // same loss the success path repairs: put the pre-install
                 // mode back so an executable stays executable after rollback.
                 if let existingPermissions = file.existingPermissions {
-                    try? fileManager.setAttributes([.posixPermissions: existingPermissions], ofItemAtPath: file.resolvedTarget.path)
+                    do {
+                        try fileManager.setAttributes([.posixPermissions: existingPermissions], ofItemAtPath: file.resolvedTarget.path)
+                    } catch {
+                        failures.append(error)
+                    }
                 }
-            } else {
-                try? fileManager.removeItem(at: file.resolvedTarget)
+            } else if replacer.itemExists(at: file.resolvedTarget) {
+                // An absent target needs no removal; only a target that
+                // rollback must remove counts as a rollback failure.
+                do {
+                    try fileManager.removeItem(at: file.resolvedTarget)
+                } catch {
+                    failures.append(error)
+                }
             }
         }
         for directory in absentDirectories {
-            try? fileManager.removeItem(at: directory)
+            guard replacer.itemExists(at: directory) else { continue }
+            do {
+                try fileManager.removeItem(at: directory)
+            } catch {
+                failures.append(error)
+            }
         }
+        return failures
     }
 
     static func pluginFileName(from path: String) -> String? {

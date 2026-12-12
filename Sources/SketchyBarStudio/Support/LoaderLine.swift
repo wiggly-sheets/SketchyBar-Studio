@@ -43,4 +43,84 @@ enum LoaderLine {
         let range = NSRange(text.startIndex..<text.endIndex, in: text)
         return firstCapture(in: shellPatterns, text: text, range: range)
     }
+
+    /// Where a loader target points, after it is resolved against the
+    /// config root.
+    enum Resolution {
+        case file(URL)
+        /// The target is inside the config but no file sits there.
+        case missing
+        /// The target points outside the config, or is built by the shell
+        /// in a way the config root cannot resolve, so it is not checked.
+        case external
+    }
+
+    /// Modules SketchyBar and SbarLua bring themselves. A loader line that
+    /// names one of them does not point at a file in the config.
+    private static let runtimeModules: Set<String> = [
+        "sketchybar",
+        "sbar",
+        "socket",
+        "cairo",
+        "alerts"
+    ]
+
+    private static let knownExtensions = ["lua", "sh", "bash", "zsh"]
+
+    /// Resolves a loader target the way SketchyBar does: `items/left/clock`
+    /// and `items.left.clock` both mean `items/left/clock.lua`, while a bare
+    /// `clock` only means a file in the config root. A module name can also
+    /// be a folder with an `init.lua` in it, the way Lua loads modules.
+    /// Shell targets resolve from the config root too, with the shell
+    /// extensions as candidates.
+    static func resolve(_ rawTarget: String, rootURL: URL, isLua: Bool) -> Resolution {
+        let target = LoaderTarget.relativeTarget(rawTarget, rootURL: rootURL)
+        guard !target.isEmpty else { return .external }
+        if runtimeModules.contains(target.lowercased()) { return .external }
+        guard !target.hasPrefix("/"), !target.hasPrefix("~") else { return .external }
+        // A module name starts with a letter, a digit, or an underscore.
+        // Everything else is not a name at all.
+        guard let first = target.first, first.isLetter || first.isNumber || first == "_" else { return .external }
+
+        for relative in candidatePaths(for: target, isLua: isLua) {
+            let url = rootURL.appendingPathComponent(relative)
+            var isDirectory: ObjCBool = false
+            guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+                continue
+            }
+            return .file(url)
+        }
+
+        return .missing
+    }
+
+    /// The paths a target can point at, most likely first.
+    private static func candidatePaths(for target: String, isLua: Bool) -> [String] {
+        let targetExtension = (target as NSString).pathExtension.lowercased()
+
+        var bases: [String]
+        if knownExtensions.contains(targetExtension) {
+            bases = [target]
+        } else if isLua, target.contains("."), !target.contains("/") {
+            bases = [target.replacingOccurrences(of: ".", with: "/"), target]
+        } else {
+            bases = [target]
+        }
+
+        var candidates: [String] = []
+        for base in bases {
+            if !knownExtensions.contains((base as NSString).pathExtension.lowercased()) {
+                if isLua {
+                    // Lua loads a module from `name.lua` or from `name/init.lua`.
+                    candidates.append(base + ".lua")
+                    candidates.append(base + "/init.lua")
+                } else {
+                    candidates.append(contentsOf: [base + ".sh", base + ".bash", base + ".zsh"])
+                }
+            }
+            candidates.append(base)
+        }
+
+        return candidates
+    }
 }

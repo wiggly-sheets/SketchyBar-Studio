@@ -191,6 +191,47 @@ final class DuplicateFinderTests: XCTestCase {
         XCTAssertEqual(signatures.first?.properties.keys.sorted() ?? [], ["position"])
     }
 
+    func testRootHiddenSketchybarrcWithShellItemsIsReadAsShell() throws {
+        // The root .sketchybarrc used to be dropped as a hidden file and
+        // forced through the Lua parser, so a classic shell rc file and
+        // its items were invisible to duplicate detection.
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
+            "sketchybar --add item one right\n"
+                + "sketchybar --set one icon.font.size=12 label.color=0xffffffff\n",
+            to: root.appendingPathComponent(".sketchybarrc")
+        )
+        try writeTestFile(
+            "sketchybar --add item two right\n"
+                + "sketchybar --set two icon.font.size=12 label.color=0xffffffff\n",
+            to: root.appendingPathComponent("items/item2.sh")
+        )
+
+        let pairs = duplicates(in: root, threshold: 0.8)
+
+        XCTAssertEqual(pairs.count, 1)
+        XCTAssertEqual(pairs.first?.first.relativePath, ".sketchybarrc")
+        XCTAssertEqual(pairs.first?.second.relativePath, "items/item2.sh")
+    }
+
+    func testShFileWithLuaContentIsNotReadAsLua() throws {
+        // Canonical classification decides .sh files as shell, even when
+        // the contents look like Lua.
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
+            itemFile(alias: "battery", icon: "battery"),
+            to: root.appendingPathComponent("items/right/battery.lua")
+        )
+        try writeTestFile(
+            itemFile(alias: "power", icon: "battery"),
+            to: root.appendingPathComponent("items/right/power.sh")
+        )
+
+        let signatures = DuplicateFinder().signatures(in: root)
+
+        XCTAssertEqual(signatures.map(\.relativePath), ["items/right/battery.lua"])
+    }
+
     // MARK: - Helpers
 
     /// The pairs of the config at a root, the way the view reads them:
