@@ -118,6 +118,7 @@ Files added or moved during implementation, after the stage Files lists were wri
 * `Services/LiveBarQuery.swift` (Stage 8) — the tolerant reader of the `sketchybar --query` reply; already named in [Stage 8](phase-8-exactness-and-diff.md), included here so this list is complete in one place.
 * `Services/LiveBarSnapshotStore.swift` (Stage 7) — the snapshot file of the live bar, in the Application Support of the app, never under the config of the user.
 * `Services/LiveBarPushModels.swift` (Stage 7) — what a push would change: the preview counts and notes, one bar-property change, and a push pending the confirmation of the user.
+* `Services/LiveBarRunner.swift` (Stage 7) — the runner of the calls of the SketchyBar daemon: the `LiveBarRunning` protocol the tests replace with their own runner, and `SketchyBarRunner`, which runs the real `sketchybar` binary with a timeout.
 * `Services/ResolvedPlanCache.swift` (Stage 3d) — keeps the resolved plan of a config root between renders, keyed by the root and a signature of the files on disk.
 * `Views/BarRenderState.swift` (Stage 5) — the state of the rendered bar; the render runs off the main actor and numbered results drop a stale render.
 * `Views/SimulationGeometry.swift` (Stage 5) — converts between bar points and points and rectangles of the drawn image for the interactive simulation layer.

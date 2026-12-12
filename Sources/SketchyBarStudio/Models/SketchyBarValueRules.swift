@@ -34,13 +34,15 @@ enum SketchyBarValueRules {
         leaf(of: keyPath) == "updates"
     }
 
+    // The quote stripping lives in Support (`QuotedString`) so the
+    // Support color and icon readers do not depend on Models. These
+    // wrappers keep the existing callers unchanged.
     static func isQuoted(_ rawValue: String) -> Bool {
-        (rawValue.hasPrefix("\"") && rawValue.hasSuffix("\"")) ||
-            (rawValue.hasPrefix("'") && rawValue.hasSuffix("'"))
+        QuotedString.isQuoted(rawValue)
     }
 
     static func unquoted(_ rawValue: String) -> String {
-        isQuoted(rawValue) ? String(rawValue.dropFirst().dropLast()) : rawValue
+        QuotedString.unquoted(rawValue)
     }
 
     /// An unquoted `0x`/`0X` hex literal.

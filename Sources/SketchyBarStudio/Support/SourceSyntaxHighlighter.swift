@@ -31,8 +31,8 @@ struct SourceToken: Equatable {
 /// keeps its kind across lines. Every token touches the next one and the
 /// tokens cover the input without loss.
 enum SourceSyntaxHighlighter {
-    /// The language of a file. The extension decides unless the file is a
-    /// `sketchybarrc`, where the contents decide.
+    /// The language of a file. A known extension decides; any other
+    /// file, such as a `sketchybarrc`, is decided by its contents.
     static func language(for url: URL, contents: String) -> SourceLanguage {
         switch url.pathExtension.lowercased() {
         case "lua":
@@ -40,10 +40,6 @@ enum SourceSyntaxHighlighter {
         case "sh", "bash", "zsh", "dash", "ksh":
             return .shell
         default:
-            let name = url.lastPathComponent.lowercased()
-            if name == "sketchybarrc" || name == ".sketchybarrc" {
-                return LuaSourceDetection.isLua(contents) ? .lua : .shell
-            }
             return LuaSourceDetection.isLua(contents) ? .lua : .shell
         }
     }

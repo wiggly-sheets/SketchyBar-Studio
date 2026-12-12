@@ -29,7 +29,7 @@ struct SketchyBarIcon: Equatable {
 
     /// Reads an icon value the way SketchyBar reads it.
     static func parse(_ rawValue: String) -> SketchyBarIcon {
-        let value = SketchyBarValueRules.unquoted(rawValue).trimmingCharacters(in: .whitespacesAndNewlines)
+        let value = QuotedString.unquoted(rawValue).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !value.isEmpty else { return .unknown }
 
         if value.hasPrefix("sf.") {

@@ -116,7 +116,7 @@ private struct ColorFormat {
     let digitCount: Int
 
     init(_ value: String) {
-        let trimmed = SketchyBarValueRules.unquoted(value.trimmingCharacters(in: .whitespacesAndNewlines))
+        let trimmed = QuotedString.unquoted(value.trimmingCharacters(in: .whitespacesAndNewlines))
         if trimmed.lowercased().hasPrefix("0x") {
             prefix = String(trimmed.prefix(2))
             digitCount = trimmed.count - 2
