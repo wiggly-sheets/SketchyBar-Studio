@@ -551,8 +551,9 @@ final class SketchyBarStore: ObservableObject {
 
     func applySketchyBarReload() {
         statusMessage = "Reloading SketchyBar..."
+        let runner = liveBarRunner
         Task.detached(priority: .userInitiated) { [weak self] in
-            let message = SketchyBarStore.runSketchyBarReload()
+            let message = SketchyBarStore.runSketchyBarReload(using: runner)
             await self?.finishSketchyBarReload(message)
         }
     }
@@ -683,32 +684,32 @@ final class SketchyBarStore: ObservableObject {
         statusMessage = message
     }
 
-    /// Runs `sketchybar --reload` and waits for it with a timeout, so an
-    /// Automation prompt cannot freeze the app.
-    nonisolated private static func runSketchyBarReload() -> String {
-        guard let binary = StoreDependencyService.binURL(for: "sketchybar") else {
+    /// Runs `sketchybar --reload` through the runner of the live bar, so
+    /// the call shares its timeout, its SIGKILL escalation and its pipe
+    /// draining instead of a process of its own here.
+    ///
+    /// The status words stay the ones the store showed before it
+    /// delegated: a refusal the runner already words as a
+    /// `sketchybar --reload ...` sentence (the timeout and the exit
+    /// code) passes through, and the two failures the runner words as
+    /// sentences of its own (the missing binary and the binary that
+    /// would not start) take the old wording again. Any other refusal,
+    /// a `[!]` of the daemon above all, is shown after the old
+    /// `Could not run ...` prefix.
+    nonisolated private static func runSketchyBarReload(using runner: LiveBarRunning) -> String {
+        let result = runner.run(LiveBarCommand(arguments: ["--reload"]))
+        guard let failure = result.failure else { return "SketchyBar reloaded." }
+        if failure == "The SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again." {
             return "Could not run sketchybar --reload: the SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again."
         }
-        let process = Process()
-        process.executableURL = binary
-        process.arguments = ["--reload"]
-
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
-        do {
-            try process.run()
-        } catch {
-            return "Could not run sketchybar --reload: \(error.localizedDescription)"
+        let launchFailurePrefix = "The binary of SketchyBar could not be run: "
+        if failure.hasPrefix(launchFailurePrefix) {
+            return "Could not run sketchybar --reload: \(failure.dropFirst(launchFailurePrefix.count))"
         }
-
-        if finished.wait(timeout: .now() + 10) == .timedOut {
-            process.terminate()
-            _ = finished.wait(timeout: .now() + 1)
-            return "sketchybar --reload did not finish within 10 seconds and was stopped."
+        if failure.hasPrefix("sketchybar --reload ") {
+            return failure
         }
-        return process.terminationStatus == 0
-            ? "SketchyBar reloaded."
-            : "sketchybar --reload exited with code \(process.terminationStatus)."
+        return "Could not run sketchybar --reload: \(failure)"
     }
 
     /// Two paths point at the same folder when they resolve to the same
