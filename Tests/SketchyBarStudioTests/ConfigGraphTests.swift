@@ -222,4 +222,59 @@ final class ConfigGraphTests: XCTestCase {
                        ["clock.lua", "init.lua"])
     }
 
+    func testLoaderTargetEscapingTheRootToAnExistingFileIsExternal() throws {
+        let base = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        let root = base.appendingPathComponent("config")
+        try writeTestFile("source items/../../outside.sh\n", to: root.appendingPathComponent("init.sh"))
+        try writeTestFile("echo outside\n", to: base.appendingPathComponent("outside.sh"))
+
+        let report = ConfigGraphService().report(for: root)
+
+        XCTAssertTrue(report.edges.isEmpty)
+        XCTAssertTrue(report.missingTargets.isEmpty)
+        XCTAssertEqual(report.reachableFiles.map { $0.lastPathComponent }, ["init.sh"])
+    }
+
+    func testLoaderTargetEscapingTheRootToAMissingFileIsNotMissing() throws {
+        let base = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        let root = base.appendingPathComponent("config")
+        try writeTestFile("source items/../../outside.sh\n", to: root.appendingPathComponent("init.sh"))
+
+        let report = ConfigGraphService().report(for: root)
+
+        XCTAssertTrue(report.edges.isEmpty)
+        XCTAssertTrue(report.missingTargets.isEmpty)
+    }
+
+    func testLoaderTargetWithDotDotThatStaysInsideTheRootIsFollowed() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("source items/../items/clock.sh\n", to: root.appendingPathComponent("init.sh"))
+        try writeTestFile("echo hi\n", to: root.appendingPathComponent("items/clock.sh"))
+
+        let report = ConfigGraphService().report(for: root)
+
+        XCTAssertTrue(report.orphanFiles.isEmpty)
+        XCTAssertTrue(report.missingTargets.isEmpty)
+    }
+
+    func testShellLoaderLineNumberAccountsForCRLF() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("# comment\r\n\r\nsource missing.sh\r\n", to: root.appendingPathComponent("init.sh"))
+
+        let report = ConfigGraphService().report(for: root)
+
+        XCTAssertEqual(report.missingTargets.count, 1)
+        XCTAssertEqual(report.missingTargets.first?.line, 3)
+    }
+
+    func testLoaderTargetWithHexEscapesReachesItsFile() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile("require(\"items\\x2fleft\\x2fclock\")\n", to: root.appendingPathComponent("init.lua"))
+        try writeTestFile("return {}\n", to: root.appendingPathComponent("items/left/clock.lua"))
+
+        let report = ConfigGraphService().report(for: root)
+
+        XCTAssertTrue(report.orphanFiles.isEmpty)
+        XCTAssertTrue(report.missingTargets.isEmpty)
+    }
 }

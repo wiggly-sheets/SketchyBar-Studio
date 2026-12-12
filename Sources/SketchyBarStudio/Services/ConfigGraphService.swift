@@ -68,8 +68,9 @@ struct ConfigGraphService: Sendable {
             }
 
             for reference in references.items {
-                switch resolve(reference.target, rootURL: root, isLua: isLua, canonicalByKey: canonicalByKey) {
-                case .file(let target):
+                switch LoaderLine.resolve(reference.target, rootURL: root, isLua: isLua) {
+                case .file(let url):
+                    let target = canonicalByKey[Self.key(for: url)] ?? url
                     edges.append(
                         ConfigGraphEdge(from: file, to: target, line: reference.line, text: reference.text)
                     )
@@ -150,8 +151,7 @@ struct ConfigGraphService: Sendable {
         var items: [LoaderReference] = []
         var hasDynamicRequire = false
 
-        for (index, line) in contents.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            let text = String(line)
+        for (index, text) in LoaderLine.lines(in: contents).enumerated() {
             let range = NSRange(text.startIndex..<text.endIndex, in: text)
 
             if Self.matches(Self.luaDynamicRequirePattern, in: text, range: range) {
@@ -190,9 +190,7 @@ struct ConfigGraphService: Sendable {
     private func shellReferences(in contents: String) -> [LoaderReference] {
         var items: [LoaderReference] = []
 
-        for (index, line) in contents.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            let text = String(line)
-
+        for (index, text) in LoaderLine.lines(in: contents).enumerated() {
             guard let target = LoaderLine.shellTarget(in: text) else { continue }
             items.append(
                 LoaderReference(
@@ -228,7 +226,7 @@ struct ConfigGraphService: Sendable {
         for match in regex.matches(in: text, range: range) {
             guard let whole = Range(match.range(at: 0), in: text) else { continue }
             let raw = String(text[whole])
-            found.append((unescape(String(raw.dropFirst().dropLast())), whole.lowerBound))
+            found.append((SbarLuaItemParser.decodedString(String(raw.dropFirst().dropLast())), whole.lowerBound))
         }
         return found
     }
@@ -256,45 +254,9 @@ struct ConfigGraphService: Sendable {
         return last == first
     }
 
-    private static func unescape(_ text: String) -> String {
-        text.replacingOccurrences(of: "\\\"", with: "\"")
-            .replacingOccurrences(of: "\\'", with: "'")
-            .replacingOccurrences(of: "\\\\", with: "\\")
-    }
-
     private static func matches(_ pattern: String, in text: String, range: NSRange) -> Bool {
         guard let regex = regex(pattern) else { return false }
         return regex.firstMatch(in: text, range: range) != nil
-    }
-
-    // MARK: - Targets
-
-    private enum ResolvedTarget {
-        case file(URL)
-        /// The target is inside the config but no file sits there.
-        case missing
-        /// The target points outside the config, so it is not its business.
-        case external
-    }
-
-    /// Resolves a loader target the way SketchyBar does: `items/left/clock`
-    /// and `items.left.clock` both mean `items/left/clock.lua`, while a bare
-    /// `clock` only means a file in the config root. A module name can also
-    /// be a folder with an `init.lua` in it, the way Lua loads modules.
-    private func resolve(
-        _ rawTarget: String,
-        rootURL: URL,
-        isLua: Bool,
-        canonicalByKey: [String: URL]
-    ) -> ResolvedTarget {
-        switch LoaderLine.resolve(rawTarget, rootURL: rootURL, isLua: isLua) {
-        case .file(let url):
-            return .file(canonicalByKey[Self.key(for: url)] ?? url)
-        case .missing:
-            return .missing
-        case .external:
-            return .external
-        }
     }
 
     // MARK: - Cycles

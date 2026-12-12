@@ -44,6 +44,17 @@ enum LoaderLine {
         return firstCapture(in: shellPatterns, text: text, range: range)
     }
 
+    /// The lines of a file. A CRLF pair and a lone CR each count as one
+    /// line break, so line numbers agree with SourceLineMap and do not
+    /// drift on CRLF files.
+    static func lines(in contents: String) -> [String] {
+        contents
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .map(String.init)
+    }
+
     /// Where a loader target points, after it is resolved against the
     /// config root.
     enum Resolution {
@@ -82,8 +93,18 @@ enum LoaderLine {
         // Everything else is not a name at all.
         guard let first = target.first, first.isLetter || first.isNumber || first == "_" else { return .external }
 
+        let roots = [
+            rootURL.standardizedFileURL.path,
+            rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        ]
+
         for relative in candidatePaths(for: target, isLua: isLua) {
             let url = rootURL.appendingPathComponent(relative)
+            // A target with .. can leave the root (for example
+            // items/../../outside.sh). Such a target is external per
+            // the Resolution contract, whether or not a file sits there,
+            // so it is neither followed nor reported missing.
+            guard isInsideRoot(url, roots: roots) else { return .external }
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
                 continue
@@ -92,6 +113,21 @@ enum LoaderLine {
         }
 
         return .missing
+    }
+
+    /// True when the url stays inside the config root after any .. is
+    /// folded and symlinks are resolved. Both spellings of the root are
+    /// accepted, so a root reached through a symlink still contains its
+    /// own files, while a symlink inside the root that points outside
+    /// does not.
+    private static func isInsideRoot(_ url: URL, roots: [String]) -> Bool {
+        func contains(_ path: String) -> Bool {
+            roots.contains { root in
+                path == root || path.hasPrefix(root.hasSuffix("/") ? root : root + "/")
+            }
+        }
+        guard contains(url.standardizedFileURL.path) else { return false }
+        return contains(url.resolvingSymlinksInPath().standardizedFileURL.path)
     }
 
     /// The paths a target can point at, most likely first.

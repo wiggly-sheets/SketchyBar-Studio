@@ -156,6 +156,36 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         XCTAssertEqual(broken.first?.keyPath, "items/missing.sh")
     }
 
+    func testLoaderTargetEscapingTheRootIsNotABrokenLoader() throws {
+        let root = tempDir.appendingPathComponent("config")
+        let file = root.appendingPathComponent("sketchybarrc")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        try "source items/../../outside.sh\n".write(to: file, atomically: true, encoding: .utf8)
+
+        let service = ShellDiagnosticService()
+        let missing = service.diagnose(file: file, root: root)
+            .filter { $0.kind == .brokenLoader }
+        XCTAssertTrue(missing.isEmpty)
+
+        try "echo outside\n".write(
+            to: tempDir.appendingPathComponent("outside.sh"), atomically: true, encoding: .utf8)
+        let existing = service.diagnose(file: file, root: root)
+            .filter { $0.kind == .brokenLoader }
+        XCTAssertTrue(existing.isEmpty)
+    }
+
+    func testBrokenLoaderLineNumberAccountsForCRLF() throws {
+        let file = tempDir.appendingPathComponent("sketchybarrc")
+        let contents = "# comment\r\n\r\nsource missing_items.sh\r\n"
+        try contents.write(to: file, atomically: true, encoding: .utf8)
+
+        let broken = ShellDiagnosticService().diagnose(file: file, root: tempDir)
+            .filter { $0.kind == .brokenLoader }
+
+        XCTAssertEqual(broken.count, 1)
+        XCTAssertEqual(broken.first?.line, 3)
+    }
+
     func testDetectsNoSketchyBarCommand() throws {
         let file = tempDir.appendingPathComponent("helper.sh")
         let contents = """

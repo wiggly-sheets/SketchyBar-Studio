@@ -176,7 +176,7 @@ public struct ShellDiagnosticService: Sendable {
     /// the graph gives.
     private func checkBrokenLoaders(in contents: String, file: URL, root: URL) -> [Diagnostic] {
         var diagnostics: [Diagnostic] = []
-        let lines = contents.components(separatedBy: .newlines)
+        let lines = LoaderLine.lines(in: contents)
 
         for (index, line) in lines.enumerated() {
             guard let target = LoaderLine.shellTarget(in: line) else { continue }

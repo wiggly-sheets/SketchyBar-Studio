@@ -105,21 +105,10 @@ struct DuplicateFinder: Sendable {
             let items = SbarLuaItemParser.items(in: contents)
             guard !items.isEmpty else { return nil }
 
-            var properties: [String: String] = [:]
-            for item in items {
-                for value in item.values {
-                    properties[value.keyPath] = value.rawValue
-                }
-            }
-
-            let aliases = items.map(\.alias).filter { !$0.isEmpty }
-            let alias = aliases.isEmpty ? nil : aliases.joined(separator: ", ")
-
-            return ItemSignature(
-                fileURL: file,
+            return Self.mergedSignature(
+                of: file,
                 relativePath: relativePath,
-                alias: alias,
-                properties: properties
+                items: items.map { (alias: $0.alias, values: $0.values) }
             )
         }
 
@@ -127,14 +116,30 @@ struct DuplicateFinder: Sendable {
         let parsed = ShellConfigCommandParser.parse(in: contents)
         guard !parsed.items.isEmpty else { return nil }
 
+        return Self.mergedSignature(
+            of: file,
+            relativePath: relativePath,
+            items: parsed.items.map { (alias: $0.alias, values: $0.values) }
+        )
+    }
+
+    /// The signature of the given items. The keys of every item are merged
+    /// into one map, so a key that later items set again keeps the value
+    /// of the last item. The aliases are joined with ", ", and the alias
+    /// is nil when no item has one.
+    private static func mergedSignature(
+        of file: URL,
+        relativePath: String,
+        items: [(alias: String, values: [StructuredItemValue])]
+    ) -> ItemSignature {
         var properties: [String: String] = [:]
-        for item in parsed.items {
+        for item in items {
             for value in item.values {
                 properties[value.keyPath] = value.rawValue
             }
         }
 
-        let aliases = parsed.items.map(\.alias).filter { !$0.isEmpty }
+        let aliases = items.map { $0.alias }.filter { !$0.isEmpty }
         let alias = aliases.isEmpty ? nil : aliases.joined(separator: ", ")
 
         return ItemSignature(

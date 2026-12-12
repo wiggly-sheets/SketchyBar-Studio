@@ -232,6 +232,44 @@ final class DuplicateFinderTests: XCTestCase {
         XCTAssertEqual(signatures.map(\.relativePath), ["items/right/battery.lua"])
     }
 
+    func testLuaFileWithTwoItemsMergesPropertiesAndJoinsAliases() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
+            "sbar.add(\"item\", \"one\", {\n\tposition = \"right\",\n\ticon = { string = \"a\" },\n})\n"
+                + "sbar.add(\"item\", \"two\", {\n\ticon = { string = \"b\" },\n\tlabel = { string = \"t\" },\n})\n",
+            to: root.appendingPathComponent("items/multi.lua")
+        )
+
+        let signatures = DuplicateFinder().signatures(in: root)
+
+        XCTAssertEqual(signatures.count, 1)
+        XCTAssertEqual(signatures.first?.alias, "one, two")
+        XCTAssertEqual(
+            signatures.first?.properties,
+            ["position": "\"right\"", "icon.string": "\"b\"", "label.string": "\"t\""]
+        )
+    }
+
+    func testShellFileWithTwoItemsMergesPropertiesAndJoinsAliases() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+        try writeTestFile(
+            "sketchybar --add item one right\n"
+                + "sketchybar --set one icon.string=a position=right\n"
+                + "sketchybar --add item two right\n"
+                + "sketchybar --set two icon.string=b label.string=t\n",
+            to: root.appendingPathComponent("items/multi.sh")
+        )
+
+        let signatures = DuplicateFinder().signatures(in: root)
+
+        XCTAssertEqual(signatures.count, 1)
+        XCTAssertEqual(signatures.first?.alias, "one, two")
+        XCTAssertEqual(
+            signatures.first?.properties,
+            ["icon.string": "b", "position": "right", "label.string": "t"]
+        )
+    }
+
     // MARK: - Helpers
 
     /// The pairs of the config at a root, the way the view reads them:
