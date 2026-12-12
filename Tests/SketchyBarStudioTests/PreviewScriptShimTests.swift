@@ -391,22 +391,16 @@ final class PreviewScriptShimTests: XCTestCase {
     @discardableResult
     private func runShim(_ installation: PreviewScriptShim.Installation,
                          arguments: [String]) throws -> (status: Int32, error: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/bin/sh")
-        process.arguments = [installation.directory
-            .appendingPathComponent(PreviewScriptShim.executableName).path] + arguments
-
-        var environment = ProcessInfo.processInfo.environment
-        environment[PreviewScriptShim.sinkEnvironmentKey] = installation.sinkURL.path
-        process.environment = environment
-
-        let errorPipe = Pipe()
-        process.standardError = errorPipe
-        try process.run()
-        let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        return (process.terminationStatus, String(data: errorData, encoding: .utf8) ?? "")
+        // `ProcessRunner` has no environment parameter: the sink is an
+        // assignment of `env` to the shell that runs the shim.
+        let outcome = runTestProcess(
+            executable: URL(fileURLWithPath: "/usr/bin/env"),
+            arguments: ["\(PreviewScriptShim.sinkEnvironmentKey)=\(installation.sinkURL.path)",
+                        "/bin/sh",
+                        installation.directory
+                            .appendingPathComponent(PreviewScriptShim.executableName).path] + arguments
+        )
+        return (outcome.status, String(data: outcome.stderr, encoding: .utf8) ?? "")
     }
 
     /// Runs a command with a PATH of its own, so the shim is found first.
@@ -414,21 +408,15 @@ final class PreviewScriptShimTests: XCTestCase {
     private func runThroughPath(_ installation: PreviewScriptShim.Installation,
                                 command: String,
                                 path: [String]) throws -> (status: Int32, error: String) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["sh", "-c", command]
-
-        var environment = ProcessInfo.processInfo.environment
-        environment["PATH"] = path.joined(separator: ":")
-        environment[PreviewScriptShim.sinkEnvironmentKey] = installation.sinkURL.path
-        process.environment = environment
-
-        let errorPipe = Pipe()
-        process.standardError = errorPipe
-        try process.run()
-        let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        return (process.terminationStatus, String(data: errorData, encoding: .utf8) ?? "")
+        // `ProcessRunner` has no environment parameter: the PATH and
+        // the sink are assignments of `env` to the shell that runs the
+        // command, so `sketchybar` is found on that PATH.
+        let outcome = runTestProcess(
+            executable: URL(fileURLWithPath: "/usr/bin/env"),
+            arguments: ["PATH=\(path.joined(separator: ":"))",
+                        "\(PreviewScriptShim.sinkEnvironmentKey)=\(installation.sinkURL.path)",
+                        "/bin/sh", "-c", command]
+        )
+        return (outcome.status, String(data: outcome.stderr, encoding: .utf8) ?? "")
     }
 }

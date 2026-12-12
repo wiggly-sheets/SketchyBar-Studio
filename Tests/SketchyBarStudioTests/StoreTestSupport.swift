@@ -205,18 +205,8 @@ extension XCTestCase {
         if let transform { arguments.append(contentsOf: ["-s", transform]) }
         arguments.append(contentsOf: ["-C", stage.path] + members)
 
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tar")
-        process.arguments = arguments
-        let stderr = Pipe()
-        process.standardError = stderr
-        try process.run()
-        process.waitUntilExit()
-        XCTAssertEqual(
-            process.terminationStatus,
-            0,
-            String(decoding: stderr.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        )
+        let outcome = runTestProcess(executable: URL(fileURLWithPath: "/usr/bin/tar"), arguments: arguments)
+        XCTAssertEqual(outcome.status, 0, String(decoding: outcome.stderr, as: UTF8.self))
         return try Data(contentsOf: archive)
     }
 }

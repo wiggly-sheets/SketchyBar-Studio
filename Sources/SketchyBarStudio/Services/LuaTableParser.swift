@@ -652,6 +652,6 @@ private struct LuaParser {
     /// `n`) stays a backslash and an `n` instead of becoming a newline.
     private func stringContent(of token: LuaToken) -> String {
         guard token.text.count >= 2 else { return token.text }
-        return SbarLuaItemParser.decodedString(String(token.text.dropFirst().dropLast()))
+        return SbarLuaItemParser.decodedString(QuotedString.unquoted(token.text))
     }
 }

@@ -226,7 +226,7 @@ struct ConfigGraphService: Sendable {
         for match in regex.matches(in: text, range: range) {
             guard let whole = Range(match.range(at: 0), in: text) else { continue }
             let raw = String(text[whole])
-            found.append((SbarLuaItemParser.decodedString(String(raw.dropFirst().dropLast())), whole.lowerBound))
+            found.append((SbarLuaItemParser.decodedString(QuotedString.unquoted(raw)), whole.lowerBound))
         }
         return found
     }

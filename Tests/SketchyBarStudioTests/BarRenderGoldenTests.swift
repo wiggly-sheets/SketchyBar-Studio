@@ -637,21 +637,9 @@ final class BarRenderGoldenTests: XCTestCase {
 
     /// The symbols the preview core needs and does not define itself.
     private static func undefinedSymbols(of object: URL) -> [String]? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/nm")
-        process.arguments = ["-u", object.path]
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-        do {
-            try process.run()
-        } catch {
-            return nil
-        }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-        guard process.terminationStatus == 0 else { return nil }
-        return String(data: data, encoding: .utf8)?
+        let outcome = runTestProcess(executable: URL(fileURLWithPath: "/usr/bin/nm"), arguments: ["-u", object.path])
+        guard outcome.status == 0 else { return nil }
+        return String(data: outcome.stdout, encoding: .utf8)?
             .split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
     }

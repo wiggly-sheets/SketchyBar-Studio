@@ -66,11 +66,11 @@ final class PreviewIsolationTests: XCTestCase {
     /// The test needs a running daemon: it is skipped when the daemon does
     /// not answer, and it never fails the build because of that.
     func testTheScriptsOfThePreviewCannotChangeTheLiveBar() throws {
-        guard let before = queryLiveBar() else {
+        guard let before = liveBarReply() else {
             throw XCTSkip("the daemon of SketchyBar is not running")
         }
 
-        let aliases = itemNames(in: before)
+        let aliases = liveBarItemNames(in: before)
         XCTAssertFalse(aliases.isEmpty, "the live bar must hold items for the test to mean something")
 
         // A preview whose scripts would change every item of the live bar.
@@ -97,7 +97,7 @@ final class PreviewIsolationTests: XCTestCase {
         XCTAssertTrue(outcome.assignments.allSatisfy { $0.value == sentinel })
 
         // The live bar is untouched.
-        let after = try XCTUnwrap(queryLiveBar())
+        let after = try XCTUnwrap(liveBarReply())
         XCTAssertFalse(after.contains(sentinel),
                        "the live bar must not show the value of the preview")
     }
@@ -198,48 +198,6 @@ final class PreviewIsolationTests: XCTestCase {
             // the items, the way the daemon runs them.
             _ = runner.runItems(of: plan, widthPoints: 480, heightPoints: 25)
         }
-    }
-
-    // MARK: - The live bar of the machine
-
-    /// The reply of `sketchybar --query bar`, or nil when the daemon of
-    /// SketchyBar does not answer.
-    private func queryLiveBar() -> String? {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["sketchybar", "--query", "bar"]
-
-        let pipe = Pipe()
-        process.standardOutput = pipe
-        process.standardError = Pipe()
-        do {
-            try process.run()
-        } catch {
-            return nil
-        }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
-
-        guard process.terminationStatus == 0 else { return nil }
-        let text = String(data: data, encoding: .utf8) ?? ""
-        return text.isEmpty ? nil : text
-    }
-
-    /// The names of the items of the live bar.
-    ///
-    /// The reply of the daemon holds the items in a list of names
-    /// (`src/bar_manager.c:1121-1126`).
-    private func itemNames(in reply: String) -> [String] {
-        guard let start = reply.range(of: "\"items\": [") else { return [] }
-        guard let end = reply.range(of: "]", range: start.upperBound..<reply.endIndex) else { return [] }
-
-        return reply[start.upperBound..<end.lowerBound]
-            .split(separator: ",")
-            .compactMap { part in
-                let name = part.trimmingCharacters(in: .whitespacesAndNewlines)
-                guard name.hasPrefix("\""), name.hasSuffix("\"") else { return nil }
-                return String(name.dropFirst().dropLast())
-            }
     }
 
     // MARK: - The environment of the child

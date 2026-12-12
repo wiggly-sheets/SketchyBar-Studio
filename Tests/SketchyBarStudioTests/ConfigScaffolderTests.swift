@@ -257,7 +257,7 @@ final class ConfigScaffolderTests: XCTestCase {
         let url = root.appendingPathComponent("sketchybarrc")
         try XCTUnwrap(files(for: .shell)["sketchybarrc"]).write(to: url, atomically: true, encoding: .utf8)
 
-        XCTAssertEqual(try run(sh, arguments: ["-n", url.path]), 0, "The shell config is not valid shell.")
+        XCTAssertEqual(runTestProcess(executable: URL(fileURLWithPath: sh), arguments: ["-n", url.path]).status, 0, "The shell config is not valid shell.")
     }
 
     func testEveryLuaFileIsValidLua() throws {
@@ -275,7 +275,7 @@ final class ConfigScaffolderTests: XCTestCase {
             )
             try contents.write(to: url, atomically: true, encoding: .utf8)
 
-            XCTAssertEqual(try run(luac, arguments: ["-p", url.path]), 0, "\(path) is not valid Lua.")
+            XCTAssertEqual(runTestProcess(executable: URL(fileURLWithPath: luac), arguments: ["-p", url.path]).status, 0, "\(path) is not valid Lua.")
         }
     }
 
@@ -301,17 +301,4 @@ final class ConfigScaffolderTests: XCTestCase {
         }
         return nil
     }
-
-    /// Runs a tool and waits for it.
-    private func run(_ tool: String, arguments: [String]) throws -> Int32 {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: tool)
-        process.arguments = arguments
-        process.standardOutput = FileHandle.nullDevice
-        process.standardError = FileHandle.nullDevice
-        try process.run()
-        process.waitUntilExit()
-        return process.terminationStatus
-    }
-
 }

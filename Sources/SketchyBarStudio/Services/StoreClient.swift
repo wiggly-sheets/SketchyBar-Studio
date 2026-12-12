@@ -310,7 +310,7 @@ struct StoreClient {
 
         do {
             let archiveURL = workingDirectory.appendingPathComponent("archive.tar.gz")
-            try data.write(to: archiveURL)
+            try data.write(to: archiveURL, options: .atomic)
 
             // Name and type are checked before anything is written, and the
             // extracted tree is checked again afterwards. tar itself refuses
