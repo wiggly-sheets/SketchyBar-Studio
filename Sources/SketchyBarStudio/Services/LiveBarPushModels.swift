@@ -104,3 +104,118 @@ struct PendingLiveBarPush {
         return text
     }
 }
+
+/// One property of an item, with the value the live bar gets.
+struct LiveBarProperty: Equatable, Sendable {
+    /// The name of the property, such as `label` or `background.color`.
+    let key: String
+    /// The value of the property, such as `10:00`.
+    let value: String
+}
+
+/// One item of the live bar, with the properties the push sets on it.
+struct LiveBarItem: Equatable, Sendable {
+    /// The name of the item, such as `clock`.
+    let alias: String
+    /// The properties the push sets on the item.
+    let properties: [LiveBarProperty]
+}
+
+/// One call of the binary of the daemon.
+///
+/// The arguments are the arguments of the call, without the name of the
+/// binary. The transport of SketchyBar is NUL separated
+/// (`src/sketchybar.c:73-86`), so a value with a space survives it and
+/// needs no quoting: the value is one argument of the process.
+struct LiveBarCommand: Equatable, Sendable {
+    /// The arguments of the call.
+    let arguments: [String]
+
+    /// The call the way a user reads it.
+    var displayText: String {
+        (["sketchybar"] + arguments)
+            .map { $0.contains(" ") ? "\"\($0)\"" : $0 }
+            .joined(separator: " ")
+    }
+
+    /// The call that sets the properties of an item.
+    static func set(alias: String, properties: [LiveBarProperty]) -> LiveBarCommand {
+        LiveBarCommand(arguments: ["--set", alias] + properties.map { "\($0.key)=\($0.value)" })
+    }
+
+    /// The call that sets the properties of the bar.
+    ///
+    /// The daemon wants the plain name of a property of the bar: the
+    /// `bar.` prefix of the app is not a name the daemon knows, and the
+    /// daemon would ignore it (`src/message.c:449-463`,
+    /// `src/message.c:680-692`).
+    static func setBar(properties: [LiveBarProperty]) -> LiveBarCommand {
+        LiveBarCommand(arguments: ["--bar"] + properties.map {
+            "\(LiveBarService.barLeaf(of: $0.key))=\($0.value)"
+        })
+    }
+}
+
+/// The answer of the daemon to a call.
+struct LiveBarCommandResult: Equatable {
+    /// Everything the daemon wrote.
+    let output: String
+    /// The refusal of the daemon, when it refused.
+    ///
+    /// The daemon writes a refusal as `[!] …` after a timestamp
+    /// (`src/misc/helpers.h:83-103`), and the client hands it back with
+    /// the exit code of a success, so the text is what says it.
+    let failure: String?
+
+    init(output: String, failure: String? = nil) {
+        self.output = output
+        self.failure = failure
+    }
+
+    /// The refusal of a text of the daemon, when the text holds one.
+    ///
+    /// The daemon writes a refusal as `[!] …` and the refusal always
+    /// starts the answer of the daemon (`src/misc/helpers.h:103-120`,
+    /// `src/sketchybar.c:88-95`), so an answer that only holds `[!]` in a
+    /// value is not a refusal.
+    static func failure(in output: String) -> String? {
+        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.hasPrefix("[!]") else { return nil }
+        let reason = text.dropFirst(3)
+            .split(separator: "\n", omittingEmptySubsequences: true)
+            .first
+            .map(String.init) ?? ""
+        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? "the daemon refused the call" : trimmed
+    }
+}
+
+/// What a push carries.
+enum LiveBarPushRequest {
+    /// The values of the items of the preview.
+    ///
+    /// The flag says that only the structured values of the config are
+    /// pushed: a raw source draft is a whole file, and a half-typed file
+    /// must not reach the live bar.
+    case items(structuredOnly: Bool)
+    /// The settings of the bar itself.
+    case barSettings
+
+    /// True when the push carries the structured values only.
+    var structuredOnly: Bool {
+        switch self {
+        case .items(let structuredOnly): return structuredOnly
+        case .barSettings: return true
+        }
+    }
+
+    /// True when the push carries the values of the items.
+    ///
+    /// The values of the items are the ones the live update mode pushes,
+    /// so they follow the mode. The settings of the bar are pushed by an
+    /// explicit action of the user, so the mode does not stop them.
+    var pushesItems: Bool {
+        if case .items = self { return true }
+        return false
+    }
+}

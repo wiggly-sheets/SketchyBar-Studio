@@ -1,272 +1,5 @@
 import Foundation
 
-/// One property of an item, with the value the live bar gets.
-struct LiveBarProperty: Equatable, Sendable {
-    /// The name of the property, such as `label` or `background.color`.
-    let key: String
-    /// The value of the property, such as `10:00`.
-    let value: String
-}
-
-/// One item of the live bar, with the properties the push sets on it.
-struct LiveBarItem: Equatable, Sendable {
-    /// The name of the item, such as `clock`.
-    let alias: String
-    /// The properties the push sets on the item.
-    let properties: [LiveBarProperty]
-}
-
-/// One call of the binary of the daemon.
-///
-/// The arguments are the arguments of the call, without the name of the
-/// binary. The transport of SketchyBar is NUL separated
-/// (`src/sketchybar.c:73-86`), so a value with a space survives it and
-/// needs no quoting: the value is one argument of the process.
-struct LiveBarCommand: Equatable, Sendable {
-    /// The arguments of the call.
-    let arguments: [String]
-
-    /// The call the way a user reads it.
-    var displayText: String {
-        (["sketchybar"] + arguments)
-            .map { $0.contains(" ") ? "\"\($0)\"" : $0 }
-            .joined(separator: " ")
-    }
-
-    /// The call that sets the properties of an item.
-    static func set(alias: String, properties: [LiveBarProperty]) -> LiveBarCommand {
-        LiveBarCommand(arguments: ["--set", alias] + properties.map { "\($0.key)=\($0.value)" })
-    }
-
-    /// The call that sets the properties of the bar.
-    ///
-    /// The daemon wants the plain name of a property of the bar: the
-    /// `bar.` prefix of the app is not a name the daemon knows, and the
-    /// daemon would ignore it (`src/message.c:449-463`,
-    /// `src/message.c:680-692`).
-    static func setBar(properties: [LiveBarProperty]) -> LiveBarCommand {
-        LiveBarCommand(arguments: ["--bar"] + properties.map {
-            "\(LiveBarService.barLeaf(of: $0.key))=\($0.value)"
-        })
-    }
-}
-
-/// The answer of the daemon to a call.
-struct LiveBarCommandResult: Equatable {
-    /// Everything the daemon wrote.
-    let output: String
-    /// The refusal of the daemon, when it refused.
-    ///
-    /// The daemon writes a refusal as `[!] …` after a timestamp
-    /// (`src/misc/helpers.h:83-103`), and the client hands it back with
-    /// the exit code of a success, so the text is what says it.
-    let failure: String?
-
-    init(output: String, failure: String? = nil) {
-        self.output = output
-        self.failure = failure
-    }
-
-    /// The refusal of a text of the daemon, when the text holds one.
-    ///
-    /// The daemon writes a refusal as `[!] …` and the refusal always
-    /// starts the answer of the daemon (`src/misc/helpers.h:103-120`,
-    /// `src/sketchybar.c:88-95`), so an answer that only holds `[!]` in a
-    /// value is not a refusal.
-    static func failure(in output: String) -> String? {
-        let text = output.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard text.hasPrefix("[!]") else { return nil }
-        let reason = text.dropFirst(3)
-            .split(separator: "\n", omittingEmptySubsequences: true)
-            .first
-            .map(String.init) ?? ""
-        let trimmed = reason.trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? "the daemon refused the call" : trimmed
-    }
-}
-
-/// The runner of the calls of the daemon of SketchyBar.
-///
-/// The tests use a runner of their own, so the cases that need a daemon
-/// can be held on a machine without one.
-protocol LiveBarRunning {
-    /// True when the daemon of SketchyBar answers.
-    func daemonIsRunning() -> Bool
-    /// The live values of an item, keyed by their path, or nil when the
-    /// item is not on the live bar.
-    func liveValues(of alias: String) -> [String: String]?
-    /// Runs a call and answers what the daemon said.
-    func run(_ command: LiveBarCommand) -> LiveBarCommandResult
-}
-
-/// The runner that runs the real binary of the daemon.
-struct SketchyBarRunner: LiveBarRunning {
-    /// The time a call may take before it is stopped.
-    static let timeout: TimeInterval = 10
-
-    /// The name of the binary, as the app runs it.
-    static let executableName = "sketchybar"
-
-    func daemonIsRunning() -> Bool {
-        let result = run(LiveBarCommand(arguments: ["--query", "bar"]))
-        guard result.failure == nil else { return false }
-        // The client of the daemon exits with the code of a success and
-        // without an answer when the daemon does not run
-        // (`src/sketchybar.c:88-90`), so an empty answer means that the
-        // daemon is not there.
-        return !result.output.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-    }
-
-    func liveValues(of alias: String) -> [String: String]? {
-        let result = run(LiveBarCommand(arguments: ["--query", alias]))
-        guard result.failure == nil else { return nil }
-        let values = LiveBarQuery.values(in: result.output)
-        return values.isEmpty ? nil : values
-    }
-
-    func run(_ command: LiveBarCommand) -> LiveBarCommandResult {
-        guard let binary = StoreDependencyService.binURL(for: Self.executableName) else {
-            return LiveBarCommandResult(
-                output: "",
-                failure: "The SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again."
-            )
-        }
-        let process = Process()
-        // The app runs from Finder, where PATH does not hold the Homebrew
-        // directories, so the binary is resolved explicitly before it runs.
-        process.executableURL = binary
-        process.arguments = command.arguments
-
-        let output = Pipe()
-        let errors = Pipe()
-        process.standardOutput = output
-        process.standardError = errors
-
-        // The handler is set before the process starts: a process that ends
-        // right away must not leave the semaphore unsignalled
-        // (`src/sketchybar.c:88-95` exits as soon as the daemon does not
-        // answer).
-        let finished = DispatchSemaphore(value: 0)
-        process.terminationHandler = { _ in finished.signal() }
-
-        do {
-            try process.run()
-        } catch {
-            return LiveBarCommandResult(
-                output: "",
-                failure: "The binary of SketchyBar could not be run: \(error.localizedDescription)"
-            )
-        }
-
-        // The pipes are read while the call runs: the answer of a query of
-        // a big bar does not fit into the buffer of a pipe, and the daemon
-        // would wait for a reader that is not there.
-        let outputBox = DataBox()
-        let errorBox = DataBox()
-        let group = DispatchGroup()
-        group.enter()
-        DispatchQueue.global().async {
-            outputBox.data = output.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
-        }
-        group.enter()
-        DispatchQueue.global().async {
-            errorBox.data = errors.fileHandleForReading.readDataToEndOfFile()
-            group.leave()
-        }
-
-        if finished.wait(timeout: .now() + Self.timeout) == .timedOut {
-            process.terminate()
-            if finished.wait(timeout: .now() + 1) == .timedOut {
-                // The child ignores the signal, so it is killed.
-                kill(process.processIdentifier, SIGKILL)
-                _ = finished.wait(timeout: .now() + 1)
-            }
-            // The wait is bounded: a child that holds the pipe open must
-            // not hang the app.
-            _ = group.wait(timeout: .now() + 1)
-            return LiveBarCommandResult(
-                output: "",
-                failure: "sketchybar \(command.arguments.joined(separator: " ")) did not finish within \(Int(Self.timeout)) seconds and was stopped."
-            )
-        }
-        group.wait()
-
-        let text = String(data: outputBox.data, encoding: .utf8) ?? ""
-        let errorText = String(data: errorBox.data, encoding: .utf8) ?? ""
-        // The client of the daemon answers with the code of a failure when
-        // the daemon refused the call (`src/sketchybar.c:88-95`), so the
-        // code of the process says how the call went.
-        if process.terminationStatus != 0 {
-            let reason = LiveBarCommandResult.failure(in: errorText)
-                ?? LiveBarCommandResult.failure(in: text)
-                ?? "sketchybar \(command.arguments.joined(separator: " ")) exited with code \(process.terminationStatus)."
-            return LiveBarCommandResult(output: text, failure: reason)
-        }
-        return LiveBarCommandResult(output: text,
-                                    failure: LiveBarCommandResult.failure(in: errorText)
-                                        ?? LiveBarCommandResult.failure(in: text))
-    }
-}
-
-/// A box of data that a background queue fills.
-private final class DataBox: @unchecked Sendable {
-    var data = Data()
-}
-
-/// The snapshot of the live bar.
-///
-/// The snapshot holds the live value of every property a push changed, so
-/// the Restore can put them back. A script is never in the snapshot: a
-/// script belongs to the config, not to the running bar.
-struct LiveBarSnapshot: Codable, Equatable {
-    /// One property of the live bar, with the value it had before the
-    /// first push.
-    struct Property: Codable, Equatable {
-        /// The item the property belongs to. It is empty for a property
-        /// of the bar.
-        let alias: String
-        /// The name of the property, such as `label`.
-        let key: String
-        /// The value the property had.
-        let value: String
-    }
-
-    /// The moment the snapshot was taken.
-    let createdAt: Date
-    /// The properties of the snapshot.
-    var properties: [Property]
-
-    init(createdAt: Date = .now, properties: [Property] = []) {
-        self.createdAt = createdAt
-        self.properties = properties
-    }
-
-    /// True when the snapshot holds a value for the property.
-    func holds(alias: String, key: String) -> Bool {
-        properties.contains { $0.alias == alias && $0.key == key }
-    }
-
-    /// The snapshot without the properties that must never reach the
-    /// daemon.
-    ///
-    /// The snapshot is written without a script, and it is read back
-    /// through this, so a script can never reach the file. A name the
-    /// daemon reads as a regular expression is taken out as well: the
-    /// daemon would set every item that matches it
-    /// (`src/message.c:628-631`), so a snapshot that was edited by hand
-    /// must not make the Restore touch every item of the bar.
-    var safeForRestore: LiveBarSnapshot {
-        LiveBarSnapshot(
-            createdAt: createdAt,
-            properties: properties.filter {
-                !LiveBarService.neverPushedKeys.contains($0.key.lowercased())
-                    && !LiveBarService.isRegexAlias($0.alias)
-            }
-        )
-    }
-}
-
 /// The push of the previewed bar to the running SketchyBar.
 enum LiveBarService {
     /// The properties that are never pushed.
@@ -595,6 +328,11 @@ enum LiveBarService {
         /// these, so a push does not ask the daemon about every item of
         /// the config.
         var known: [String: [String: String]] = [:]
+        /// The aliases whose live values could not be read in full.
+        ///
+        /// An alias in this set is not recorded as known, so the next
+        /// push asks the daemon about it again.
+        var incompleteAliases: Set<String> = []
         /// The messages about what the push leaves out.
         var notes: [String] = []
     }
@@ -647,10 +385,15 @@ enum LiveBarService {
 
         var liveByAlias: [String: [String: String]] = [:]
         var simulatedByAlias: [String: [String: String]] = [:]
-        var incompleteAliases: Set<String> = []
+        var unreadableProperties: Set<String> = []
+        var failedQueryAliases: Set<String> = []
         var appendedAliases: Set<String> = []
 
         for item in items where aliasesToPush.contains(item.alias) {
+            // A query that failed for an alias is not retried for its
+            // later entries in this change: the earlier entry was never
+            // pushed, so the merged values must not become known.
+            guard !failedQueryAliases.contains(item.alias) else { continue }
             let live: [String: String]
             if let cached = liveByAlias[item.alias] {
                 live = cached
@@ -662,13 +405,22 @@ enum LiveBarService {
                 change.notes.append("The item '\(item.alias)' is not on the live bar, so it was not pushed.")
                 // The item stays a candidate, so the next push tries it
                 // again: the item may come back later.
-                incompleteAliases.insert(item.alias)
+                change.incompleteAliases.insert(item.alias)
+                failedQueryAliases.insert(item.alias)
                 continue
             }
             var simulated = simulatedByAlias[item.alias] ?? live
             var changedProperties: [LiveBarProperty] = []
             for property in item.properties {
-                guard let path = livePath(of: property.key), let current = live[path] else { continue }
+                guard let path = livePath(of: property.key) else { continue }
+                guard let current = live[path] else {
+                    change.incompleteAliases.insert(item.alias)
+                    let identity = "\(item.alias)\0\(property.key)"
+                    if unreadableProperties.insert(identity).inserted {
+                        change.notes.append("The property '\(property.key)' of the item '\(item.alias)' could not be read back from the live bar, so it was not pushed.")
+                    }
+                    continue
+                }
                 guard !sameValue(key: property.key,
                                  planned: property.value,
                                  live: simulated[path] ?? current) else { continue }
@@ -678,7 +430,7 @@ enum LiveBarService {
                                                                value: current))
             }
             for property in item.properties {
-                if let path = livePath(of: property.key) {
+                if let path = livePath(of: property.key), live[path] != nil {
                     simulated[path] = property.value
                 }
             }
@@ -691,7 +443,7 @@ enum LiveBarService {
         // The live bar already has these values, so the next push does
         // not have to ask about the alias again. An alias with a pushed
         // entry gets its known values from the push itself.
-        for alias in aliasesToPush where !appendedAliases.contains(alias) && !incompleteAliases.contains(alias) {
+        for alias in aliasesToPush where !appendedAliases.contains(alias) && !change.incompleteAliases.contains(alias) {
             change.known[alias] = plannedByAlias[alias]
         }
 
@@ -765,7 +517,10 @@ enum LiveBarService {
 
         var snapshot = snapshotStore.load() ?? LiveBarSnapshot()
         var newProperties: [LiveBarSnapshot.Property] = []
+        var seenProperties: Set<String> = []
         for property in change.previous where !snapshot.holds(alias: property.alias, key: property.key) {
+            let identity = "\(property.alias)\0\(property.key)"
+            guard seenProperties.insert(identity).inserted else { continue }
             newProperties.append(property)
         }
 
@@ -816,11 +571,12 @@ enum LiveBarService {
         }
 
         // The known values of an alias are its merged planned values,
-        // and only when every push of the alias succeeded. A refused
+        // and only when every push of the alias succeeded and every
+        // live value of the alias could be read back. A refused
         // entry keeps the previous known values, so the next push tries
         // the alias again instead of skipping to an earlier value.
         let plannedByAlias = plannedValues(of: liveItems(of: plan).items)
-        for alias in pushedAliases where !failedAliases.contains(alias) {
+        for alias in pushedAliases where !failedAliases.contains(alias) && !change.incompleteAliases.contains(alias) {
             outcome.known[alias] = plannedByAlias[alias]
         }
 
@@ -980,35 +736,5 @@ enum LiveBarService {
     /// The name of the owner of a property, for the user.
     private static func name(of alias: String) -> String {
         alias.isEmpty ? "the bar" : "the item '\(alias)'"
-    }
-}
-
-/// What a push carries.
-enum LiveBarPushRequest {
-    /// The values of the items of the preview.
-    ///
-    /// The flag says that only the structured values of the config are
-    /// pushed: a raw source draft is a whole file, and a half-typed file
-    /// must not reach the live bar.
-    case items(structuredOnly: Bool)
-    /// The settings of the bar itself.
-    case barSettings
-
-    /// True when the push carries the structured values only.
-    var structuredOnly: Bool {
-        switch self {
-        case .items(let structuredOnly): return structuredOnly
-        case .barSettings: return true
-        }
-    }
-
-    /// True when the push carries the values of the items.
-    ///
-    /// The values of the items are the ones the live update mode pushes,
-    /// so they follow the mode. The settings of the bar are pushed by an
-    /// explicit action of the user, so the mode does not stop them.
-    var pushesItems: Bool {
-        if case .items = self { return true }
-        return false
     }
 }

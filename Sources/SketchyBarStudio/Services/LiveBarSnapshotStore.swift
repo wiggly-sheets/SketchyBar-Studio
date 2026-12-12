@@ -1,5 +1,58 @@
 import Foundation
 
+/// The snapshot of the live bar.
+///
+/// The snapshot holds the live value of every property a push changed, so
+/// the Restore can put them back. A script is never in the snapshot: a
+/// script belongs to the config, not to the running bar.
+struct LiveBarSnapshot: Codable, Equatable {
+    /// One property of the live bar, with the value it had before the
+    /// first push.
+    struct Property: Codable, Equatable {
+        /// The item the property belongs to. It is empty for a property
+        /// of the bar.
+        let alias: String
+        /// The name of the property, such as `label`.
+        let key: String
+        /// The value the property had.
+        let value: String
+    }
+
+    /// The moment the snapshot was taken.
+    let createdAt: Date
+    /// The properties of the snapshot.
+    var properties: [Property]
+
+    init(createdAt: Date = .now, properties: [Property] = []) {
+        self.createdAt = createdAt
+        self.properties = properties
+    }
+
+    /// True when the snapshot holds a value for the property.
+    func holds(alias: String, key: String) -> Bool {
+        properties.contains { $0.alias == alias && $0.key == key }
+    }
+
+    /// The snapshot without the properties that must never reach the
+    /// daemon.
+    ///
+    /// The snapshot is written without a script, and it is read back
+    /// through this, so a script can never reach the file. A name the
+    /// daemon reads as a regular expression is taken out as well: the
+    /// daemon would set every item that matches it
+    /// (`src/message.c:628-631`), so a snapshot that was edited by hand
+    /// must not make the Restore touch every item of the bar.
+    var safeForRestore: LiveBarSnapshot {
+        LiveBarSnapshot(
+            createdAt: createdAt,
+            properties: properties.filter {
+                !LiveBarService.neverPushedKeys.contains($0.key.lowercased())
+                    && !LiveBarService.isRegexAlias($0.alias)
+            }
+        )
+    }
+}
+
 /// The file of the snapshot of the live bar.
 ///
 /// The file lives in the Application Support of the app. It never lives

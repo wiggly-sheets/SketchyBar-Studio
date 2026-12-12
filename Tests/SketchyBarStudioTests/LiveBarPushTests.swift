@@ -435,6 +435,78 @@ final class LiveBarPushTests: XCTestCase {
         XCTAssertEqual(runner.values["clock"]?["icon.value"], "SF:Blue")
     }
 
+    /// A duplicated alias stores the previous value once in the
+    /// snapshot, so a restore puts it back once.
+    func testADuplicatedAliasStoresThePreviousValueOnceInTheSnapshot() throws {
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [],
+            items: [
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "10:00")
+                ]),
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "11:00")
+                ])
+            ],
+            warnings: []
+        )
+
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "09:00"]]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+        _ = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+
+        let snapshot = try XCTUnwrap(store.load())
+        XCTAssertEqual(snapshot.properties.filter { $0.alias == "clock" && $0.key == "label" }.map(\.value),
+                       ["09:00"],
+                       "the previous value of a duplicated alias is stored once")
+
+        let restored = LiveBarService.restore(snapshotStore: store, runner: runner)
+        XCTAssertEqual(restored.restoredProperties, 1)
+    }
+
+    /// A query that fails for the first entry of a duplicated alias
+    /// is not retried for the later entry in the same push: no entry
+    /// is pushed, the merged values are not recorded as known, and
+    /// the next push sends every entry in file order.
+    func testADuplicatedAliasWhoseFirstQueryFailsIsNotRetriedInTheSamePush() throws {
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [],
+            items: [
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "10:00"),
+                    BarRenderProperty(key: "icon", value: "SF:Blue")
+                ]),
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "11:00")
+                ])
+            ],
+            warnings: []
+        )
+
+        let runner = FailOnceQueryRunner(values: ["clock": ["label.value": "09:00", "icon.value": "SF:Red"]])
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+
+        let first = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+        XCTAssertEqual(runner.queries, ["clock"],
+                       "the failed alias is not asked about again in the same push")
+        XCTAssertTrue(runner.calls.isEmpty,
+                      "no entry of the alias is pushed: \(runner.calls.map(\.arguments))")
+        XCTAssertNil(first.known["clock"],
+                     "the merged values must not be recorded as known")
+        XCTAssertTrue(first.notes.contains { $0.contains("clock") })
+
+        let second = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: first.known)
+        XCTAssertEqual(runner.queries, ["clock", "clock"])
+        XCTAssertEqual(runner.calls.map(\.arguments),
+                       [["--set", "clock", "label=10:00", "icon=SF:Blue"],
+                        ["--set", "clock", "label=11:00"]],
+                       "the next push sends every entry in file order")
+        XCTAssertEqual(second.known["clock"], ["label": "11:00", "icon": "SF:Blue"])
+    }
+
     /// A `--set` of a later shell run whose values are all built by the
     /// shell resolves against the earlier item but produces no item for
     /// the preview: the warning that the item is set but never added
@@ -459,6 +531,36 @@ final class LiveBarPushTests: XCTestCase {
                       "the dynamic-only set resolves but yields no previewable item, so it warns")
         XCTAssertEqual(plan.items.map(\.alias), ["clock", "battery"],
                        "the run of c.sh contributes no item")
+    }
+
+    /// A runner whose first query of the clock fails and whose later
+    /// queries answer, so a fail-then-succeed run inside one push can
+    /// be held.
+    private final class FailOnceQueryRunner: LiveBarRunning {
+        var values: [String: [String: String]]
+        var calls: [LiveBarCommand] = []
+        var queries: [String] = []
+        private var failedClockQuery = false
+
+        init(values: [String: [String: String]]) {
+            self.values = values
+        }
+
+        func daemonIsRunning() -> Bool { true }
+
+        func liveValues(of alias: String) -> [String: String]? {
+            queries.append(alias)
+            if alias == "clock", !failedClockQuery {
+                failedClockQuery = true
+                return nil
+            }
+            return values[alias]
+        }
+
+        func run(_ command: LiveBarCommand) -> LiveBarCommandResult {
+            calls.append(command)
+            return LiveBarCommandResult(output: "")
+        }
     }
 
     /// Applies the calls the runner received to the values it holds, the
@@ -643,6 +745,84 @@ final class LiveBarPushTests: XCTestCase {
 
         let second = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: first.known)
         XCTAssertEqual(second.notes.filter { $0.contains("clock") }.count, 1)
+    }
+
+    /// A live value the query cannot read back is not recorded as
+    /// known when another property of the item is pushed: the
+    /// unreadable property is named, and the next push asks about the
+    /// item again and pushes the property once it can be read.
+    func testAnUnreadableLiveValueIsNotRecordedAsKnownAndIsRetried() throws {
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [],
+            items: [
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "10:00"),
+                    BarRenderProperty(key: "icon", value: "SF:Clock")
+                ])
+            ],
+            warnings: []
+        )
+
+        let runner = FakeRunner()
+        // The label value holds a backslash, so the reader leaves it
+        // out; the icon value can be read.
+        runner.replies = ["clock": #"{"label": {"value": "C:\Users"}, "icon": {"value": "SF:Old"}}"#]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+
+        let preview = LiveBarService.preview(of: plan, runner: runner)
+        XCTAssertEqual(preview.propertyCount, 1)
+        XCTAssertTrue(preview.notes.contains { $0.contains("label") && $0.contains("clock") },
+                      "the preview names the property it cannot read: \(preview.notes)")
+
+        let first = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+        XCTAssertEqual(runner.calls.map(\.arguments), [["--set", "clock", "icon=SF:Clock"]])
+        XCTAssertNil(first.known["clock"],
+                     "an alias with an unreadable live value must not be recorded as known")
+        XCTAssertTrue(first.notes.contains { $0.contains("label") && $0.contains("clock") })
+
+        // The unreadable value becomes readable again, and the icon
+        // already holds the pushed value.
+        runner.replies = ["clock": #"{"label": {"value": "09:00"}, "icon": {"value": "SF:Clock"}}"#]
+        runner.forgetCalls()
+        runner.forgetQueries()
+        let second = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: first.known)
+        XCTAssertEqual(runner.queries, ["clock"], "the alias is asked about again")
+        XCTAssertEqual(runner.calls.map(\.arguments), [["--set", "clock", "label=10:00"]])
+        XCTAssertEqual(second.known["clock"], ["label": "10:00", "icon": "SF:Clock"])
+    }
+
+    /// A live value the query cannot read back is not recorded as
+    /// known when nothing else of the item changes either: the next
+    /// push asks about the item again instead of skipping it.
+    func testAnUnreadableLiveValueWithNoChangeIsNotRecordedAsKnownAndIsRetried() throws {
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [],
+            items: [
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "10:00")
+                ])
+            ],
+            warnings: []
+        )
+
+        let runner = FakeRunner()
+        runner.replies = ["clock": #"{"name": "clock", "label": {"value": "C:\Users"}}"#]
+        let store = LiveBarSnapshotStore(appSupportRoot: try liveBarTestRoot())
+
+        let first = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+        XCTAssertTrue(runner.calls.isEmpty)
+        XCTAssertNil(first.known["clock"],
+                     "an alias with an unreadable live value must not be recorded as known")
+        XCTAssertTrue(first.notes.contains { $0.contains("label") && $0.contains("clock") })
+
+        runner.replies = ["clock": #"{"name": "clock", "label": {"value": "09:00"}}"#]
+        runner.forgetQueries()
+        let second = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner, known: first.known)
+        XCTAssertEqual(runner.queries, ["clock"], "the alias is asked about again")
+        XCTAssertEqual(runner.calls.map(\.arguments), [["--set", "clock", "label=10:00"]])
+        XCTAssertEqual(second.known["clock"], ["label": "10:00"])
     }
 
     /// A malformed answer of the daemon holds no value, so the item is
