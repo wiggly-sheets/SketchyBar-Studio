@@ -29,13 +29,20 @@ preview/sketchybar_preview.c          the public C API and the item tree
 preview/sketchybar_preview_bar.c      the bar manager and the bar domain
 preview/sketchybar_preview_render.c   the layout and the render to a CGImage
 preview/sketchybar_preview_stubs.c    the symbols of the dropped files
-preview/sketchybar_preview_test.c     the test-only accessors
 ```
 
 The stage file of stage 2 puts the item tree in `src/`. It does not: the
 vendor script empties `src/` on every run (`script/vendor_stage1.py`), so a
 new file there would be deleted by the next run of the script. The script
 now refuses to run if the preview code ever moves into `src/`.
+
+The test-only accessors live in `Sources/CSketchyBarTestSupport/`
+(`sketchybar_preview_test.c`), not in `preview/`. They are a separate
+target because the app target never depends on it (`Package.swift`):
+only the test target does. Putting the test file inside `CSketchyBar`
+would compile its `SB_API` symbols into the app target, and SwiftPM has
+no per-configuration exclude for a C target, so there is no way to keep
+them out of the app build from inside `CSketchyBar`.
 
 The handle owns the model of the vendored core while it is alive. The
 vendored core keeps that model in one global bar manager, so only one
@@ -127,15 +134,33 @@ call does nothing. The model must not be destroyed twice, because
 
 * The field `mach_port_t event_port;` is gone, because the Mach machinery
   of the daemon is not vendored.
-* `bar_item_serialize` carries `__attribute__((visibility("default")))`.
-  The target builds with `-fvisibility=hidden`, so without the attribute
-  the symbol is local in the merged `CSketchyBar` object and
-  `CSketchyBarTestSupport` cannot bind it across the target boundary.
-  The same attribute is on `preview_find_item`
-  (`preview/preview_internal.h`), `preview_build_environment` and
-  `preview_free_environment` (`shim/preview_shim.h`): the four symbols
-  the test-support target reads. No signature or behaviour changes.
-  The patch of this header lives in `script/vendor_stage1.py`.
+* Four symbols carry `__attribute__((visibility("default")))`, because
+  `CSketchyBarTestSupport` reads them across the target boundary and the
+  target builds with `-fvisibility=hidden`, so without the attribute
+  each symbol is local in the merged `CSketchyBar` object. No signature
+  or behaviour changes. Per function:
+
+  * `bar_item_serialize` (`src/bar_item.h`, defined in `src/bar_item.c`):
+    no caller inside `CSketchyBar` today. It stays anyway. Its callees
+    (`background_serialize`, `text_serialize`, `popup_serialize`,
+    `group_serialize`, `graph_serialize`, `slider_serialize`,
+    `ring_serialize`, plus `badge_serialize`, `image_serialize` and
+    `shadow_serialize` below them) are shared vendored functions with
+    callers inside `CSketchyBar` (`src/slider.c`, `src/ring.c`,
+    `src/popup.c`, `src/text.c`, `src/bar_manager.c`). Moving only
+    `bar_item_serialize` into `CSketchyBarTestSupport` would export
+    that whole closure across the target boundary: ten symbols instead
+    of one. The patch of `src/bar_item.h` lives in
+    `script/vendor_stage1.py`.
+  * `preview_find_item` (`preview/preview_internal.h`): called inside
+    `CSketchyBar` by `preview/sketchybar_preview.c` and
+    `preview/sketchybar_preview_render.c`, so it stays.
+  * `preview_build_environment` and `preview_free_environment`
+    (`shim/preview_shim.h`): called inside `CSketchyBar` by `sync_exec`
+    and `fork_exec` in `shim/sketchybar_preview_fork.c`, so they stay.
+    `shim/` and `preview/` are written by this project and never
+    overwritten by `script/vendor_stage1.py`, so these attributes live
+    in the headers directly and need no patch there.
 
 ## `src/animation.c`
 
