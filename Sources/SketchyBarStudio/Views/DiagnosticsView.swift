@@ -178,7 +178,7 @@ struct DiagnosticsView: View {
     private func color(for severity: ConfigDiagnostic.Severity) -> Color {
         switch severity {
         case .error: return .errorRed
-        case .warning: return .orange
+        case .warning: return .warningOrange
         case .info: return .secondary
         }
     }

@@ -45,7 +45,10 @@ struct SidebarView: View {
         }
         .onAppear {
             rebuildGroups()
-            if !expandedGroupStorage.isEmpty {
+            if expandedGroupStorage == "-" {
+                // Lone "-" is the persisted empty set; "" means never saved.
+                expandedGroups = []
+            } else if !expandedGroupStorage.isEmpty {
                 expandedGroups = Set(expandedGroupStorage.split(separator: "|").map(String.init))
             }
             if !scrollFirstFileIDStorage.isEmpty {
@@ -62,7 +65,7 @@ struct SidebarView: View {
         .onChange(of: store.stagedChangedFileIDs) { _, _ in rebuildGroups() }
         .onChange(of: store.stagedOrderRevision) { _, _ in rebuildGroups() }
         .onChange(of: expandedGroups) { _, newValue in
-            expandedGroupStorage = newValue.sorted().joined(separator: "|")
+            expandedGroupStorage = newValue.isEmpty ? "-" : newValue.sorted().joined(separator: "|")
         }
     }
 
@@ -90,11 +93,7 @@ struct SidebarView: View {
     }
 
     private func rebuildGroups() {
-        let filtered = store.files.filter { file in
-            file.matchesSearch(store.searchText) &&
-                (!store.showModifiedOnly || store.hasUnsavedChanges(fileID: file.id))
-        }
-        groups = SidebarGrouper.group(files: filtered, ranks: store.loaderRanks())
+        groups = SidebarGrouper.group(files: store.visibleFiles, ranks: store.loaderRanks())
     }
 
     private var erroredFileIDs: Set<ConfigFile.ID> {
@@ -314,7 +313,7 @@ private struct ConfigFileRow: View {
                     .monospacedDigit()
                     .foregroundStyle(.black)
                     .frame(width: 16, height: 16)
-                    .background(Circle().fill(Color.orange))
+                    .background(Circle().fill(Color.warningOrange))
                     .help("Staged loader position \(stagedPosition). Save to write it to the entrypoint.")
                     .accessibilityLabel("Staged loader position \(stagedPosition), not saved yet")
             }
@@ -322,14 +321,12 @@ private struct ConfigFileRow: View {
             if file.activationReference != nil {
                 Button { onMoveUp() } label: { Image(systemName: "chevron.up") }
                     .buttonStyle(.plain)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+                    .hitArea()
                     .help("Move earlier in loader")
                     .accessibilityLabel("Move \(file.sidebarTitle) earlier in loader")
                 Button { onMoveDown() } label: { Image(systemName: "chevron.down") }
                     .buttonStyle(.plain)
-                    .frame(width: 28, height: 28)
-                    .contentShape(Rectangle())
+                    .hitArea()
                     .help("Move later in loader")
                     .accessibilityLabel("Move \(file.sidebarTitle) later in loader")
             }

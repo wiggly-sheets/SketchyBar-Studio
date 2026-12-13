@@ -64,7 +64,7 @@ struct SaveReviewView: View {
             .foregroundStyle(Color.warningOrange)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .background(Color.warningOrange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
             .padding(.horizontal)
             .padding(.bottom, 12)
     }
@@ -259,8 +259,8 @@ private struct DiffLineView: View {
     private var background: Color {
         switch kind {
         case .context: return .clear
-        case .added: return Color.green.opacity(0.10)
-        case .removed: return Color.red.opacity(0.10)
+        case .added: return Color.successGreen.opacity(0.10)
+        case .removed: return Color.errorRed.opacity(0.10)
         }
     }
 }

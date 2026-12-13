@@ -112,7 +112,7 @@ private struct CodeLineView: View {
         if isSelected {
             return theme.accent.opacity(0.24)
         } else if isChanged {
-            return Color.orange.opacity(0.16)
+            return Color.warningOrange.opacity(0.16)
         } else {
             return Color.clear
         }

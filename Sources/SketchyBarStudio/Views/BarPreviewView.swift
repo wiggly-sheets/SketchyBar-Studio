@@ -448,14 +448,14 @@ private struct PreviewAdjustmentControls: View {
     private func adjustment(_ title: String, value: LuaEditableValue?) -> some View {
         if let value, let number = numericValue(value) {
             HStack(spacing: 3) {
-                Button { update(value, to: number - 1) } label: { Image(systemName: "minus").frame(width: 28, height: 28).contentShape(Rectangle()) }
+                Button { update(value, to: number - 1) } label: { Image(systemName: "minus").hitArea() }
                     .buttonStyle(.borderless)
                     .help("Decrease the \(title.lowercased())")
                     .accessibilityLabel("Decrease the \(title.lowercased())")
                 Text("\(title) \(formatBarNumber(number))")
                     .font(.caption2)
                     .monospacedDigit()
-                Button { update(value, to: number + 1) } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
+                Button { update(value, to: number + 1) } label: { Image(systemName: "plus").hitArea() }
                     .buttonStyle(.borderless)
                     .help("Increase the \(title.lowercased())")
                     .accessibilityLabel("Increase the \(title.lowercased())")

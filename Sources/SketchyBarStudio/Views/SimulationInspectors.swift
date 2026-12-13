@@ -333,8 +333,7 @@ struct SimulationItemInspector: View, StoreBindingProvider {
                     onClose()
                 } label: {
                     Image(systemName: "xmark.circle.fill")
-                        .frame(width: 28, height: 28)
-                        .contentShape(Rectangle())
+                        .hitArea()
                 }
                 .buttonStyle(.plain)
                 .foregroundStyle(theme.muted)
