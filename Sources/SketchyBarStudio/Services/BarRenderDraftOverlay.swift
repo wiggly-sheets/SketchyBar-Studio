@@ -38,7 +38,7 @@ extension BarRenderPlan {
                                                                      isInTheConfig: items.contains { $0.alias == drafted.alias }))
         }
 
-        return BarRenderPlan(defaults: defaults, bar: bar, items: items, warnings: warnings)
+        return BarRenderPlan(defaults: defaults, bar: bar, bars: bars, items: items, warnings: warnings)
     }
 }
 

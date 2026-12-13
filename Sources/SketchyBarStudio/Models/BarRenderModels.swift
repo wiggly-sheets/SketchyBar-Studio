@@ -188,6 +188,7 @@ extension BarRenderPlan {
         }
         return BarRenderPlan(defaults: defaults,
                              bar: bar,
+                             bars: bars,
                              items: reorderedItems,
                              warnings: warnings)
     }

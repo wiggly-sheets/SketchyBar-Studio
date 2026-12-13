@@ -335,15 +335,14 @@ final class PreviewResolvedPaneTests: LiveValuesTestCase {
     /// on the display. The item is drawn on both bars, at the place each
     /// bar's layout puts it.
     func testTwoBarDeclarationsRenderStacked() async throws {
-        let parent = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioDualBarTests")
-            .appendingPathComponent(UUID().uuidString)
-        let root = parent.appendingPathComponent("dual-bar", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: parent)
-        }
-        try #"\n        sbar = require("sketchybar")\n        sbar.bar({ position = "top", height = 25 })\n        sbar.bar({ position = "bottom", height = 25 })\n        sbar.add("item", "clock", { position = "left", label = { string = "12:00" } })\n        "#.write(to: root.appendingPathComponent("init.lua"), atomically: true, encoding: .utf8)
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDualBarTests", on: self)
+        try writeTestFile("""
+            sbar = require("sketchybar")
+            sbar.bar({ position = "top", height = 25 })
+            sbar.bar({ position = "bottom", height = 25 })
+            sbar.add("item", "clock", { position = "left", label = { string = "12:00" } })
+
+            """, to: root.appendingPathComponent("init.lua"))
 
         let request = BarRenderRequest(files: files(of: root),
                                        root: root,
@@ -370,15 +369,13 @@ final class PreviewResolvedPaneTests: LiveValuesTestCase {
     /// than it is wide, so the simulation pane scrolls it sideways
     /// content instead of squashing it into a strip.
     func testVerticalBarHasATallFrame() async throws {
-        let parent = FileManager.default.temporaryDirectory
-            .appendingPathComponent("SketchyBarStudioVerticalBarTests")
-            .appendingPathComponent(UUID().uuidString)
-        let root = parent.appendingPathComponent("vertical-bar", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        addTeardownBlock {
-            try? FileManager.default.removeItem(at: parent)
-        }
-        try #"\n        sbar = require("sketchybar")\n        sbar.bar({ position = "left", height = 25 })\n        sbar.add("item", "clock", { position = "top", label = { string = "12:00" } })\n        "#.write(to: root.appendingPathComponent("init.lua"), atomically: true, encoding: .utf8)
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioVerticalBarTests", on: self)
+        try writeTestFile("""
+            sbar = require("sketchybar")
+            sbar.bar({ position = "left", height = 25 })
+            sbar.add("item", "clock", { position = "top", label = { string = "12:00" } })
+
+            """, to: root.appendingPathComponent("init.lua"))
 
         let request = BarRenderRequest(files: files(of: root),
                                        root: root,

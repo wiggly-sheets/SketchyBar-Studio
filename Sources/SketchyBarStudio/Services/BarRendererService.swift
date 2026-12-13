@@ -256,35 +256,7 @@ actor BarRendererService {
         try Self.checkDisplay(request)
 
         return try autoreleasepool {
-            guard let handle = SketchyBarPreviewC.create() else {
-                throw BarRenderError.previewUnavailable
-            }
-            defer { SketchyBarPreviewC.destroy(handle) }
-
-            // The virtual display comes first: the call rebuilds the bar, so
-            // its frame follows the new display (`src/bar.c:516-522`).
-            try setDisplay(handle, request: request)
-
             let plan = Self.plan(for: request)
-            // The defaults of the plan come before its items, so every item
-            // inherits them the way it does in SketchyBar.
-            var warnings = request.warnings
-            warnings += PreviewConfigBridge.apply(plan, to: handle, excludingBar: true)
-
-            // The scripts of the items run inside the preview, so the bar shows
-            // the values they produce. The scripts reach the shim and not the
-            // live bar of the user.
-            //
-            // The scripts are the ones the vendored core knows: a space item
-            // gets the script of the daemon (`src/bar_item.c:428-431`), and
-            // the key of the values holds it.
-            let scripts = PreviewScriptRunner.scripts(of: plan, in: handle)
-            runner.touch()
-            let outcome = runner.values(for: scripts, in: handle)
-            warnings += outcome.warnings
-            for assignment in outcome.assignments {
-                warnings += Self.apply(assignment, to: handle)
-            }
 
             var origins: [String: BarRenderOrigin] = [:]
             for item in plan.items {
@@ -293,61 +265,108 @@ actor BarRendererService {
                 }
             }
 
-            // Every bar declaration of the config renders in turn: its
-            // properties are applied on top of the previous declaration's,
-            // the bar is read back, and the single-bar result fields keep
-            // the last declaration's state, as they did when the merged
-            // properties were applied in one pass.
+            // Every bar declaration of the config renders on a fresh
+            // preview, so a declaration that omits a key falls back to
+            // the core defaults instead of inheriting the previous
+            // declaration's value. The single-bar result fields keep the
+            // last rendered declaration's state, as they did when the
+            // merged properties were applied in one pass.
             let declarations = plan.bars.isEmpty ? [plan.bar] : plan.bars
+            var warnings = request.warnings
             var bars: [RenderedBar] = []
             var image: CGImage?
             var frame: CGRect?
             var rects: [String: CGRect] = [:]
             var barRects: [String: CGRect] = [:]
-            for declaration in declarations {
-                warnings += PreviewConfigBridge.applyBarProperties(declaration, to: handle)
-                guard let declarationImage = SketchyBarPreviewC.render(handle) else { continue }
-                let declarationFrame = SketchyBarPreviewC.barFrame(handle)
-                var declarationRects: [String: CGRect] = [:]
-                var declarationBarRects: [String: CGRect] = [:]
-                for item in plan.items {
-                    guard let rect = SketchyBarPreviewC.itemRect(handle, alias: item.alias) else { continue }
-                    declarationRects[item.alias] = rect
-                    declarationBarRects[item.alias] = Self.barRelative(rect, in: declarationFrame)
+            var hasScripts = false
+            for (index, declaration) in declarations.enumerated() {
+                let rendered = try autoreleasepool { () throws -> (bars: [RenderedBar], displayRects: [String: CGRect], warnings: [String], hasScripts: Bool)? in
+                    guard let handle = SketchyBarPreviewC.create() else { return nil }
+                    defer { SketchyBarPreviewC.destroy(handle) }
+
+                    // The virtual display comes first: the call rebuilds
+                    // the bar, so its frame follows the new display
+                    // (`src/bar.c:516-522`).
+                    try setDisplay(handle, request: request)
+
+                    // The defaults of the plan come before its items, so
+                    // every item inherits them the way it does in
+                    // SketchyBar. Only the first declaration carries the
+                    // plan's own warnings; later ones would repeat them.
+                    let iterationPlan = index == 0 ? plan : plan.withWarnings([])
+                    var iterationWarnings = PreviewConfigBridge.apply(iterationPlan, to: handle, excludingBar: true)
+
+                    // The scripts of the items run inside the preview, so
+                    // the bar shows the values they produce. The scripts
+                    // reach the shim and not the live bar of the user.
+                    //
+                    // The scripts are the ones the vendored core knows: a
+                    // space item gets the script of the daemon
+                    // (`src/bar_item.c:428-431`), and the key of the
+                    // values holds it.
+                    let scripts = PreviewScriptRunner.scripts(of: plan, in: handle)
+                    runner.touch()
+                    let outcome = runner.values(for: scripts, in: handle)
+                    if index == 0 {
+                        iterationWarnings += outcome.warnings
+                    }
+                    for assignment in outcome.assignments {
+                        iterationWarnings += Self.apply(assignment, to: handle)
+                    }
+
+                    iterationWarnings += PreviewConfigBridge.applyBarProperties(declaration, to: handle)
+                    guard let declarationImage = SketchyBarPreviewC.render(handle) else { return nil }
+                    let declarationFrame = SketchyBarPreviewC.barFrame(handle)
+                    var declarationRects: [String: CGRect] = [:]
+                    var declarationBarRects: [String: CGRect] = [:]
+                    for item in plan.items {
+                        guard let rect = SketchyBarPreviewC.itemRect(handle, alias: item.alias) else { continue }
+                        declarationRects[item.alias] = rect
+                        declarationBarRects[item.alias] = Self.barRelative(rect, in: declarationFrame)
+                    }
+                    var declarationBars = [RenderedBar(
+                        image: declarationImage,
+                        pixelSize: CGSize(width: declarationImage.width, height: declarationImage.height),
+                        frame: declarationFrame,
+                        relativeRects: declarationBarRects
+                    )]
+                    if declarations.count == 1 {
+                        for barIndex in 1..<SketchyBarPreviewC.barCount(handle) {
+                            guard let barImage = SketchyBarPreviewC.renderBar(handle, at: barIndex) else { continue }
+                            let barFrame = SketchyBarPreviewC.barFrame(handle, at: barIndex)
+                            var own: [String: CGRect] = [:]
+                            if let barFrame {
+                                for (alias, rect) in declarationRects where rect.intersects(barFrame) {
+                                    own[alias] = Self.barRelative(rect, in: barFrame)
+                                }
+                            }
+                            declarationBars.append(RenderedBar(
+                                image: barImage,
+                                pixelSize: CGSize(width: barImage.width, height: barImage.height),
+                                frame: barFrame,
+                                relativeRects: own
+                            ))
+                        }
+                    }
+                    return (declarationBars, declarationRects, iterationWarnings, !scripts.isEmpty)
                 }
-                bars.append(RenderedBar(
-                    image: declarationImage,
-                    pixelSize: CGSize(width: declarationImage.width, height: declarationImage.height),
-                    frame: declarationFrame,
-                    relativeRects: declarationBarRects
-                ))
-                image = declarationImage
-                frame = declarationFrame
-                rects = declarationRects
-                barRects = declarationBarRects
+                guard let rendered else {
+                    warnings.append("The bar declaration \(index + 1) could not be rendered.")
+                    continue
+                }
+                warnings += rendered.warnings
+                bars.append(contentsOf: rendered.bars)
+                if let first = rendered.bars.first {
+                    image = first.image
+                    frame = first.frame
+                }
+                rects = rendered.displayRects
+                barRects = rendered.bars.first?.relativeRects ?? [:]
+                hasScripts = rendered.hasScripts
             }
 
             guard let image else {
                 throw BarRenderError.renderFailed("The bar could not be rendered.")
-            }
-
-            if declarations.count == 1 {
-            for index in 1..<SketchyBarPreviewC.barCount(handle) {
-                guard let barImage = SketchyBarPreviewC.renderBar(handle, at: index) else { continue }
-                let barFrame = SketchyBarPreviewC.barFrame(handle, at: index)
-                var own: [String: CGRect] = [:]
-                if let barFrame {
-                    for (alias, rect) in rects where rect.intersects(barFrame) {
-                        own[alias] = Self.barRelative(rect, in: barFrame)
-                    }
-                }
-                bars.append(RenderedBar(
-                    image: barImage,
-                    pixelSize: CGSize(width: barImage.width, height: barImage.height),
-                    frame: barFrame,
-                    relativeRects: own
-                ))
-            }
             }
 
             livePlan = plan
@@ -361,7 +380,7 @@ actor BarRendererService {
                 barRelativeRects: barRects,
                 barFrame: frame,
                 itemOrigins: origins,
-                hasScripts: !scripts.isEmpty,
+                hasScripts: hasScripts,
                 liveValuesRevision: liveValuesRevision,
                 warnings: warnings,
                 bars: bars
