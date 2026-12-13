@@ -17,6 +17,7 @@ final class ItemCreationController {
     // controller needs; it never sees the whole store.
     var configRootProvider: () -> URL = { URL(fileURLWithPath: "/") }
     var sessionsProvider: () -> [ConfigFile.ID: DocumentSession] = { [:] }
+    var effectiveContentsProvider: (ConfigFile) -> String? = { _ in nil }
     var filesProvider: () -> [ConfigFile] = { [] }
     var setStatusHandler: (String, StatusKind) -> Void = { _, _ in }
     var statusMessageProvider: () -> String = { "" }
@@ -38,14 +39,16 @@ final class ItemCreationController {
 
     // MARK: - Clone item
 
-    /// The source text of a clone, from the session of the file.
+    /// The effective text of a clone: the session text with the
+    /// structured drafts applied, so a clone copies unsaved edits too.
     ///
     /// The preview of the clone and the copy it writes read the same
     /// text, so the file is not read twice. A file without a session is
     /// read from disk, and nil when it cannot be read.
     func cloneSourceText(for file: ConfigFile) -> String? {
         if let session = sessionsProvider()[file.id] {
-            return session.loadError == nil ? session.sourceContents : nil
+            guard session.loadError == nil else { return nil }
+            return effectiveContentsProvider(file)
         }
         return try? String(contentsOf: file.url, encoding: .utf8)
     }

@@ -23,9 +23,9 @@ final class LoaderOrderController: ObservableObject {
 
     /// The loader lines the app added, keyed by the file they load. Undoing
     /// the creation of that file takes the loader line with it.
-    var loaderLineRecords: [String: LoaderLineRecord] = [:]
+    private(set) var loaderLineRecords: [String: LoaderLineRecord] = [:]
     /// The staged loader orders, keyed by the entrypoint path.
-    @Published var stagedLoaderOrders: [String: [ConfigFile.ID]] = [:]
+    @Published private(set) var stagedLoaderOrders: [String: [ConfigFile.ID]] = [:]
     /// Bumped whenever the staged loader order changes, so the sidebar can
     /// rebuild its rows.
     @Published var stagedOrderRevision = 0
@@ -42,9 +42,15 @@ final class LoaderOrderController: ObservableObject {
         return changed
     }
 
-    /// Bumps the revision the sidebar rebuilds on.
-    func bumpStagedOrderRevision() {
-        stagedOrderRevision &+= 1
+    /// Drops the loader state of the config that was open, on a config switch.
+    func resetForConfigSwitch() {
+        loaderLineRecords.removeAll()
+        stagedLoaderOrders.removeAll()
+    }
+
+    /// Sets (or clears, when nil) the loader line record of a file.
+    func setLoaderLineRecord(_ record: LoaderLineRecord?, forKey key: String) {
+        loaderLineRecords[key] = record
     }
 
     @discardableResult

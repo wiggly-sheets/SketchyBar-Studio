@@ -63,12 +63,12 @@ extension SketchyBarStore {
             nextSessions[fileID] = kept
             vanishedFiles.append(kept.file)
         }
-        draftSessions.sessions = nextSessions
+        draftSessions.replaceSessionsForScan(nextSessions)
         vanishedFiles.sort { $0.id < $1.id }
         missingFiles = vanishedFiles
         files = scanned.compactMap { nextSessions[$0.file.id]?.file }
         loaderOrderController.pruneStagedLoaderOrders()
-        profiles = profileService.listProfiles(for: selectedConfigProfileID)
+        profileController.refreshProfiles(for: selectedConfigProfileID)
         refreshLibraryProfiles()
         draftSessions.rebuildValueIndex()
         if selectedFileID == nil {

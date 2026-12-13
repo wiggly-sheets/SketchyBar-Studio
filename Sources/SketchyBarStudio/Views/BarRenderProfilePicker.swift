@@ -125,7 +125,7 @@ struct BarRenderProfilePicker: View {
                         .truncationMode(.middle)
                 }
 
-                if !usesDrafts {
+                if !store.isBarSourceOpen(store.effectiveBarRenderSource) {
                     Text("This is shown as it is on disk. Only the config the app has open shows the unsaved drafts.")
                         .font(.caption)
                         .foregroundStyle(theme.muted)
@@ -154,22 +154,9 @@ struct BarRenderProfilePicker: View {
         BarRenderDisplays.all()
     }
 
-    /// The source the pane renders.
-    private var effectiveSource: BarRenderSource? {
-        if let source = store.barRenderSource { return source }
-        return BarRenderChoices.defaultSource(configs: store.configs,
-                                              openConfigID: store.selectedConfig?.id)
-    }
-
-    /// True when the render shows the drafts of the app.
-    private var usesDrafts: Bool {
-        guard case .config(let id) = effectiveSource else { return false }
-        return id == store.selectedConfig?.id
-    }
-
     /// The choice the picker shows.
     private var currentChoice: BarRenderChoice? {
-        guard let source = effectiveSource else { return nil }
+        guard let source = store.effectiveBarRenderSource else { return nil }
         return choices.first { $0.source == source }
     }
 
@@ -189,7 +176,7 @@ struct BarRenderProfilePicker: View {
 
     private var sourceBinding: Binding<BarRenderSource> {
         Binding(
-            get: { effectiveSource ?? .config("") },
+            get: { store.effectiveBarRenderSource ?? .config("") },
             set: { store.barRenderSource = $0 }
         )
     }

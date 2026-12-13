@@ -73,7 +73,7 @@ struct BarRenderView: View {
             hasSyncedInitialSelection = true
             syncSelectionFromStore()
         }
-        .onChange(of: effectiveSource) { _, _ in
+        .onChange(of: store.effectiveBarRenderSource) { _, _ in
             selectedAlias = nil
             hasSyncedInitialSelection = false
         }
@@ -156,7 +156,7 @@ struct BarRenderView: View {
                     .interpolation(.high)
                     .frame(width: layout.drawnSize.width, height: layout.drawnSize.height)
 
-                if isEditable, let frame = state.barFrame {
+                if store.isBarSourceOpen(store.effectiveBarRenderSource), let frame = state.barFrame {
                     SimulationOverlay(store: store,
                                       theme: theme,
                                       layout: layout,
@@ -190,13 +190,6 @@ struct BarRenderView: View {
         }
     }
 
-    /// True when the rendered source is the config the app has open, so an
-    /// edit of the simulation reaches a draft.
-    private var isEditable: Bool {
-        guard case .config(let id) = effectiveSource else { return false }
-        return id == store.selectedConfig?.id
-    }
-
     /// The width of the bar in points, which is the width of the image
     /// divided by the backing scale of 2.0.
     private var frameWidth: CGFloat {
@@ -228,23 +221,16 @@ struct BarRenderView: View {
     /// bar is rendered again when the rendered source really changed.
     private var requestKey: Int {
         var hasher = Hasher()
-        hasher.combine(effectiveSource)
+        hasher.combine(store.effectiveBarRenderSource)
         hasher.combine(store.barRenderDisplayID)
         hasher.combine(store.barRenderWidthOverride)
-        hasher.combine(store.barRenderSignature(for: effectiveSource))
+        hasher.combine(store.barRenderSignature(for: store.effectiveBarRenderSource))
         // The signature above follows the text of the files. The order and
         // the activation of the items are structure, not text, so a drag or
         // an activation toggle has to be part of the key as well.
         hasher.combine(store.filesInPreviewOrder.map(\.id))
         hasher.combine(store.filesInPreviewOrder.map(\.isActive))
         return hasher.finalize()
-    }
-
-    /// The source the pane renders.
-    private var effectiveSource: BarRenderSource? {
-        if let source = store.barRenderSource { return source }
-        return BarRenderChoices.defaultSource(configs: store.configs,
-                                              openConfigID: store.selectedConfig?.id)
     }
 
     /// The display the bar is rendered for.
@@ -269,7 +255,7 @@ struct BarRenderView: View {
     /// Renders the bar of the current source.
     @MainActor
     private func renderCurrent() async {
-        guard let source = effectiveSource else { return }
+        guard let source = store.effectiveBarRenderSource else { return }
         let display = targetDisplay()
         let width = store.barRenderWidthOverride ?? display?.widthPoints ?? 1440
         let request = BarRenderRequest(
@@ -376,7 +362,7 @@ struct BarRenderView: View {
     /// is the place the item goes before. An empty third only changes the
     /// position.
     private func drop(_ aliases: [String], at location: CGPoint, layout: BarRenderLayout, barWidth: CGFloat) -> Bool {
-        guard isEditable, let payload = aliases.first else { return false }
+        guard store.isBarSourceOpen(store.effectiveBarRenderSource), let payload = aliases.first else { return false }
         // A drag can come from the simulation (the alias) or from the
         // sidebar (the path of the file). Both land on the same item.
         let candidate = store.configFile(for: state.itemOrigins[payload])

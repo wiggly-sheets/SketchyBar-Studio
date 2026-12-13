@@ -92,21 +92,7 @@ struct ContentView: View {
     }
 
     private var searchSubtitle: String {
-        let filtered = store.files.filter { file in
-            file.matchesSearch(store.searchText) &&
-                (!store.showModifiedOnly || store.hasUnsavedChanges(fileID: file.id))
-        }
-        return "\(filtered.count) \(filtered.count == 1 ? "file" : "files")"
-    }
-
-    /// True when the simulated bar is the open config, so editing the
-    /// simulation writes into a draft instead of a file on disk.
-    private var simIsEditable: Bool {
-        let source = store.barRenderSource
-            ?? BarRenderChoices.defaultSource(configs: store.configs,
-                                              openConfigID: store.selectedConfig?.id)
-        guard case .config(let id) = source else { return false }
-        return id == store.selectedConfig?.id
+        "\(store.visibleFiles.count) \(store.visibleFiles.count == 1 ? "file" : "files")"
     }
 
     /// The inspector panel of the split view. It lives here, not in the
@@ -114,7 +100,7 @@ struct ContentView: View {
     @ViewBuilder
     private var inspectorPanel: some View {
         Group {
-            if simIsEditable {
+            if store.isBarSourceOpen(store.effectiveBarRenderSource) {
                 if let alias = store.simSelectedAlias,
                    let file = store.configFile(for: store.barRenderState.itemOrigins[alias]) {
                     SimulationItemInspector(store: store,

@@ -43,7 +43,7 @@ final class LiveBarPushCoordinator: ObservableObject {
     /// The first push of a session asks the user first, so the user sees
     /// what is about to change. A push that changed nothing does not
     /// count, so the user is asked again.
-    var hasPushedLiveBar = false
+    private(set) var hasPushedLiveBar = false
     /// The number of the pushes of the session.
     var liveBarPushGeneration = 0
     /// The number of the previews of the session.
@@ -63,6 +63,11 @@ final class LiveBarPushCoordinator: ObservableObject {
     var liveBarKnownValues: [String: [String: String]] = [:]
     /// The number of the invalidations of the known values.
     var liveBarKnownEpoch = 0
+
+    /// The next push asks the user again, like the first push of a session.
+    func resetHasPushedLiveBar() {
+        hasPushedLiveBar = false
+    }
 
     init(liveBarDebouncer: LiveBarDebouncer, liveBarRunner: LiveBarRunning, liveBarSnapshotStore: LiveBarSnapshotStore) {
         self.liveBarDebouncer = liveBarDebouncer
@@ -392,6 +397,7 @@ final class LiveBarPushCoordinator: ObservableObject {
     func scheduleLiveBarPush() {
         guard liveUpdateModeProvider() == .whileEditing else { return }
         guard isSelectedConfigLiveProvider() else { return }
+        guard isLiveBarSourceLiveProvider() else { return }
         liveBarDebouncer.schedule { [weak self] in
             Task { @MainActor in
                 self?.requestLiveBarPush(structuredOnly: true)

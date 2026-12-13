@@ -43,9 +43,19 @@ struct ValueLocation {
 
 @MainActor
 final class SketchyBarStore: ObservableObject {
-    @Published var configRoot: URL
-    @Published var configs: [ConfigWorkspace] = []
-    @Published var selectedConfigID: ConfigWorkspace.ID?
+    /// Forwarded to ConfigLibraryController, which owns the library.
+    var configRoot: URL {
+        get { configLibraryController.configRoot }
+        set { configLibraryController.setConfigRoot(newValue) }
+    }
+    var configs: [ConfigWorkspace] {
+        get { configLibraryController.configs }
+        set { configLibraryController.replaceConfigs(newValue) }
+    }
+    var selectedConfigID: ConfigWorkspace.ID? {
+        get { configLibraryController.selectedConfigID }
+        set { configLibraryController.setSelectedConfigID(newValue) }
+    }
     @Published var files: [ConfigFile] = []
     @Published var selectedFileID: ConfigFile.ID? {
         didSet {
@@ -57,12 +67,17 @@ final class SketchyBarStore: ObservableObject {
         }
     }
     @Published var missingFiles: [ConfigFile] = []
-    @Published var profiles: [ConfigProfile] = []
-    /// The saved profiles of every config of the library.
-    ///
-    /// The profiles of a config live in the archive of that config, so the
-    /// preview pane can offer the profile of another config too.
-    @Published var libraryProfiles: [BarRenderProfile] = []
+    /// Forwarded to ProfileController, which owns the profiles.
+    var profiles: [ConfigProfile] {
+        get { profileController.profiles }
+        set { profileController.replaceProfiles(newValue) }
+    }
+    /// The saved profiles of every config of the library, forwarded to
+    /// ProfileController.
+    var libraryProfiles: [BarRenderProfile] {
+        get { profileController.libraryProfiles }
+        set { profileController.replaceLibraryProfiles(newValue) }
+    }
     @Published var profileName = ""
     @Published var newConfigName = ""
     @Published var newConfigPath = ""
@@ -172,6 +187,10 @@ final class SketchyBarStore: ObservableObject {
     let configScanner = ConfigScanner()
     /// Owns cloning, config creation, item creation and loader lines.
     let itemCreationController = ItemCreationController()
+    /// Owns the config library, the selected config and its root.
+    let configLibraryController: ConfigLibraryController
+    /// Owns the saved profiles and their save and restore.
+    let profileController = ProfileController()
 
     /// The files whose loader position differs from the saved loader order.
     var stagedChangedFileIDs: Set<ConfigFile.ID> {
@@ -206,27 +225,12 @@ final class SketchyBarStore: ObservableObject {
     private let defaults: UserDefaults
 
     let locator = SketchyBarConfigLocator()
-    let luaScanner = LuaConfigScanner()
-    let shellScanner = ShellConfigScanner()
-    let activationService = ConfigActivationService()
-    private let configLibraryService: ConfigLibraryService
     let configSwitchService: ConfigSwitchService
-    let profileService = ProfileArchiveService()
-    let backupService = ConfigBackupService()
-    /// Writes a session's draft to disk with the store's scanners and backup.
-    var sessionSaver: DocumentSessionSaver {
-        DocumentSessionSaver(luaScanner: luaScanner, shellScanner: shellScanner, backupService: backupService)
-    }
     /// The runner of the calls of the daemon of SketchyBar.
     ///
     /// A test injects a runner of its own, so a test never pushes to the
     /// daemon of the user.
     let liveBarRunner: LiveBarRunning
-    /// The file of the snapshot of the live bar.
-    ///
-    /// A test injects a file of its own, so a test never writes the
-    /// snapshot of the user.
-    let liveBarSnapshotStore: LiveBarSnapshotStore
 
     /// `libraryURL` points the config library at another file, so a test
     /// never writes the library of the user. `defaults` holds the
@@ -248,7 +252,6 @@ final class SketchyBarStore: ObservableObject {
         liveSketchyBarConfigURL: URL? = nil,
         liveBarDebounceInterval: TimeInterval = LiveBarDebouncer.interval
     ) {
-        self.configLibraryService = ConfigLibraryService(libraryURL: libraryURL)
         self.configSwitchService = ConfigSwitchService(liveSketchyBarConfigURL: liveSketchyBarConfigURL)
         self.draftSessions = DraftSessionController(undoStack: undoStack ?? UndoStack())
         self.defaults = defaults
@@ -257,28 +260,31 @@ final class SketchyBarStore: ObservableObject {
         self.showCodePreview = defaults.object(forKey: "detail.showCodePreview") as? Bool ?? true
         self.showSourceEditor = defaults.bool(forKey: "detail.showSourceEditor")
         self.liveBarRunner = liveBarRunner
-        self.liveBarSnapshotStore = liveBarSnapshotStore
         self.liveBarPushCoordinator = LiveBarPushCoordinator(
             liveBarDebouncer: LiveBarDebouncer(interval: liveBarDebounceInterval),
             liveBarRunner: liveBarRunner,
             liveBarSnapshotStore: liveBarSnapshotStore)
         self.liveUpdateMode = LiveUpdateMode.saved(in: defaults)
+        let libraryService = ConfigLibraryService(libraryURL: libraryURL)
         if let initialConfigRoot {
             let config = ConfigWorkspace.make(name: initialConfigRoot.lastPathComponent, url: initialConfigRoot)
-            configRoot = initialConfigRoot
-            configs = [config]
-            selectedConfigID = config.id
+            self.configLibraryController = ConfigLibraryController(
+                defaults: defaults,
+                configs: [config],
+                selectedConfigID: config.id,
+                configRoot: initialConfigRoot,
+                libraryService: libraryService)
             newConfigPath = initialConfigRoot.path
             attachControllers()
             reload()
             return
         }
 
-        let defaultRoot = locator.defaultConfigRoot
+        let defaultRoot = SketchyBarConfigLocator().defaultConfigRoot
         var libraryError: String?
         var loadedConfigs: [ConfigWorkspace]
         do {
-            loadedConfigs = try configLibraryService.load(defaultConfigRoot: defaultRoot)
+            loadedConfigs = try libraryService.load(defaultConfigRoot: defaultRoot)
         } catch {
             libraryError = error.localizedDescription
             loadedConfigs = [ConfigWorkspace(id: "default", name: "Default", path: defaultRoot.path, createdAt: .now)]
@@ -294,10 +300,13 @@ final class SketchyBarStore: ObservableObject {
             }
         }
         selected = selected ?? loadedConfigs.first
-        configRoot = selected?.url ?? defaultRoot
-        configs = loadedConfigs
-        selectedConfigID = selected?.id
-        newConfigPath = configRoot.path
+        self.configLibraryController = ConfigLibraryController(
+            defaults: defaults,
+            configs: loadedConfigs,
+            selectedConfigID: selected?.id,
+            configRoot: selected?.url ?? defaultRoot,
+            libraryService: libraryService)
+        newConfigPath = configLibraryController.configRoot.path
         libraryErrorMessage = libraryError
         // The first scan runs in the background so the window opens right
         // away instead of waiting for the whole config to be read.
@@ -311,10 +320,7 @@ final class SketchyBarStore: ObservableObject {
         reloadAsync()
     }
 
-    var selectedConfig: ConfigWorkspace? {
-        guard let selectedConfigID else { return configs.first }
-        return configs.first { $0.id == selectedConfigID } ?? configs.first
-    }
+    var selectedConfig: ConfigWorkspace? { configLibraryController.selectedConfig }
 
     var selectedFile: ConfigFile? {
         guard let selectedFileID else { return nil }
@@ -419,6 +425,14 @@ final class SketchyBarStore: ObservableObject {
         return configSwitchService.isLive(config: selectedConfig)
     }
 
+    /// The files the sidebar shows: matching the search text, and, when
+    /// only changed files are shown, carrying unsaved changes.
+    var visibleFiles: [ConfigFile] {
+        files.filter { file in
+            file.matchesSearch(searchText) && (!showModifiedOnly || hasUnsavedChanges(fileID: file.id))
+        }
+    }
+
     var filesInPreviewOrder: [ConfigFile] {
         let orderIndexes = loaderOrderIndexes()
         return files.sorted { lhs, rhs in
@@ -465,13 +479,7 @@ final class SketchyBarStore: ObservableObject {
     }
 
     func updateConfigRoot(_ text: String) {
-        let expanded = NSString(string: text).expandingTildeInPath
-        let url = URL(fileURLWithPath: expanded)
-        if let match = configs.first(where: { SketchyBarStore.isSameConfigFolder($0.url, url) }) {
-            selectConfig(match.id)
-        } else {
-            addConfig(name: url.lastPathComponent.isEmpty ? "Config" : url.lastPathComponent, path: url.path, selectAfterAdd: true)
-        }
+        configLibraryController.updateConfigRoot(text)
     }
 
     /// Selects a config.
@@ -480,147 +488,22 @@ final class SketchyBarStore: ObservableObject {
     /// a new config uses it, so moving away from that config does not take
     /// the history of the user with it.
     func selectConfig(_ id: ConfigWorkspace.ID, keepHistory: Bool = false) {
-        guard let config = configs.first(where: { $0.id == id }) else { return }
-        if id == selectedConfigID {
-            // Same entry: keep the sessions and their drafts, just refresh.
-            reload()
-            return
-        }
-        // Sessions only exist for the current root, so switching configs
-        // drops the drafts of the old root. Refuse while they are unsaved.
-        if hasUnsavedChanges(in: configRoot) {
-            setStatus("Save or discard your edits in \(selectedConfig?.name ?? configRoot.lastPathComponent) before switching configs.", kind: .warning)
-            return
-        }
-        selectedConfigID = id
-        configRoot = config.url
-        newConfigPath = config.path
-        // The preview follows the config the app has open, so the choice
-        // of the picker starts over with the new config.
-        barRenderSource = nil
-        // The live bar belongs to the new config now, so the first push of
-        // that config asks the user before it changes the bar.
-        liveBarPushCoordinator.hasPushedLiveBar = false
-        clearLiveBarKnownValues()
-        defaults.set(id, forKey: "selectedConfigID")
-        defaults.set(config.path, forKey: "configRoot")
-        selectedFileID = nil
-        draftSessions.sessions.removeAll()
-        draftSessions.valueIndex.removeAll()
-        configScanner.clearDiskSignatureCache()
-        // Loader state belongs to the undo history, so it only goes with
-        // the history: a switch that keeps the history keeps the staged
-        // orders its undo steps still refer to.
-        if !keepHistory {
-            loaderOrderController.loaderLineRecords.removeAll()
-            loaderOrderController.stagedLoaderOrders.removeAll()
-        }
-        // Live bar state of the old config must not survive. The queued
-        // push goes too, and the generation bump makes the result of a
-        // push that is still running stale, so its finish cannot start
-        // the queued push of the old config.
-        liveBarPushCoordinator.resetForConfigSwitch()
-        // The steps belong to the old root, so they go with its drafts.
-        if !keepHistory {
-            draftSessions.undoStack.clear()
-            draftSessions.undoRevision &+= 1
-        }
-        reload()
+        configLibraryController.selectConfig(id, keepHistory: keepHistory)
     }
 
     func addConfig(name: String, path: String, selectAfterAdd: Bool) {
-        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedName.isEmpty else {
-            setStatus("Give the config a name before adding it.", kind: .warning)
-            return
-        }
-        let expanded = NSString(string: path).expandingTildeInPath
-        let url = URL(fileURLWithPath: expanded)
-        guard !expanded.isEmpty else {
-            setStatus("Choose a config folder first.", kind: .warning)
-            return
-        }
-        if let existing = configs.first(where: { SketchyBarStore.isSameConfigFolder($0.url, url) }) {
-            if selectAfterAdd { selectConfig(existing.id) }
-            return
-        }
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            setStatus("No config folder found at \(url.path).", kind: .warning)
-            return
-        }
-        let config = ConfigWorkspace.make(name: trimmedName, url: url)
-        configs.append(config)
-        refreshLibraryProfiles()
-        saveConfigLibrary()
-        newConfigName = ""
-        newConfigPath = url.path
-        setStatus("Added config \(config.name).", kind: .success)
-        if selectAfterAdd { selectConfig(config.id) }
+        configLibraryController.addConfig(name: name, path: path, selectAfterAdd: selectAfterAdd)
     }
 
     func removeConfig(_ id: ConfigWorkspace.ID) {
-        guard configs.count > 1 else {
-            setStatus("Keep at least one config.", kind: .warning)
-            return
-        }
-        guard let config = configs.first(where: { $0.id == id }) else { return }
-        guard !hasUnsavedChanges(in: config.url) else {
-            setStatus("Save or discard edits in \(config.name) before removing it from the library.", kind: .warning)
-            return
-        }
-        let removedIndex = configs.firstIndex(where: { $0.id == id }) ?? configs.count
-        let wasSelected = selectedConfigID == id
-        let previousSource = barRenderSource
-        configs.removeAll { $0.id == id }
-        if case .config(let removedID) = barRenderSource, removedID == id {
-            barRenderSource = nil
-        }
-        refreshLibraryProfiles()
-        saveConfigLibrary()
-        if wasSelected, let first = configs.first { selectConfig(first.id) }
-        setStatus("Removed config \(config.name).", kind: .success)
-        draftSessions.registerUndo(UndoAction(
-            title: "Remove config \(config.name)",
-            coalescingKey: nil,
-            undo: { [weak self] in
-                guard let self else { return false }
-                configs.insert(config, at: min(removedIndex, configs.count))
-                refreshLibraryProfiles()
-                saveConfigLibrary()
-                if wasSelected { selectConfig(id) }
-                barRenderSource = previousSource
-                setStatus("Restored config \(config.name).", kind: .success)
-                return true
-            },
-            redo: { [weak self] in
-                guard let self else { return false }
-                // Mirror the initial removal: switching away from a config
-                // with unsaved edits would be refused, and the redo must
-                // fail before it mutates anything.
-                guard !hasUnsavedChanges(in: config.url) else {
-                    setStatus("Save or discard edits in \(config.name) before removing it from the library.", kind: .warning)
-                    return false
-                }
-                configs.removeAll { $0.id == id }
-                if case .config(let removedID) = barRenderSource, removedID == id {
-                    barRenderSource = nil
-                }
-                refreshLibraryProfiles()
-                saveConfigLibrary()
-                if wasSelected, let first = configs.first { selectConfig(first.id) }
-                setStatus("Removed config \(config.name).", kind: .success)
-                return true
-            },
-            isDead: { [weak self] in self == nil }
-        ))
+        configLibraryController.removeConfig(id)
     }
 
     func activateSelectedConfigAsLiveSymlink() {
         guard let selectedConfig else { return }
         do {
             try configSwitchService.activate(config: selectedConfig)
-            liveBarPushCoordinator.hasPushedLiveBar = false
+            liveBarPushCoordinator.resetHasPushedLiveBar()
             clearLiveBarKnownValues()
             setStatus("Activated \(selectedConfig.name) as ~/.config/sketchybar symlink.", kind: .success)
             applySketchyBarReload()
@@ -677,10 +560,21 @@ final class SketchyBarStore: ObservableObject {
         ConfigPath.isResolvedInside(url, root: configRoot)
     }
 
+    /// The source the preview pane renders: the one the user picked, or
+    /// the config the app has open.
+    var effectiveBarRenderSource: BarRenderSource? {
+        barRenderSource ?? BarRenderChoices.defaultSource(configs: configs, openConfigID: selectedConfig?.id)
+    }
+
+    /// True when the source is the config the app has open.
+    func isBarSourceOpen(_ source: BarRenderSource?) -> Bool {
+        guard case .config(let id) = source else { return false }
+        return id == selectedConfig?.id
+    }
+
     /// True when the source is the config the app has open.
     func isOpen(_ source: BarRenderSource) -> Bool {
-        if case .config(let id) = source { return id == selectedConfig?.id }
-        return false
+        isBarSourceOpen(source)
     }
 
     /// The warnings about a source the render cannot know itself.
@@ -790,14 +684,6 @@ final class SketchyBarStore: ObservableObject {
         return Status(message: message, kind: .error)
     }
 
-    /// Two paths point at the same folder when they resolve to the same
-    /// physical location, so a symlinked config is not added twice. The
-    /// paths are compared as strings because a resolved directory URL can
-    /// carry a trailing slash.
-    private static func isSameConfigFolder(_ lhs: URL, _ rhs: URL) -> Bool {
-        lhs.resolvingSymlinksInPath().standardizedFileURL.path == rhs.resolvingSymlinksInPath().standardizedFileURL.path
-    }
-
     /// Checks every session, not only the files currently listed, so drafts
     /// in files that vanished from disk are counted too. Sessions only exist
     /// for the current config root.
@@ -805,7 +691,7 @@ final class SketchyBarStore: ObservableObject {
         // A staged loader order belongs to the open root, so it counts as
         // unsaved work of that root too. Without this, switching configs
         // would drop a reorder the user has not saved yet.
-        if Self.isSameConfigFolder(rootURL, configRoot), !loaderOrderController.stagedLoaderOrders.isEmpty {
+        if ConfigLibraryController.isSameConfigFolder(rootURL, configRoot), !loaderOrderController.stagedLoaderOrders.isEmpty {
             return true
         }
         return draftSessions.sessions.contains { fileID, session in
@@ -814,8 +700,7 @@ final class SketchyBarStore: ObservableObject {
     }
 
     func saveConfigLibrary() {
-        do { try configLibraryService.save(configs) }
-        catch { setStatus("Config library save failed: \(error.localizedDescription)", kind: .error) }
+        configLibraryController.saveConfigLibrary()
     }
 
     /// Wires the controllers to this store and forwards their changes
@@ -880,7 +765,7 @@ final class SketchyBarStore: ObservableObject {
         itemCreationController.registerUndoHandler = { [weak self] action in self?.draftSessions.registerUndo(action) }
         itemCreationController.reloadHandler = { [weak self] ids in _ = self?.reload(preservingDraftsExcept: ids) }
         itemCreationController.configsProvider = { [weak self] in self?.configs ?? [] }
-        itemCreationController.setConfigsHandler = { [weak self] configs in self?.configs = configs }
+        itemCreationController.setConfigsHandler = { [weak self] configs in self?.configLibraryController.replaceConfigs(configs) }
         itemCreationController.selectedConfigIDProvider = { [weak self] in self?.selectedConfigID }
         itemCreationController.setNewConfigPathHandler = { [weak self] path in self?.newConfigPath = path }
         itemCreationController.saveConfigLibraryHandler = { [weak self] in self?.saveConfigLibrary() }
@@ -889,11 +774,41 @@ final class SketchyBarStore: ObservableObject {
         itemCreationController.loaderLineRecordProvider = { [weak self] key in self?.loaderOrderController.loaderLineRecords[key] }
         itemCreationController.setLoaderLineRecordHandler = { [weak self] key, record in
             guard let self else { return }
-            loaderOrderController.loaderLineRecords[key] = record
+            loaderOrderController.setLoaderLineRecord(record, forKey: key)
         }
+        configLibraryController.setStatusHandler = { [weak self] message, kind in self?.setStatus(message, kind: kind) }
+        configLibraryController.hasUnsavedChangesInRootHandler = { [weak self] url in self?.hasUnsavedChanges(in: url) ?? false }
+        configLibraryController.registerUndoHandler = { [weak self] action in self?.draftSessions.registerUndo(action) }
+        configLibraryController.refreshLibraryProfilesHandler = { [weak self] in self?.profileController.refreshLibraryProfiles() }
+        configLibraryController.barRenderSourceProvider = { [weak self] in self?.barRenderSource }
+        configLibraryController.setBarRenderSourceHandler = { [weak self] source in self?.barRenderSource = source }
+        configLibraryController.clearNewConfigNameHandler = { [weak self] in self?.newConfigName = "" }
+        configLibraryController.setNewConfigPathHandler = { [weak self] path in self?.newConfigPath = path }
+        configLibraryController.clearSelectedFileHandler = { [weak self] in self?.selectedFileID = nil }
+        configLibraryController.resetLiveBarHasPushedHandler = { [weak self] in self?.liveBarPushCoordinator.resetHasPushedLiveBar() }
+        configLibraryController.clearLiveBarKnownValuesHandler = { [weak self] in self?.clearLiveBarKnownValues() }
+        configLibraryController.resetDraftSessionsHandler = { [weak self] in self?.draftSessions.clearSessionsForConfigSwitch() }
+        configLibraryController.clearDiskSignatureCacheHandler = { [weak self] in self?.configScanner.clearDiskSignatureCache() }
+        configLibraryController.resetLoaderStateHandler = { [weak self] in self?.loaderOrderController.resetForConfigSwitch() }
+        configLibraryController.resetLiveBarForConfigSwitchHandler = { [weak self] in self?.liveBarPushCoordinator.resetForConfigSwitch() }
+        configLibraryController.clearUndoHistoryHandler = { [weak self] in self?.draftSessions.clearUndoHistoryForConfigSwitch() }
+        configLibraryController.reloadHandler = { [weak self] in self?.reload() }
+        profileController.setStatusHandler = { [weak self] message, kind in self?.setStatus(message, kind: kind) }
+        profileController.configsProvider = { [weak self] in self?.configs ?? [] }
+        profileController.configRootProvider = { [weak self] in self?.configRoot ?? URL(fileURLWithPath: "/") }
+        profileController.selectedConfigProfileIDProvider = { [weak self] in self?.selectedConfigProfileID ?? "default" }
+        profileController.selectedConfigNameProvider = { [weak self] in self?.selectedConfig?.name }
+        profileController.hasUnsavedChangesInCurrentRootHandler = { [weak self] in
+            guard let self else { return false }
+            return hasUnsavedChanges(in: configRoot)
+        }
+        profileController.reloadAsyncHandler = { [weak self] in self?.reloadAsync() }
+        itemCreationController.effectiveContentsProvider = { [weak self] file in self?.effectiveContents(for: file) }
         forwardControllerChanges(draftSessions.objectWillChange)
         forwardControllerChanges(loaderOrderController.objectWillChange)
         forwardControllerChanges(liveBarPushCoordinator.objectWillChange)
+        forwardControllerChanges(configLibraryController.objectWillChange)
+        forwardControllerChanges(profileController.objectWillChange)
     }
 
     /// Forwards one controller's changes to the views that observe

@@ -5,15 +5,11 @@ extension SketchyBarStore {
     ///
     /// The source of the pane is the one the user picked, or the config
     /// the app has open.
-    var liveBarSource: BarRenderSource? {
-        if let source = barRenderSource { return source }
-        if let id = selectedConfig?.id { return .config(id) }
-        return configs.first.map { .config($0.id) }
-    }
+    var liveBarSource: BarRenderSource? { effectiveBarRenderSource }
 
     /// The name of the source of the preview, for the user.
     var liveBarSourceName: String {
-        switch liveBarSource {
+        switch effectiveBarRenderSource {
         case .config(let id):
             return "the config '\(configs.first { $0.id == id }?.name ?? id)'"
         case .profile(let profilePath):
@@ -29,7 +25,7 @@ extension SketchyBarStore {
     /// without the config of the user saying so, so the push is allowed
     /// for the live config only.
     var isLiveBarSourceLive: Bool {
-        guard case .config(let id) = liveBarSource else { return false }
+        guard case .config(let id) = effectiveBarRenderSource else { return false }
         guard let config = configs.first(where: { $0.id == id }) else { return false }
         return configSwitchService.isLive(config: config)
     }
@@ -50,7 +46,7 @@ extension SketchyBarStore {
     /// returned: the push may only carry the values of the live config.
     func liveBarFiles(structuredOnly: Bool) -> [BarRenderFile] {
         guard isLiveBarSourceLive else { return [] }
-        guard let source = liveBarSource else { return [] }
+        guard let source = effectiveBarRenderSource else { return [] }
         if case .config(let id) = source, id == selectedConfig?.id {
             return openConfigRenderFiles { file in
                 structuredOnly ? structuredContents(for: file) : effectiveContents(for: file)
@@ -77,7 +73,7 @@ extension SketchyBarStore {
     /// origin per item and no warning about the source.
     func liveBarPlan(structuredOnly: Bool) -> BarRenderPlan {
         BarRendererService.parserPlan(for: liveBarFiles(structuredOnly: structuredOnly),
-                                      root: liveBarSource.flatMap { barRenderRoot(for: $0) },
+                                      root: effectiveBarRenderSource.flatMap { barRenderRoot(for: $0) },
                                       purpose: .livePush)
     }
 }
