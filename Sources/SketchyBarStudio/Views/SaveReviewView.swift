@@ -61,7 +61,7 @@ struct SaveReviewView: View {
     private func noticeRow(_ notice: String) -> some View {
         Label(notice, systemImage: "exclamationmark.triangle.fill")
             .font(.callout)
-            .foregroundStyle(.orange)
+            .foregroundStyle(Color.warningOrange)
             .padding(10)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))

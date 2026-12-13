@@ -361,7 +361,7 @@ private struct PreviewIconView: View {
                 .accessibilityLabel("SF Symbol \(name)")
         } else {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warningOrange)
                 .frame(width: iconSize, height: iconSize)
                 .help("SketchyBar would reject this symbol: Invalid SF Symbol name: '\(item.icon.symbolName ?? "")'")
                 .accessibilityLabel("Warning: invalid SF Symbol")

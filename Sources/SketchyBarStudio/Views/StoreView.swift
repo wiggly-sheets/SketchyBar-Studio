@@ -72,7 +72,7 @@ struct StoreView: View {
                         if entry.licence == nil {
                             Text("No verified licence")
                                 .font(.caption2)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Color.warningOrange)
                         }
                     }
                     .tag(entry.id)
@@ -106,7 +106,7 @@ struct StoreView: View {
 
                 if !model.errorMessage.isEmpty {
                     Label(model.errorMessage, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warningOrange)
                         .textSelection(.enabled)
                 }
 
@@ -186,7 +186,7 @@ struct StoreView: View {
                 Text(licence.rawValue)
             }
         } else {
-            Text("No verified licence").foregroundStyle(.orange)
+            Text("No verified licence").foregroundStyle(Color.warningOrange)
         }
     }
 
@@ -278,7 +278,7 @@ struct StoreView: View {
             case .failed(let message):
                 HStack(spacing: 8) {
                     Label(message, systemImage: "wifi.exclamationmark")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warningOrange)
                     Button("Retry") { model.loadSelectedPreview() }
                 }
             }
@@ -310,7 +310,7 @@ struct StoreView: View {
             case .failed(let message):
                 HStack(spacing: 8) {
                     Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warningOrange)
                         .textSelection(.enabled)
                     Button("Try Again") { model.inspectSelectedSetup() }
                 }
@@ -365,7 +365,7 @@ struct StoreView: View {
         if !entry.isInstallable {
             Text("This entry is not installable: no verified permissive licence.")
                 .font(.caption)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warningOrange)
         } else if entry.kind == .setup && !model.isSetupStaged {
             Text("Inspect the files first. The same staged tree is used for the install.")
                 .font(.caption)
@@ -564,7 +564,7 @@ private struct StoreInstallSheet: View {
             if policy == .automatic && !automaticInstalls.isEmpty {
                 Label("Automatic install will run: " + automaticInstalls.map(\.name).joined(separator: ", "), systemImage: "exclamationmark.triangle")
                     .font(.callout)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warningOrange)
             }
         }
         .padding(10)
@@ -575,9 +575,9 @@ private struct StoreInstallSheet: View {
     private func presenceLabel(_ status: StoreDependencyPresence) -> some View {
         switch status {
         case .present:
-            Label("present", systemImage: "checkmark.circle").foregroundStyle(.green).labelStyle(.titleAndIcon)
+            Label("present", systemImage: "checkmark.circle").foregroundStyle(Color.successGreen).labelStyle(.titleAndIcon)
         case .missing:
-            Label("missing", systemImage: "xmark.circle").foregroundStyle(.orange).labelStyle(.titleAndIcon)
+            Label("missing", systemImage: "xmark.circle").foregroundStyle(Color.warningOrange).labelStyle(.titleAndIcon)
         case .unknownBecauseBrewAbsent:
             Label("brew not found", systemImage: "questionmark.circle").foregroundStyle(.secondary).labelStyle(.titleAndIcon)
         case .unknownBecauseFontconfigAbsent:

@@ -231,7 +231,7 @@ private struct ConfigLibrarySettingsTab: View {
                 if newConfigNameIsEmpty {
                     Label("Give the config a name before adding it.", systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warningOrange)
                 }
 
                 statusLine
@@ -393,7 +393,7 @@ private struct StoreSettingsTab: View {
 
                 Text("Automated installs execute Homebrew formula/cask install scripts. Review the formula before enabling automatic installs.")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warningOrange)
             }
         }
         .formStyle(.grouped)

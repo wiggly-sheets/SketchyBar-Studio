@@ -446,7 +446,7 @@ private struct PreviewUnavailableView: View {
         VStack(spacing: 8) {
             Label("No Preview", systemImage: "exclamationmark.triangle.fill")
                 .font(.headline)
-                .foregroundStyle(.orange)
+                .foregroundStyle(Color.warningOrange)
 
             Text(message)
                 .font(.callout)
@@ -589,7 +589,7 @@ private struct EditableValueRow: View {
 
                 if value.draftValue != value.originalValue {
                     Image(systemName: "circle.fill")
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warningOrange)
                         .help(value.isMissingFromFile ? "Unsaved change - the key is no longer in the file" : "Unsaved change")
                 } else {
                     Color.clear.frame(width: 12, height: 12)
@@ -742,7 +742,7 @@ private struct EditableValueRow: View {
 
             if colorIsUnreadable {
                 Image(systemName: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warningOrange)
                     .help("This color cannot be read. Use a hex value such as #ff8800 or 0xffff8800.")
                     .accessibilityLabel("Warning: this color cannot be read")
             }
@@ -820,7 +820,7 @@ private struct ValidatedNumberField: View {
             if !isValid {
                 Label(warning, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warningOrange)
                     .accessibilityLabel(warning)
             }
         }
