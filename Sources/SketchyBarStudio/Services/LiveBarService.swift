@@ -129,6 +129,21 @@ enum LiveBarService {
         return name
     }
 
+    /// The identity a snapshot property is held under.
+    ///
+    /// One property of the live bar can be written with two spellings,
+    /// such as `label` and `label.value`, or `drawing` and `bar.drawing`
+    /// for the bar: both spellings read the same live path, so the
+    /// snapshot holds the property once, under that path. A key with no
+    /// live path stands for itself, lowercased, which also covers a key
+    /// that already is a live path, such as `label.value`.
+    static func snapshotIdentity(alias: String, key: String) -> String {
+        let path = alias.isEmpty
+            ? liveBarPath(of: key) ?? barLeaf(of: key)
+            : livePath(of: key) ?? key.lowercased()
+        return "\(alias)\0\(path)"
+    }
+
     /// True when the live value is the value of the config.
     ///
     /// The daemon writes a boolean as `on` or `off`
@@ -626,16 +641,26 @@ enum LiveBarService {
                                 runner: LiveBarRunning,
                                 outcome: inout PushOutcome) -> (pushedAliases: Set<String>, failedAliases: Set<String>) {
         var snapshot = snapshotStore.load() ?? LiveBarSnapshot()
+        // One property can be written with two spellings (`label` and
+        // `label.value`): the snapshot holds it once, under its live
+        // path, so a later push under the other spelling must not add
+        // it again with the value the earlier push left behind.
+        let heldIdentities = Set(snapshot.properties.map {
+            snapshotIdentity(alias: $0.alias, key: $0.key)
+        })
         var fresh: [LiveBarSnapshot.Property] = []
         if deduplicatesPrevious {
             var seenProperties: Set<String> = []
-            for property in previous where !snapshot.holds(alias: property.alias, key: property.key) {
-                let identity = "\(property.alias)\0\(property.key)"
+            for property in previous {
+                let identity = snapshotIdentity(alias: property.alias, key: property.key)
+                guard !heldIdentities.contains(identity) else { continue }
                 guard seenProperties.insert(identity).inserted else { continue }
                 fresh.append(property)
             }
         } else {
-            fresh = previous.filter { !snapshot.holds(alias: $0.alias, key: $0.key) }
+            fresh = previous.filter {
+                !heldIdentities.contains(snapshotIdentity(alias: $0.alias, key: $0.key))
+            }
         }
 
         if !fresh.isEmpty {
@@ -750,9 +775,17 @@ enum LiveBarService {
 
         for alias in order {
             let properties = grouped[alias] ?? []
+            // A snapshot written before the spellings were told apart
+            // can hold one property twice, as `label` and `label.value`:
+            // keep the first row, which holds the value from before the
+            // first push, and put the property back once.
+            var seenIdentities: Set<String> = []
+            let uniqueProperties = properties.filter {
+                seenIdentities.insert(snapshotIdentity(alias: $0.alias, key: $0.key)).inserted
+            }
             var restorable: [LiveBarProperty] = []
             var refused: [LiveBarSnapshot.Property] = []
-            for property in properties {
+            for property in uniqueProperties {
                 if canRestore(key: property.key, value: property.value) {
                     restorable.append(LiveBarProperty(key: property.key, value: property.value))
                 } else {
@@ -769,7 +802,7 @@ enum LiveBarService {
             let result = runner.run(command)
             if let failure = result.failure {
                 outcome.failures.append("The properties of \(name(of: alias)) could not be put back: \(failure)")
-                remaining.append(contentsOf: properties.filter { property in
+                remaining.append(contentsOf: uniqueProperties.filter { property in
                     restorable.contains { $0.key == property.key }
                 })
                 continue

@@ -221,4 +221,113 @@ final class LiveBarSnapshotStoreTests: XCTestCase {
         XCTAssertFalse(outcome.hasSnapshot)
         XCTAssertEqual(outcome.restoredProperties, 0)
     }
+
+    /// A property written under the other spelling after the first push
+    /// is not stored again: `height` and `bar.height` are one property
+    /// of the bar, so the snapshot keeps the value from before the
+    /// first push, and the restore puts that value back once.
+    func testALaterPushUnderTheOtherSpellingDoesNotDuplicateTheSnapshotRow() throws {
+        let root = try liveBarTestRoot()
+        let store = LiveBarSnapshotStore(appSupportRoot: root.appendingPathComponent("support"))
+        let runner = FakeRunner()
+        runner.values = ["bar": ["height": "25"]]
+
+        let firstPlan = BarRenderPlan(
+            defaults: [],
+            bar: [
+                BarRenderProperty(key: "height", value: "30")
+            ],
+            items: [],
+            warnings: []
+        )
+        _ = LiveBarService.pushBarSettings(plan: firstPlan, snapshotStore: store, runner: runner)
+        XCTAssertEqual(try XCTUnwrap(store.load()).properties.map { "\($0.alias)|\($0.key)|\($0.value)" },
+                       ["|height|25"])
+
+        // The daemon now holds the pushed value, and the config writes
+        // the same property with its other spelling.
+        runner.values = ["bar": ["height": "30"]]
+        runner.forgetCalls()
+        let secondPlan = BarRenderPlan(
+            defaults: [],
+            bar: [
+                BarRenderProperty(key: "bar.height", value: "35")
+            ],
+            items: [],
+            warnings: []
+        )
+        _ = LiveBarService.pushBarSettings(plan: secondPlan, snapshotStore: store, runner: runner)
+        XCTAssertEqual(runner.calls.map(\.arguments), [["--bar", "height=35"]])
+
+        let snapshot = try XCTUnwrap(store.load())
+        XCTAssertEqual(snapshot.properties.map { "\($0.alias)|\($0.key)|\($0.value)" },
+                       ["|height|25"],
+                       "the second spelling must not store the value the first push left behind")
+
+        runner.forgetCalls()
+        let restored = LiveBarService.restore(snapshotStore: store, runner: runner)
+        XCTAssertEqual(restored.restoredProperties, 1)
+        XCTAssertEqual(runner.calls.map(\.arguments), [["--bar", "height=25"]])
+        XCTAssertFalse(store.exists)
+    }
+
+    /// The same for an item: a snapshot row written as `label.value`
+    /// holds the property a later push writes as `label`.
+    func testASnapshotRowUnderLabelValueHoldsALaterLabelPush() throws {
+        let root = try liveBarTestRoot()
+        let store = LiveBarSnapshotStore(appSupportRoot: root)
+        try store.save(LiveBarSnapshot(createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                                       properties: [
+                                           LiveBarSnapshot.Property(alias: "clock", key: "label.value", value: "09:00")
+                                       ]))
+
+        let plan = BarRenderPlan(
+            defaults: [],
+            bar: [],
+            items: [
+                BarRenderItemModel(alias: "clock", properties: [
+                    BarRenderProperty(key: "label", value: "11:00")
+                ])
+            ],
+            warnings: []
+        )
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "09:00"]]
+        _ = LiveBarService.push(plan: plan, snapshotStore: store, runner: runner)
+
+        let snapshot = try XCTUnwrap(store.load())
+        XCTAssertEqual(snapshot.properties.map { "\($0.key)|\($0.value)" }, ["label.value|09:00"],
+                       "the label push must not add a second row of the same property")
+
+        runner.forgetCalls()
+        let restored = LiveBarService.restore(snapshotStore: store, runner: runner)
+        XCTAssertEqual(restored.restoredProperties, 1)
+        XCTAssertEqual(runner.calls.map(\.arguments), [["--set", "clock", "label.value=09:00"]])
+        XCTAssertFalse(store.exists)
+    }
+
+    /// A snapshot on disk that already holds one property under two
+    /// spellings puts the first value back once: the first row holds
+    /// the value from before the first push.
+    func testARestoreKeepsOnlyTheFirstRowOfADuplicatedSpelling() throws {
+        let root = try liveBarTestRoot()
+        let store = LiveBarSnapshotStore(appSupportRoot: root)
+        try store.save(LiveBarSnapshot(createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                                       properties: [
+                                           LiveBarSnapshot.Property(alias: "clock", key: "label", value: "09:00"),
+                                           LiveBarSnapshot.Property(alias: "clock", key: "label.value", value: "10:00"),
+                                           LiveBarSnapshot.Property(alias: "", key: "drawing", value: "off"),
+                                           LiveBarSnapshot.Property(alias: "", key: "bar.drawing", value: "on")
+                                       ]))
+
+        let runner = FakeRunner()
+        let outcome = LiveBarService.restore(snapshotStore: store, runner: runner)
+
+        XCTAssertEqual(outcome.restoredProperties, 2)
+        XCTAssertEqual(runner.calls.map(\.arguments), [
+            ["--set", "clock", "label=09:00"],
+            ["--bar", "drawing=off"]
+        ])
+        XCTAssertFalse(store.exists)
+    }
 }

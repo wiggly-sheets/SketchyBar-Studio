@@ -29,8 +29,16 @@ struct LiveBarSnapshot: Codable, Equatable {
     }
 
     /// True when the snapshot holds a value for the property.
+    ///
+    /// The comparison is by live path, not by spelling: a row written
+    /// as `label` holds the property a later push writes as
+    /// `label.value`, and a bar row written as `drawing` holds the one
+    /// written as `bar.drawing`.
     func holds(alias: String, key: String) -> Bool {
-        properties.contains { $0.alias == alias && $0.key == key }
+        let identity = LiveBarService.snapshotIdentity(alias: alias, key: key)
+        return properties.contains {
+            LiveBarService.snapshotIdentity(alias: $0.alias, key: $0.key) == identity
+        }
     }
 
     /// The snapshot without the properties that must never reach the
