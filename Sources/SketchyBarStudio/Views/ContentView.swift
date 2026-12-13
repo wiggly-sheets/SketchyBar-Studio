@@ -5,17 +5,12 @@ struct ContentView: View {
     @ObservedObject var store: SketchyBarStore
     @ObservedObject var quickOpen: QuickOpenPresenter
     @State private var columnVisibility: NavigationSplitViewVisibility = .all
-    @State private var showsReachability = false
-    @State private var showsDiagnostics = false
-    @State private var showsDuplicates = false
-    @State private var showsAddItem = false
-    @State private var showsStore = false
 
     var body: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
-            SidebarView(store: store, onOpenStore: { showsStore = true })
+            SidebarView(store: store, onOpenStore: { store.showsStore = true })
         } detail: {
-            if showsStore {
+            if store.showsStore {
                 StoreView(configRoot: store.configRoot, configID: store.selectedConfigProfileID)
                     .id(store.configRoot)
             } else {
@@ -37,9 +32,9 @@ struct ContentView: View {
             }
 
             ToolbarItemGroup(placement: .primaryAction) {
-                if showsStore {
+                if store.showsStore {
                     Button {
-                        showsStore = false
+                        store.showsStore = false
                     } label: {
                         Label("Close Store", systemImage: "xmark.circle")
                     }
@@ -52,7 +47,7 @@ struct ContentView: View {
                 .help("Show only changed values")
 
                 Button {
-                    showsAddItem = true
+                    store.showsAddItemWizard = true
                 } label: {
                     Label("Add Item", systemImage: "plus")
                 }
@@ -108,40 +103,44 @@ struct ContentView: View {
                 .help("Put the live SketchyBar back to the state it had before the first push of this app.")
 
                 Button {
-                    showsReachability = true
+                    store.showsReachability = true
                 } label: {
                     Label("Reachability", systemImage: "checklist")
                 }
                 .help("Show which config files are loaded and which ones are dead")
 
                 Button {
-                    showsDiagnostics = true
+                    store.showsDiagnostics = true
                 } label: {
                     Label("Diagnostics", systemImage: "stethoscope")
                 }
                 .help("Check the config for problems SketchyBar ignores")
 
                 Button {
-                    showsDuplicates = true
+                    store.showsDuplicates = true
                 } label: {
                     Label("Duplicates", systemImage: "square.on.square")
                 }
                 .help("Find item files that are nearly the same")
             }
         }
-        .sheet(isPresented: $showsReachability) {
+        .sheet(isPresented: $store.showsReachability) {
             ReachabilityView(rootURL: store.configRoot)
         }
-        .sheet(isPresented: $showsDiagnostics) {
+        .sheet(isPresented: $store.showsDiagnostics) {
             DiagnosticsView(rootURL: store.configRoot)
         }
-        .sheet(isPresented: $showsDuplicates) {
+        .sheet(isPresented: $store.showsDuplicates) {
             DuplicatesView(rootURL: store.configRoot)
         }
         .onChange(of: store.selectedFileID) { _, newValue in
-            if newValue != nil { showsStore = false }
+            if newValue != nil { store.showsStore = false }
         }
-        .sheet(isPresented: $showsAddItem) {
+        .onAppear { store.restoreSavedSelectionIfNeeded() }
+        .onChange(of: store.files.map(\.id)) { _, _ in
+            store.restoreSavedSelectionIfNeeded()
+        }
+        .sheet(isPresented: $store.showsAddItemWizard) {
             AddItemWizard(store: store)
         }
         .sheet(isPresented: $quickOpen.isPresented) {

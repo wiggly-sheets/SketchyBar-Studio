@@ -47,7 +47,15 @@ final class SketchyBarStore: ObservableObject {
     @Published var configs: [ConfigWorkspace] = []
     @Published var selectedConfigID: ConfigWorkspace.ID?
     @Published var files: [ConfigFile] = []
-    @Published var selectedFileID: ConfigFile.ID?
+    @Published var selectedFileID: ConfigFile.ID? {
+        didSet {
+            if let selectedFileID {
+                defaults.set(selectedFileID, forKey: "selectedFileID")
+            } else {
+                defaults.removeObject(forKey: "selectedFileID")
+            }
+        }
+    }
     @Published var missingFiles: [ConfigFile] = []
     @Published var profiles: [ConfigProfile] = []
     /// The saved profiles of every config of the library.
@@ -62,6 +70,16 @@ final class SketchyBarStore: ObservableObject {
     @Published var status = Status(message: "", kind: .info)
     @Published var searchText = ""
     @Published var showModifiedOnly = false
+    /// Presentation state, so the app menus open the same sheets and
+    /// panes the toolbar buttons open.
+    @Published var showsStore = false
+    @Published var showsReachability = false
+    @Published var showsDiagnostics = false
+    @Published var showsDuplicates = false
+    @Published var showsAddItemWizard = false
+    /// Set by the Save command. The detail view answers by opening the
+    /// save review, so the keyboard save never skips the review.
+    @Published var saveReviewRequested = false
     /// The pane the detail view shows.
     @Published var detailPaneMode: DetailPaneMode = .defaultMode
     /// The config or the profile the preview pane renders. Nil is the
@@ -268,6 +286,17 @@ final class SketchyBarStore: ObservableObject {
     var selectedFile: ConfigFile? {
         guard let selectedFileID else { return nil }
         return files.first { $0.id == selectedFileID } ?? missingFiles.first { $0.id == selectedFileID }
+    }
+
+    /// Restores the file that was selected when the app last quit, once
+    /// the scan has found it. A file that is gone leaves the selection
+    /// empty.
+    func restoreSavedSelectionIfNeeded() {
+        guard selectedFileID == nil,
+              let savedID = defaults.string(forKey: "selectedFileID"),
+              files.contains(where: { $0.id == savedID }) || missingFiles.contains(where: { $0.id == savedID })
+        else { return }
+        selectedFileID = savedID
     }
 
     /// True when any session (including files that vanished from disk) or a

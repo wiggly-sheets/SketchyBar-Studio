@@ -59,7 +59,7 @@ struct SketchyBarStudioApp: App {
     @StateObject private var quickOpen = QuickOpenPresenter()
 
     var body: some Scene {
-        WindowGroup("SketchyBar Studio", id: "main") {
+        Window("SketchyBar Studio", id: "main") {
             ContentView(store: store, quickOpen: quickOpen)
                 .frame(minWidth: 960, minHeight: 620)
                 .onAppear { appDelegate.store = store }
@@ -67,16 +67,64 @@ struct SketchyBarStudioApp: App {
         .commands {
             CommandGroup(replacing: .undoRedo) {
                 Button(store.undoTitle.map { "Undo \($0)" } ?? "Undo") {
-                    store.undo()
+                    performUndo()
                 }
                 .keyboardShortcut("z", modifiers: .command)
-                .disabled(!store.canUndo)
 
                 Button(store.redoTitle.map { "Redo \($0)" } ?? "Redo") {
-                    store.redo()
+                    performRedo()
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(!store.canRedo)
+            }
+
+            SidebarCommands()
+
+            CommandMenu("Config") {
+                Button("Add Item…") {
+                    store.showsAddItemWizard = true
+                }
+
+                Button(store.showModifiedOnly ? "Show All Values" : "Show Changed Only") {
+                    store.showModifiedOnly.toggle()
+                }
+
+                Divider()
+
+                Button("Close Store") {
+                    store.showsStore = false
+                }
+                .disabled(!store.showsStore)
+
+                Button("Open Store") {
+                    store.showsStore = true
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+
+                Divider()
+
+                Button("Reachability…") {
+                    store.showsReachability = true
+                }
+
+                Button("Diagnostics…") {
+                    store.showsDiagnostics = true
+                }
+
+                Button("Duplicates…") {
+                    store.showsDuplicates = true
+                }
+
+                Divider()
+
+                Button("Apply Bar Settings") {
+                    store.requestLiveBarSettingsPush()
+                }
+                .disabled(!store.isLiveBarSourceLive || store.liveBarIsWorking)
+
+                Button("Restore Bar") {
+                    store.restoreLiveBar()
+                }
+                .disabled(!store.liveBarHasSnapshot || store.liveBarIsWorking)
             }
 
             CommandGroup(after: .newItem) {
@@ -86,12 +134,21 @@ struct SketchyBarStudioApp: App {
                 .keyboardShortcut("p", modifiers: .command)
             }
 
-            CommandGroup(after: .saveItem) {
+            CommandGroup(replacing: .saveItem) {
+                Button("Save") {
+                    requestSaveReview()
+                }
+                .keyboardShortcut("s", modifiers: .command)
+                .disabled(store.selectedFile == nil || !store.selectedHasUnsavedChanges || store.selectedHasLoadError)
+
                 Button("Save All Changed Files") {
                     store.saveAllChangedFiles()
                 }
                 .keyboardShortcut("s", modifiers: [.command, .option])
+                .disabled(store.unsavedFileCount == 0)
+            }
 
+            CommandGroup(after: .saveItem) {
                 Button("Reload Configs") {
                     store.reloadAsync()
                 }
@@ -107,6 +164,41 @@ struct SketchyBarStudioApp: App {
         Settings {
             SettingsView(store: store)
                 .preferredColorScheme(.dark)
+        }
+    }
+
+    /// The undo manager of the text editor that has focus, if any. While a
+    /// text field or the source editor holds focus, undo and redo belong
+    /// to the typing there; the app's own undo history only runs when the
+    /// focus is elsewhere.
+    private func focusedTextUndoManager() -> UndoManager? {
+        guard let editor = NSApp.keyWindow?.firstResponder as? NSTextView else { return nil }
+        return editor.undoManager
+    }
+
+    private func performUndo() {
+        if let undoManager = focusedTextUndoManager(), undoManager.canUndo {
+            undoManager.undo()
+        } else {
+            store.undo()
+        }
+    }
+
+    private func performRedo() {
+        if let undoManager = focusedTextUndoManager(), undoManager.canRedo {
+            undoManager.redo()
+        } else {
+            store.redo()
+        }
+    }
+
+    /// The Save command opens the same save review as the Save button of
+    /// the editor, so the keyboard never skips the review.
+    private func requestSaveReview() {
+        if store.selectedHasUnsavedChanges {
+            store.saveReviewRequested = true
+        } else {
+            store.saveSelectedFile()
         }
     }
 }
