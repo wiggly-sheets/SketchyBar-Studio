@@ -1,12 +1,6 @@
 import Foundation
 
 extension SketchyBarStore {
-    /// The source the preview pane renders.
-    ///
-    /// The source of the pane is the one the user picked, or the config
-    /// the app has open.
-    var liveBarSource: BarRenderSource? { effectiveBarRenderSource }
-
     /// The name of the source of the preview, for the user.
     var liveBarSourceName: String {
         switch effectiveBarRenderSource {

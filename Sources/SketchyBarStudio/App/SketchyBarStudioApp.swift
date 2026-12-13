@@ -106,7 +106,7 @@ struct SketchyBarStudioApp: App {
             CommandGroup(after: .sidebar) {
                 Toggle("Show Code Preview", isOn: $store.showCodePreview)
                 Toggle("Edit Source", isOn: $store.showSourceEditor)
-                    .disabled(store.selectedHasUnsavedChanges)
+                    .disabled(!store.showSourceEditor && !(store.selectedFile.map { store.canEditSource(for: $0) } ?? false))
 
                 Divider()
 

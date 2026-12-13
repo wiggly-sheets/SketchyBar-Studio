@@ -340,9 +340,9 @@ private struct EditableFileView: View {
                 Label(showSourceEditor ? "Use Controls" : "Edit Source", systemImage: "chevron.left.forwardslash.chevron.right")
                 .labelStyle(.iconOnly)
             }
-            .disabled(!store.canEditSource(for: file))
+            .disabled(!showSourceEditor && !store.canEditSource(for: file))
             .help(
-                !store.canEditSource(for: file)
+                !showSourceEditor && !store.canEditSource(for: file)
                     ? "Save or discard edits before switching editing modes"
                     : (showSourceEditor ? "Return to structured controls" : "Edit the complete source file")
             )

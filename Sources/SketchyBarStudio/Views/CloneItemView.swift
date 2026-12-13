@@ -173,7 +173,7 @@ struct CloneItemView: View {
 
     private func load() {
         guard let text = store.cloneSourceText(for: file) else {
-            loadError = "This file could not be read."
+            loadError = store.previewIssue(for: file) ?? "This file could not be read."
             return
         }
         sourceText = text

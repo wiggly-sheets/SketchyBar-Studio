@@ -311,7 +311,7 @@ private struct ConfigFileRow: View {
                 Text("\(stagedPosition)")
                     .font(.caption2.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(.black)
+                    .foregroundStyle(Color.dynamicColor(light: "#ffffff", dark: "#000000"))
                     .frame(width: 16, height: 16)
                     .background(Circle().fill(Color.warningOrange))
                     .help("Staged loader position \(stagedPosition). Save to write it to the entrypoint.")
