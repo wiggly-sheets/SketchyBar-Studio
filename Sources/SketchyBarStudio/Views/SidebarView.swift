@@ -85,8 +85,17 @@ struct SidebarView: View {
             } description: {
                 Text("Choose your SketchyBar config folder to get started.")
             } actions: {
-                SettingsLink {
-                    Label("Open Settings…", systemImage: "gearshape")
+                HStack {
+                    Button {
+                        store.showConfigDiscoveryPrompt()
+                    } label: {
+                        Label("Find Configs…", systemImage: "folder.badge.gearshape")
+                    }
+                    .help("Search the usual places for a SketchyBar config folder")
+
+                    SettingsLink {
+                        Label("Open Settings…", systemImage: "gearshape")
+                    }
                 }
             }
         }

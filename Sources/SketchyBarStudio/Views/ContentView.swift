@@ -57,6 +57,10 @@ struct ContentView: View {
         }
         .onAppear {
             columnVisibility = columnVisibilityRaw == "detailOnly" ? .detailOnly : .all
+            store.discoverConfigsOnFirstLaunchIfNeeded()
+        }
+        .sheet(isPresented: $store.showsConfigDiscovery) {
+            ConfigDiscoveryView(store: store)
         }
         .onChange(of: columnVisibility) { _, newValue in
             columnVisibilityRaw = newValue == .detailOnly ? "detailOnly" : "all"

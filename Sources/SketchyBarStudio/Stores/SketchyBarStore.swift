@@ -105,6 +105,13 @@ final class SketchyBarStore: ObservableObject {
     /// key, editing began). The Undo/Redo commands read it so their
     /// enabled state and titles track the focused text editor.
     @Published var focusRevision = 0
+    /// Whether the first-launch sheet that offers the configs found on
+    /// this Mac is up.
+    @Published var showsConfigDiscovery = false
+    /// The configs first-launch discovery found, with symlinks already
+    /// followed to the original folders.
+    @Published var discoveredConfigs: [DiscoveredConfig] = []
+    @Published private(set) var didRunFirstLaunchDiscovery = false
     /// The item picked in the simulation preview, shared by the preview
     /// pane and the inspector panel on the split view.
     @Published var simSelectedAlias: String?
@@ -336,6 +343,48 @@ final class SketchyBarStore: ObservableObject {
               files.contains(where: { $0.id == savedID }) || missingFiles.contains(where: { $0.id == savedID })
         else { return }
         selectedFileID = savedID
+    }
+
+    /// First launch only (no config was ever selected): search the
+    /// usual places for a SketchyBar config. A single new find is
+    /// adopted outright; several finds, or none, open the sheet that
+    /// lets the user pick a folder. Symlinks resolve to the original.
+    func discoverConfigsOnFirstLaunchIfNeeded() {
+        guard !didRunFirstLaunchDiscovery else { return }
+        didRunFirstLaunchDiscovery = true
+        guard defaults.string(forKey: "selectedConfigID") == nil,
+              defaults.string(forKey: "configRoot") == nil else { return }
+        refreshDiscoveredConfigs()
+        switch ConfigDiscovery.firstLaunchAction(found: discoveredConfigs, currentRoot: configRoot) {
+        case .adopt(let url):
+            updateConfigRoot(url.path)
+        case .prompt, .none:
+            showsConfigDiscovery = true
+        }
+    }
+
+    /// Re-runs discovery for the sheet, so a folder installed after
+    /// launch can still be offered without restarting.
+    func showConfigDiscoveryPrompt() {
+        refreshDiscoveredConfigs()
+        showsConfigDiscovery = true
+    }
+
+    private func refreshDiscoveredConfigs() {
+        let xdgPath = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"]
+        let xdgHome = xdgPath.map { URL(fileURLWithPath: NSString(string: $0).expandingTildeInPath) }
+        discoveredConfigs = ConfigDiscovery.discover(
+            homeDirectory: FileManager.default.homeDirectoryForCurrentUser,
+            xdgConfigHome: xdgHome)
+    }
+
+    /// Adopts the folder the user picked: symlinks resolve to the
+    /// original, an existing library entry selects instead of
+    /// duplicating, and the discovery sheet closes.
+    func useConfigFolder(at url: URL) {
+        let resolved = url.resolvingSymlinksInPath().standardizedFileURL
+        updateConfigRoot(resolved.path)
+        showsConfigDiscovery = false
     }
 
     /// True when any session (including files that vanished from disk) or a
