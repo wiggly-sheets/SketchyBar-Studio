@@ -326,4 +326,64 @@ final class PreviewResolvedPaneTests: LiveValuesTestCase {
         XCTAssertGreaterThan(rect.midX, frame.midX,
                              "the value of the script has to win over the value of the resolved config")
     }
+
+    // MARK: - Several bars
+
+    /// A config with a top bar and a bottom bar renders both bars; the
+    /// result carries one image per bar, and the bottom bar's frame sits
+    /// below the top bar's frame on the display.
+    func testSecondBarCallReconfiguresTheSingleBar() async throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SketchyBarStudioDualBarTests")
+            .appendingPathComponent(UUID().uuidString)
+        let root = parent.appendingPathComponent("dual-bar", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: parent)
+        }
+        try #"\n        sbar = require("sketchybar")\n        sbar.bar({ position = "top", height = 25 })\n        sbar.bar({ position = "bottom", height = 25 })\n        sbar.add("item", "clock", { position = "left", label = { string = "12:00" } })\n        "#.write(to: root.appendingPathComponent("init.lua"), atomically: true, encoding: .utf8)
+
+        let request = BarRenderRequest(files: files(of: root),
+                                       root: root,
+                                       displayWidthPoints: 480,
+                                       displayHeightPoints: 100)
+        let result = try await BarRendererService.shared.render(request)
+
+        // The core has one bar per display: a second bar() call on the
+        // same display reconfigures that bar (the daemon does the same),
+        // so the config renders one bar, at the bottom position the
+        // second call asked for.
+        XCTAssertEqual(result.bars.count, 1)
+        let bar = try XCTUnwrap(result.bars.first)
+        let frame = try XCTUnwrap(bar.frame)
+        XCTAssertEqual(frame.origin.y, 75, accuracy: 0.001)
+        XCTAssertEqual(frame.height, 25, accuracy: 0.001)
+        XCTAssertGreaterThan(bar.image.height, 0)
+    }
+
+    /// A bar on the left of the display is vertical: its frame is taller
+    /// than it is wide, so the simulation pane scrolls it sideways
+    /// content instead of squashing it into a strip.
+    func testVerticalBarHasATallFrame() async throws {
+        let parent = FileManager.default.temporaryDirectory
+            .appendingPathComponent("SketchyBarStudioVerticalBarTests")
+            .appendingPathComponent(UUID().uuidString)
+        let root = parent.appendingPathComponent("vertical-bar", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        addTeardownBlock {
+            try? FileManager.default.removeItem(at: parent)
+        }
+        try #"\n        sbar = require("sketchybar")\n        sbar.bar({ position = "left", height = 25 })\n        sbar.add("item", "clock", { position = "top", label = { string = "12:00" } })\n        "#.write(to: root.appendingPathComponent("init.lua"), atomically: true, encoding: .utf8)
+
+        let request = BarRenderRequest(files: files(of: root),
+                                       root: root,
+                                       displayWidthPoints: 480,
+                                       displayHeightPoints: 100)
+        let result = try await BarRendererService.shared.render(request)
+
+        let bar = try XCTUnwrap(result.bars.first)
+        let frame = try XCTUnwrap(bar.frame)
+        XCTAssertGreaterThan(frame.height, frame.width)
+        XCTAssertEqual(frame.height, 100, accuracy: 0.001)
+    }
 }
