@@ -273,7 +273,7 @@ private struct PreviewBarItem: View {
                 Rectangle()
                     .fill(theme.accent.opacity(0.8))
                     .frame(width: 3, height: 18)
-                    .frame(width: 8)
+                    .frame(width: 20)
                     .contentShape(Rectangle())
                     .gesture(resizeGesture)
                     .help("Drag to change width")
@@ -448,14 +448,14 @@ private struct PreviewAdjustmentControls: View {
     private func adjustment(_ title: String, value: LuaEditableValue?) -> some View {
         if let value, let number = numericValue(value) {
             HStack(spacing: 3) {
-                Button { update(value, to: number - 1) } label: { Image(systemName: "minus") }
+                Button { update(value, to: number - 1) } label: { Image(systemName: "minus").frame(width: 28, height: 28).contentShape(Rectangle()) }
                     .buttonStyle(.borderless)
                     .help("Decrease the \(title.lowercased())")
                     .accessibilityLabel("Decrease the \(title.lowercased())")
                 Text("\(title) \(formatBarNumber(number))")
                     .font(.caption2)
                     .monospacedDigit()
-                Button { update(value, to: number + 1) } label: { Image(systemName: "plus") }
+                Button { update(value, to: number + 1) } label: { Image(systemName: "plus").frame(width: 28, height: 28).contentShape(Rectangle()) }
                     .buttonStyle(.borderless)
                     .help("Increase the \(title.lowercased())")
                     .accessibilityLabel("Increase the \(title.lowercased())")

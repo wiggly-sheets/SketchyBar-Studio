@@ -564,10 +564,44 @@ final class SketchyBarStore: ObservableObject {
             setStatus("Save or discard edits in \(config.name) before removing it from the library.", kind: .warning)
             return
         }
+        let removedIndex = configs.firstIndex(where: { $0.id == id }) ?? configs.count
+        let wasSelected = selectedConfigID == id
+        let previousSource = barRenderSource
         configs.removeAll { $0.id == id }
+        if case .config(let removedID) = barRenderSource, removedID == id {
+            barRenderSource = nil
+        }
         refreshLibraryProfiles()
         saveConfigLibrary()
-        if selectedConfigID == id, let first = configs.first { selectConfig(first.id) }
+        if wasSelected, let first = configs.first { selectConfig(first.id) }
+        setStatus("Removed config \(config.name).", kind: .success)
+        draftSessions.registerUndo(UndoAction(
+            title: "Remove config \(config.name)",
+            coalescingKey: nil,
+            undo: { [weak self] in
+                guard let self else { return false }
+                configs.insert(config, at: min(removedIndex, configs.count))
+                refreshLibraryProfiles()
+                saveConfigLibrary()
+                barRenderSource = previousSource
+                if wasSelected { selectConfig(id) }
+                setStatus("Restored config \(config.name).", kind: .success)
+                return true
+            },
+            redo: { [weak self] in
+                guard let self else { return false }
+                configs.removeAll { $0.id == id }
+                if case .config(let removedID) = barRenderSource, removedID == id {
+                    barRenderSource = nil
+                }
+                refreshLibraryProfiles()
+                saveConfigLibrary()
+                if wasSelected, let first = configs.first { selectConfig(first.id) }
+                setStatus("Removed config \(config.name).", kind: .success)
+                return true
+            },
+            isDead: { [weak self] in self == nil }
+        ))
     }
 
     func activateSelectedConfigAsLiveSymlink() {

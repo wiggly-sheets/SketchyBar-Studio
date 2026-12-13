@@ -559,6 +559,8 @@ private struct EditableValueRow: View {
                             } label: {
                                 Image(systemName: "info.circle")
                                     .font(.caption)
+                                    .frame(width: 28, height: 28)
+                                    .contentShape(Rectangle())
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)

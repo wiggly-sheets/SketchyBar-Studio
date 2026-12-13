@@ -119,7 +119,7 @@ struct BarRenderView: View {
                 .foregroundStyle(theme.muted)
 
             if store.liveBarHasSnapshot {
-                Label("The live bar was changed by this app. The Restore button in the toolbar puts it back.",
+                Label("The live bar was changed by this app. Restore Bar in the Config menu puts it back.",
                       systemImage: "arrow.uturn.backward")
                     .font(.caption)
                     .foregroundStyle(theme.accent)
