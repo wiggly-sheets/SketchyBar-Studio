@@ -55,6 +55,7 @@ extension PreviewConfigBridge {
         return BarRenderPlan(
             defaults: resolved.defaults.map { property(of: $0) },
             bar: resolved.bar.map { property(of: $0) },
+            bars: resolved.bars.map { $0.map { property(of: $0) } },
             items: aliases.map { alias in
                 BarRenderItemModel(alias: alias,
                                    properties: properties[alias] ?? [],
@@ -226,6 +227,7 @@ extension PreviewConfigBridge {
         return BarRenderPlan(
             defaults: defaults.flatMap { $0.values.map { property(of: $0) } },
             bar: bar.flatMap { $0.values.map { property(of: $0, key: Self.barKey) } },
+            bars: bar.map { $0.values.map { property(of: $0, key: Self.barKey) } },
             items: aliases.map { alias in
                 BarRenderItemModel(alias: alias,
                                    properties: properties[alias] ?? [],

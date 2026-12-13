@@ -24,10 +24,27 @@ struct BarRenderPlan: Hashable {
     let defaults: [BarRenderProperty]
     /// The properties of the bar.
     let bar: [BarRenderProperty]
+    /// The properties of every bar declaration, in the order the config
+    /// calls `sbar.bar`. A config that calls `sbar.bar` twice declares
+    /// two bars; `bar` above is their merged, last-wins view. Empty when
+    /// the source gave no declaration, in which case `bar` is the bar.
+    let bars: [[BarRenderProperty]]
     /// The items of the bar, in the order of the config.
     let items: [BarRenderItemModel]
     /// The problems of the config that the bridge found while it read it.
     let warnings: [String]
+
+    init(defaults: [BarRenderProperty],
+         bar: [BarRenderProperty],
+         bars: [[BarRenderProperty]] = [],
+         items: [BarRenderItemModel],
+         warnings: [String]) {
+        self.defaults = defaults
+        self.bar = bar
+        self.bars = bars
+        self.items = items
+        self.warnings = warnings
+    }
 
     /// The plan of several files of one config.
     ///
@@ -40,6 +57,7 @@ struct BarRenderPlan: Hashable {
         BarRenderPlan(
             defaults: defaults + other.defaults,
             bar: bar + other.bar,
+            bars: bars + other.bars,
             items: items + other.items,
             warnings: warnings + other.warnings
         )
@@ -47,7 +65,7 @@ struct BarRenderPlan: Hashable {
 
     /// The plan with other warnings, keeping everything else.
     func withWarnings(_ warnings: [String]) -> BarRenderPlan {
-        BarRenderPlan(defaults: defaults, bar: bar, items: items, warnings: warnings)
+        BarRenderPlan(defaults: defaults, bar: bar, bars: bars, items: items, warnings: warnings)
     }
 }
 

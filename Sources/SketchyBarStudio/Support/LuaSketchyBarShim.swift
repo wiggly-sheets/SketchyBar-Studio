@@ -50,6 +50,7 @@ enum LuaSketchyBarShim {
     local itemsByName = {}
     local defaultProperties = {}
     local barProperties = {}
+    local barDeclarations = {}
     local warnings = {}
     local commands = {}
     local reads = {}
@@ -394,9 +395,12 @@ enum LuaSketchyBarShim {
         warn("The bar was set without a table, so the preview cannot show it.")
         return
       end
+      local declaration = {}
+      barDeclarations[#barDeclarations + 1] = declaration
       local properties = flatten(source, nil, {})
       for _, property in ipairs(properties) do
         barProperties[#barProperties + 1] = property
+        declaration[#declaration + 1] = property
       end
     end
 
@@ -494,6 +498,11 @@ enum LuaSketchyBarShim {
       parts[#parts + 1] = '"items":[' .. table.concat(itemTexts, ",") .. "]"
       parts[#parts + 1] = '"defaults":' .. jsonProperties(defaultProperties)
       parts[#parts + 1] = '"bar":' .. jsonProperties(barProperties)
+      local barTexts = {}
+      for _, declaration in ipairs(barDeclarations) do
+        barTexts[#barTexts + 1] = jsonProperties(declaration)
+      end
+      parts[#parts + 1] = '"bars":[' .. table.concat(barTexts, ",") .. "]"
       local warningTexts = {}
       for _, warning in ipairs(warnings) do
         warningTexts[#warningTexts + 1] = jsonString(warning)

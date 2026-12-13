@@ -14,7 +14,7 @@ extension PreviewConfigBridge {
     /// the vendored parser refuses answers with a message, and the app has
     /// to show the user why the property was refused.
     @discardableResult
-    static func apply(_ plan: BarRenderPlan, to preview: OpaquePointer?) -> [String] {
+    static func apply(_ plan: BarRenderPlan, to preview: OpaquePointer?, excludingBar: Bool = false) -> [String] {
         var warnings = plan.warnings
 
         for property in plan.defaults {
@@ -22,9 +22,8 @@ extension PreviewConfigBridge {
             warnings.append(contentsOf: messages(of: preview, code: code, property: property, owner: "the default item"))
         }
 
-        for property in plan.bar {
-            let code = SketchyBarPreviewC.setBar(preview, key: property.key, value: property.value)
-            warnings.append(contentsOf: messages(of: preview, code: code, property: property, owner: "the bar"))
+        if !excludingBar {
+            warnings.append(contentsOf: applyBarProperties(plan.bar, to: preview))
         }
 
         for item in plan.items {
@@ -73,6 +72,21 @@ extension PreviewConfigBridge {
             }
         }
 
+        return warnings
+    }
+
+    /// Applies one bar declaration's properties to the preview.
+    ///
+    /// A config that calls `sbar.bar` more than once declares several
+    /// bars; the render applies each declaration in turn and reads the
+    /// bar back between declarations (see `BarRendererService.render`).
+    @discardableResult
+    static func applyBarProperties(_ properties: [BarRenderProperty], to preview: OpaquePointer?) -> [String] {
+        var warnings: [String] = []
+        for property in properties {
+            let code = SketchyBarPreviewC.setBar(preview, key: property.key, value: property.value)
+            warnings.append(contentsOf: messages(of: preview, code: code, property: property, owner: "the bar"))
+        }
         return warnings
     }
 

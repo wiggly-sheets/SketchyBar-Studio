@@ -330,9 +330,11 @@ final class PreviewResolvedPaneTests: LiveValuesTestCase {
     // MARK: - Several bars
 
     /// A config with a top bar and a bottom bar renders both bars; the
-    /// result carries one image per bar, and the bottom bar's frame sits
-    /// below the top bar's frame on the display.
-    func testSecondBarCallReconfiguresTheSingleBar() async throws {
+    /// result carries one image per bar declaration, in declaration
+    /// order, and the bottom bar's frame sits below the top bar's frame
+    /// on the display. The item is drawn on both bars, at the place each
+    /// bar's layout puts it.
+    func testTwoBarDeclarationsRenderStacked() async throws {
         let parent = FileManager.default.temporaryDirectory
             .appendingPathComponent("SketchyBarStudioDualBarTests")
             .appendingPathComponent(UUID().uuidString)
@@ -349,16 +351,19 @@ final class PreviewResolvedPaneTests: LiveValuesTestCase {
                                        displayHeightPoints: 100)
         let result = try await BarRendererService.shared.render(request)
 
-        // The core has one bar per display: a second bar() call on the
-        // same display reconfigures that bar (the daemon does the same),
-        // so the config renders one bar, at the bottom position the
-        // second call asked for.
-        XCTAssertEqual(result.bars.count, 1)
-        let bar = try XCTUnwrap(result.bars.first)
-        let frame = try XCTUnwrap(bar.frame)
-        XCTAssertEqual(frame.origin.y, 75, accuracy: 0.001)
-        XCTAssertEqual(frame.height, 25, accuracy: 0.001)
-        XCTAssertGreaterThan(bar.image.height, 0)
+        XCTAssertEqual(result.bars.count, 2, "both bar declarations must render")
+        let top = try XCTUnwrap(result.bars.first)
+        let bottom = try XCTUnwrap(result.bars.last)
+        let topFrame = try XCTUnwrap(top.frame)
+        let bottomFrame = try XCTUnwrap(bottom.frame)
+        XCTAssertEqual(topFrame.origin.y, 0, accuracy: 0.001)
+        XCTAssertEqual(bottomFrame.origin.y, 75, accuracy: 0.001)
+        XCTAssertEqual(topFrame.height, 25, accuracy: 0.001)
+        XCTAssertEqual(bottomFrame.height, 25, accuracy: 0.001)
+        XCTAssertGreaterThan(top.image.height, 0)
+        XCTAssertGreaterThan(bottom.image.height, 0)
+        XCTAssertNotNil(top.relativeRects["clock"], "the item must be laid out on the top bar")
+        XCTAssertNotNil(bottom.relativeRects["clock"], "the item must be laid out on the bottom bar")
     }
 
     /// A bar on the left of the display is vertical: its frame is taller

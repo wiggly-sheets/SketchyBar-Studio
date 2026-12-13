@@ -175,6 +175,7 @@ extension BarRendererService {
                 let withOrigins = BarRenderPlan(
                     defaults: filePlan.defaults,
                     bar: filePlan.bar,
+                    bars: filePlan.bars,
                     items: filePlan.items.enumerated().map { index, item in
                         item.withOrigin(BarRenderOrigin(file: relative, index: index))
                     },
@@ -238,6 +239,7 @@ extension BarRendererService {
         return BarRenderPlan(
             defaults: parsed.defaults,
             bar: parsed.bar,
+            bars: parsed.bars,
             items: items.enumerated().map { index, item in
                 item.withOrigin(origins[item.alias] ?? BarRenderOrigin(
                     file: root.map { ConfigPath.relativePath(of: shellFiles[0].file.url, from: $0) ?? shellFiles[0].file.url.lastPathComponent }

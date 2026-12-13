@@ -269,7 +269,7 @@ actor BarRendererService {
             // The defaults of the plan come before its items, so every item
             // inherits them the way it does in SketchyBar.
             var warnings = request.warnings
-            warnings += PreviewConfigBridge.apply(plan, to: handle)
+            warnings += PreviewConfigBridge.apply(plan, to: handle, excludingBar: true)
 
             // The scripts of the items run inside the preview, so the bar shows
             // the values they produce. The scripts reach the shim and not the
@@ -286,29 +286,52 @@ actor BarRendererService {
                 warnings += Self.apply(assignment, to: handle)
             }
 
-            guard let image = SketchyBarPreviewC.render(handle) else {
-                throw BarRenderError.renderFailed("The bar could not be rendered.")
-            }
-
-            let frame = SketchyBarPreviewC.barFrame(handle)
-            var rects: [String: CGRect] = [:]
-            var barRects: [String: CGRect] = [:]
             var origins: [String: BarRenderOrigin] = [:]
             for item in plan.items {
                 if let origin = item.origin {
                     origins[item.alias] = origin
                 }
-                guard let rect = SketchyBarPreviewC.itemRect(handle, alias: item.alias) else { continue }
-                rects[item.alias] = rect
-                barRects[item.alias] = Self.barRelative(rect, in: frame)
             }
 
-            var bars: [RenderedBar] = [
-                RenderedBar(image: image,
-                            pixelSize: CGSize(width: image.width, height: image.height),
-                            frame: frame,
-                            relativeRects: barRects)
-            ]
+            // Every bar declaration of the config renders in turn: its
+            // properties are applied on top of the previous declaration's,
+            // the bar is read back, and the single-bar result fields keep
+            // the last declaration's state, as they did when the merged
+            // properties were applied in one pass.
+            let declarations = plan.bars.isEmpty ? [plan.bar] : plan.bars
+            var bars: [RenderedBar] = []
+            var image: CGImage?
+            var frame: CGRect?
+            var rects: [String: CGRect] = [:]
+            var barRects: [String: CGRect] = [:]
+            for declaration in declarations {
+                warnings += PreviewConfigBridge.applyBarProperties(declaration, to: handle)
+                guard let declarationImage = SketchyBarPreviewC.render(handle) else { continue }
+                let declarationFrame = SketchyBarPreviewC.barFrame(handle)
+                var declarationRects: [String: CGRect] = [:]
+                var declarationBarRects: [String: CGRect] = [:]
+                for item in plan.items {
+                    guard let rect = SketchyBarPreviewC.itemRect(handle, alias: item.alias) else { continue }
+                    declarationRects[item.alias] = rect
+                    declarationBarRects[item.alias] = Self.barRelative(rect, in: declarationFrame)
+                }
+                bars.append(RenderedBar(
+                    image: declarationImage,
+                    pixelSize: CGSize(width: declarationImage.width, height: declarationImage.height),
+                    frame: declarationFrame,
+                    relativeRects: declarationBarRects
+                ))
+                image = declarationImage
+                frame = declarationFrame
+                rects = declarationRects
+                barRects = declarationBarRects
+            }
+
+            guard let image else {
+                throw BarRenderError.renderFailed("The bar could not be rendered.")
+            }
+
+            if declarations.count == 1 {
             for index in 1..<SketchyBarPreviewC.barCount(handle) {
                 guard let barImage = SketchyBarPreviewC.renderBar(handle, at: index) else { continue }
                 let barFrame = SketchyBarPreviewC.barFrame(handle, at: index)
@@ -324,6 +347,7 @@ actor BarRendererService {
                     frame: barFrame,
                     relativeRects: own
                 ))
+            }
             }
 
             livePlan = plan

@@ -63,6 +63,9 @@ enum LuaConfigRunner {
         let defaults: [ResolvedProperty]
         /// The properties of the bar.
         let bar: [ResolvedProperty]
+        /// The properties of every `sbar.bar` declaration, in call order.
+        /// Empty when the shim wrote none (an older result).
+        let bars: [[ResolvedProperty]]
         /// The problems of the run.
         let warnings: [String]
         /// The name of the file that was run, such as `init.lua`. The
@@ -289,6 +292,7 @@ enum LuaConfigRunner {
             items: items,
             defaults: try properties(of: document["defaults"], path: "defaults"),
             bar: try properties(of: document["bar"], path: "bar"),
+            bars: ((document["bars"] as? [Any]) ?? []).map { (try? properties(of: $0, path: "bars")) ?? [] },
             warnings: warnings,
             entrypoint: entrypoint.lastPathComponent
         )
