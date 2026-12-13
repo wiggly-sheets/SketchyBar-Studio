@@ -23,7 +23,7 @@ struct LiveUpdateModePicker: View {
             if let reason = store.liveBarBlockedReason {
                 Text(reason)
                     .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Color.warningOrange)
                     .multilineTextAlignment(.trailing)
                     .frame(maxWidth: 260, alignment: .trailing)
             }

@@ -125,15 +125,15 @@ enum AppTheme: String, CaseIterable, Identifiable {
     private var lightPalette: (background: String, surface: String, accent: String, muted: String, string: String, number: String, variable: String) {
         switch self {
         case .nord:
-            return ("#eceff4", "#ffffff", "#5e81ac", "#4c566a", "#587539", "#96648f", "#9a6b00")
+            return ("#eceff4", "#ffffff", "#47678c", "#4c566a", "#587539", "#85527f", "#866000")
         case .dracula:
-            return ("#f8f8f2", "#ffffff", "#8250df", "#565670", "#777700", "#c05600", "#00707a")
+            return ("#f8f8f2", "#ffffff", "#8250df", "#565670", "#6d6d00", "#ad4e00", "#00707a")
         case .monokai:
-            return ("#faf8f0", "#ffffff", "#5e8a00", "#63604c", "#8a7a00", "#7a3fd1", "#00707a")
+            return ("#faf8f0", "#ffffff", "#4c7200", "#63604c", "#776800", "#7a3fd1", "#00707a")
         case .tokyoNight:
-            return ("#eef1f8", "#ffffff", "#345fbd", "#4a5470", "#3f7d1f", "#b35900", "#00707a")
+            return ("#eef1f8", "#ffffff", "#345fbd", "#4a5470", "#3a721c", "#a04e00", "#00707a")
         case .catppuccin:
-            return ("#eff1f5", "#ffffff", "#8839ef", "#5c5f77", "#2f7d32", "#b35900", "#00707a")
+            return ("#eff1f5", "#ffffff", "#8839ef", "#5c5f77", "#2f7d32", "#a04e00", "#00707a")
         }
     }
 }

@@ -214,7 +214,7 @@ struct BarRenderView: View {
                 ForEach(Array(state.warnings.enumerated()), id: \.offset) { _, warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Color.warningOrange)
                 }
             }
         }
