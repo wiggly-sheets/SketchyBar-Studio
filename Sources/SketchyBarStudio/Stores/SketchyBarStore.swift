@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import Foundation
 import SwiftUI
 
@@ -87,104 +88,96 @@ final class SketchyBarStore: ObservableObject {
             if liveUpdateMode == .never {
                 // The mode is off now, so a push that waits for the
                 // confirmation of the user is dropped.
-                liveBarDebouncer.cancel()
-                pendingLiveBarPush = nil
+                liveBarPushCoordinator.cancelScheduledPush()
             }
         }
     }
     /// The push that waits for the confirmation of the user.
-    @Published var pendingLiveBarPush: PendingLiveBarPush?
+    /// Forwarded to LiveBarPushCoordinator, which owns the push state.
+    var pendingLiveBarPush: PendingLiveBarPush? {
+        get { liveBarPushCoordinator.pendingLiveBarPush }
+        set { liveBarPushCoordinator.pendingLiveBarPush = newValue }
+    }
     /// The message about the live bar, shown under the pane of the preview.
-    @Published var liveBarMessage: String = ""
+    var liveBarMessage: String {
+        get { liveBarPushCoordinator.liveBarMessage }
+        set { liveBarPushCoordinator.liveBarMessage = newValue }
+    }
     /// True when a snapshot of the live bar is on disk, so the Restore can
     /// put the live bar back.
-    @Published var liveBarHasSnapshot: Bool = false
+    var liveBarHasSnapshot: Bool {
+        get { liveBarPushCoordinator.liveBarHasSnapshot }
+        set { liveBarPushCoordinator.liveBarHasSnapshot = newValue }
+    }
     /// True while a push or a restore of the live bar runs.
-    @Published var liveBarIsWorking = false
+    var liveBarIsWorking: Bool {
+        get { liveBarPushCoordinator.liveBarIsWorking }
+        set { liveBarPushCoordinator.liveBarIsWorking = newValue }
+    }
 
-    var sessions: [ConfigFile.ID: DocumentSession] = [:]
-    var valueIndex: [LuaEditableValue.ID: ValueLocation] = [:]
-    /// The loader lines the app added, keyed by the file they load. Undoing
-    /// the creation of that file takes the loader line with it.
-    var loaderLineRecords: [String: LoaderLineRecord] = [:]
-    /// The undo and redo steps of the edits the user made.
-    var undoStack = UndoStack()
-    /// Bumped whenever the undo stack changes, so the menu items follow it.
-    @Published var undoRevision = 0
-    @Published var stagedLoaderOrders: [String: [ConfigFile.ID]] = [:]
+    /// Owns the document sessions, the value index and the undo stack.
+    let draftSessions: DraftSessionController
+    /// Owns the staged loader orders and the loader line records.
+    let loaderOrderController = LoaderOrderController()
+    /// Owns the push state of the live bar.
+    let liveBarPushCoordinator: LiveBarPushCoordinator
+    /// Owns the scan cache, the disk signatures and the reload generation.
+    let configScanner = ConfigScanner()
+
+    /// The sessions of the open config. Forwarded to DraftSessionController.
+    var sessions: [ConfigFile.ID: DocumentSession] {
+        get { draftSessions.sessions }
+        set { draftSessions.sessions = newValue }
+    }
+    /// Where a value lives inside its file. Forwarded to DraftSessionController.
+    var valueIndex: [LuaEditableValue.ID: ValueLocation] {
+        get { draftSessions.valueIndex }
+        set { draftSessions.valueIndex = newValue }
+    }
+    /// The loader lines the app added. Forwarded to LoaderOrderController.
+    var loaderLineRecords: [String: LoaderLineRecord] {
+        get { loaderOrderController.loaderLineRecords }
+        set { loaderOrderController.loaderLineRecords = newValue }
+    }
+    /// Bumped whenever the undo stack changes. Forwarded to DraftSessionController.
+    var undoRevision: Int {
+        get { draftSessions.undoRevision }
+        set { draftSessions.undoRevision = newValue }
+    }
+    /// The staged loader orders. Forwarded to LoaderOrderController.
+    var stagedLoaderOrders: [String: [ConfigFile.ID]] {
+        get { loaderOrderController.stagedLoaderOrders }
+        set { loaderOrderController.stagedLoaderOrders = newValue }
+    }
     /// The files whose loader position differs from the saved loader order.
     var stagedChangedFileIDs: Set<ConfigFile.ID> {
-        var changed: Set<ConfigFile.ID> = []
-        for (key, staged) in stagedLoaderOrders {
-            let base = baseLoaderOrder(forKey: key)
-            for fileID in base where staged.firstIndex(of: fileID) != base.firstIndex(of: fileID) {
-                changed.insert(fileID)
-            }
-        }
-        return changed
+        loaderOrderController.stagedChangedFileIDs
     }
     /// Bumped whenever the staged loader order changes, so the sidebar can
-    /// rebuild its rows.
-    @Published var stagedOrderRevision = 0
-    /// Bumped whenever a raw source draft changes. The source views read it
-    /// so they re-evaluate their enablement after every source edit.
-    @Published var sourceDraftRevision = 0
-    /// Guards against an out-of-order background reload.
-    var reloadGeneration = 0
-    /// The last disk signature of a rendered source, with the time it was
-    /// read. The signature of a config that is not open is read from disk,
-    /// and the body of the preview asks for it on every pass.
-    var diskSignatureCache: [String: (signature: Int, date: Date)] = [:]
+    /// rebuild its rows. Forwarded to LoaderOrderController.
+    var stagedOrderRevision: Int {
+        get { loaderOrderController.stagedOrderRevision }
+        set { loaderOrderController.stagedOrderRevision = newValue }
+    }
+    /// Bumped whenever a raw source draft changes. Forwarded to
+    /// DraftSessionController.
+    var sourceDraftRevision: Int {
+        get { draftSessions.sourceDraftRevision }
+        set { draftSessions.sourceDraftRevision = newValue }
+    }
+    /// True while a restore of the live bar runs. Forwarded to
+    /// LiveBarPushCoordinator.
+    var liveBarRestoreIsRunning: Bool {
+        get { liveBarPushCoordinator.liveBarRestoreIsRunning }
+        set { liveBarPushCoordinator.liveBarRestoreIsRunning = newValue }
+    }
     /// Kept so the status message can report a config library that could
     /// not be read.
     var libraryErrorMessage: String?
-    /// The timer of the debounced push of the live bar.
-    let liveBarDebouncer: LiveBarDebouncer
-    /// True when the app pushed the live bar already in this session.
-    ///
-    /// The first push of a session asks the user first, so the user sees
-    /// what is about to change. A push that changed nothing does not
-    /// count, so the user is asked again.
-    var hasPushedLiveBar = false
-    /// The number of the pushes of the session.
-    ///
-    /// Every request gets a number, and the result of a push that is not
-    /// the newest one is dropped: a push that is slower than the next one
-    /// must not win over it.
-    var liveBarPushGeneration = 0
-    /// The number of the previews of the session.
-    ///
-    /// Every preview gets a number, and the preview of a request that is
-    /// not the newest one is dropped: the dialog must show the newest
-    /// values of the user.
-    var liveBarPreviewGeneration = 0
-    /// True while a push runs.
-    var liveBarPushIsRunning = false
-    /// True while a restore runs.
-    ///
-    /// A restore and a push write the same bar and the same snapshot file,
-    /// so they never run at the same time: a restore that overlaps a push
-    /// could delete the snapshot the push just recorded.
-    var liveBarRestoreIsRunning = false
-    /// The number of the restores of the session.
-    var liveBarRestoreGeneration = 0
-    /// The push that waits for the running push to end.
-    ///
-    /// A new request replaces the one that waits, so the newest values of
-    /// the user reach the live bar.
-    var queuedLiveBarPush: LiveBarPushRequest?
-    /// The values of the items of the last push.
-    ///
-    /// The next push only looks at the items whose values differ from
-    /// these, so a push does not ask the daemon about every item of the
-    /// config.
-    var liveBarKnownValues: [String: [String: String]] = [:]
-    /// The number of the invalidations of the known values.
-    ///
-    /// A push that started before a reload or a switch carries the cache of
-    /// the older state. Its result is dropped, so it cannot put the stale
-    /// values back into the cache.
-    var liveBarKnownEpoch = 0
+    /// Subscriptions that forward controller changes to the views that
+    /// observe this store.
+    private var controllerForwardingCancellables: Set<AnyCancellable> = []
+
     /// The defaults of the app, where the settings of the store are saved.
     private let defaults: UserDefaults
 
@@ -233,20 +226,23 @@ final class SketchyBarStore: ObservableObject {
     ) {
         self.configLibraryService = ConfigLibraryService(libraryURL: libraryURL)
         self.configSwitchService = ConfigSwitchService(liveSketchyBarConfigURL: liveSketchyBarConfigURL)
-        self.undoStack = undoStack ?? UndoStack()
+        self.draftSessions = DraftSessionController(undoStack: undoStack ?? UndoStack())
         self.defaults = defaults
         self.appTheme = Self.savedTheme(in: defaults)
         self.liveBarRunner = liveBarRunner
         self.liveBarSnapshotStore = liveBarSnapshotStore
-        self.liveBarDebouncer = LiveBarDebouncer(interval: liveBarDebounceInterval)
+        self.liveBarPushCoordinator = LiveBarPushCoordinator(
+            liveBarDebouncer: LiveBarDebouncer(interval: liveBarDebounceInterval),
+            liveBarRunner: liveBarRunner,
+            liveBarSnapshotStore: liveBarSnapshotStore)
         self.liveUpdateMode = LiveUpdateMode.saved(in: defaults)
-        self.liveBarHasSnapshot = liveBarSnapshotStore.exists
         if let initialConfigRoot {
             let config = ConfigWorkspace.make(name: initialConfigRoot.lastPathComponent, url: initialConfigRoot)
             configRoot = initialConfigRoot
             configs = [config]
             selectedConfigID = config.id
             newConfigPath = initialConfigRoot.path
+            attachControllers()
             reload()
             return
         }
@@ -284,6 +280,7 @@ final class SketchyBarStore: ObservableObject {
             } ?? "Loading config files...",
             kind: libraryError == nil ? .info : .error
         )
+        attachControllers()
         reloadAsync()
     }
 
@@ -322,28 +319,28 @@ final class SketchyBarStore: ObservableObject {
     }
 
     /// True when an edit can be undone.
-    var canUndo: Bool { undoStack.canUndo }
+    var canUndo: Bool { draftSessions.undoStack.canUndo }
 
     /// True when an undone edit can be done again.
-    var canRedo: Bool { undoStack.canRedo }
+    var canRedo: Bool { draftSessions.undoStack.canRedo }
 
     /// The name of the edit the Undo menu item undoes.
-    var undoTitle: String? { undoStack.undoTitle }
+    var undoTitle: String? { draftSessions.undoStack.undoTitle }
 
     /// The name of the edit the Redo menu item does again.
-    var redoTitle: String? { undoStack.redoTitle }
+    var redoTitle: String? { draftSessions.undoStack.redoTitle }
 
     /// Undoes the newest edit. The edit itself reports why it was refused.
     func undo() {
-        reportDeadStep(undoStack.undoEntries.last?.action)
-        guard undoStack.undo() else { return }
+        reportDeadStep(draftSessions.undoStack.undoEntries.last?.action)
+        guard draftSessions.undoStack.undo() else { return }
         undoRevision &+= 1
     }
 
     /// Does the newest undone edit again.
     func redo() {
-        reportDeadStep(undoStack.redoEntries.last?.action)
-        guard undoStack.redo() else { return }
+        reportDeadStep(draftSessions.undoStack.redoEntries.last?.action)
+        guard draftSessions.undoStack.redo() else { return }
         undoRevision &+= 1
     }
 
@@ -419,12 +416,12 @@ final class SketchyBarStore: ObservableObject {
     /// Reloads the config in the background so the window stays responsive
     /// while the files are read and scanned.
     func reloadAsync() {
-        reloadGeneration += 1
-        let generation = reloadGeneration
+        let generation = configScanner.bumpReloadGeneration()
         let rootURL = configRoot
         let configURLs = locator.configFiles(in: rootURL)
+        let scanner = configScanner
         Task.detached(priority: .userInitiated) { [weak self] in
-            let scanned = SketchyBarStore.scanConfig(rootURL: rootURL, configURLs: configURLs)
+            let scanned = scanner.scanConfig(rootURL: rootURL, configURLs: configURLs)
             await self?.applyIfCurrent(scanned, generation: generation)
         }
     }
@@ -465,14 +462,14 @@ final class SketchyBarStore: ObservableObject {
         barRenderSource = nil
         // The live bar belongs to the new config now, so the first push of
         // that config asks the user before it changes the bar.
-        hasPushedLiveBar = false
+        liveBarPushCoordinator.hasPushedLiveBar = false
         clearLiveBarKnownValues()
         defaults.set(id, forKey: "selectedConfigID")
         defaults.set(config.path, forKey: "configRoot")
         selectedFileID = nil
         sessions.removeAll()
         valueIndex.removeAll()
-        diskSignatureCache.removeAll()
+        configScanner.clearDiskSignatureCache()
         // Loader state belongs to the undo history, so it only goes with
         // the history: a switch that keeps the history keeps the staged
         // orders its undo steps still refer to.
@@ -484,16 +481,10 @@ final class SketchyBarStore: ObservableObject {
         // push goes too, and the generation bump makes the result of a
         // push that is still running stale, so its finish cannot start
         // the queued push of the old config.
-        liveBarDebouncer.cancel()
-        queuedLiveBarPush = nil
-        liveBarPushGeneration &+= 1
-        pendingLiveBarPush = nil
-        liveBarMessage = ""
-        liveBarPreviewGeneration &+= 1
-        liveBarRestoreGeneration &+= 1
+        liveBarPushCoordinator.resetForConfigSwitch()
         // The steps belong to the old root, so they go with its drafts.
         if !keepHistory {
-            undoStack.clear()
+            draftSessions.undoStack.clear()
             undoRevision &+= 1
         }
         reload()
@@ -550,7 +541,7 @@ final class SketchyBarStore: ObservableObject {
         guard let selectedConfig else { return }
         do {
             try configSwitchService.activate(config: selectedConfig)
-            hasPushedLiveBar = false
+            liveBarPushCoordinator.hasPushedLiveBar = false
             clearLiveBarKnownValues()
             setStatus("Activated \(selectedConfig.name) as ~/.config/sketchybar symlink.", kind: .success)
             applySketchyBarReload()
@@ -670,11 +661,11 @@ final class SketchyBarStore: ObservableObject {
             return draftsSignature()
         }
         let now = Date()
-        if let cached = diskSignatureCache[source.id], now.timeIntervalSince(cached.date) < 1 {
-            return cached.signature
+        if let cached = configScanner.cachedDiskSignature(for: source.id, now: now) {
+            return cached
         }
         let signature = diskSignature(for: source)
-        diskSignatureCache[source.id] = (signature, now)
+        configScanner.storeDiskSignature(signature, for: source.id, date: now)
         return signature
     }
 
@@ -690,15 +681,6 @@ final class SketchyBarStore: ObservableObject {
         }
         return hasher.finalize()
     }
-
-    /// The parsed form of every file the app has seen, keyed by path and the
-    /// modification date and size on disk.
-    ///
-    /// A save, an undo, an activation toggle and a profile restore all reload
-    /// the config. Re-reading and re-parsing every file for one changed file
-    /// is what made those actions slow on a large dotfiles repository, so an
-    /// unchanged file hands back the values the previous scan produced.
-    nonisolated static let scanCache = ConfigScanCache()
 
     /// Runs `sketchybar --reload` through the runner of the live bar, so
     /// the call shares its timeout, its SIGKILL escalation and its pipe
@@ -755,6 +737,25 @@ final class SketchyBarStore: ObservableObject {
     func saveConfigLibrary() {
         do { try configLibraryService.save(configs) }
         catch { setStatus("Config library save failed: \(error.localizedDescription)", kind: .error) }
+    }
+
+    /// Wires the controllers to this store and forwards their changes
+    /// to the views that observe the store. Called once per init path,
+    /// after every stored property has its value and before the first
+    /// reload, which already talks to the controllers.
+    private func attachControllers() {
+        draftSessions.store = self
+        loaderOrderController.store = self
+        liveBarPushCoordinator.store = self
+        draftSessions.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.objectWillChange.send() }
+        }.store(in: &controllerForwardingCancellables)
+        loaderOrderController.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.objectWillChange.send() }
+        }.store(in: &controllerForwardingCancellables)
+        liveBarPushCoordinator.objectWillChange.sink { [weak self] _ in
+            Task { @MainActor [weak self] in self?.objectWillChange.send() }
+        }.store(in: &controllerForwardingCancellables)
     }
 
     private static func savedTheme(in defaults: UserDefaults) -> AppTheme {
