@@ -391,6 +391,7 @@ final class StoreModel: ObservableObject {
             installCandidate = nil
             discardStaging()
             reloadRecords()
+            lastUninstalled = nil
 
             // Post-check: if required deps are still missing, show resolve sheet.
             let postCheck = await dependencyService.check(entry.dependencies)

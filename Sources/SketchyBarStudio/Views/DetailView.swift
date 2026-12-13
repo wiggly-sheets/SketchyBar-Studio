@@ -16,8 +16,11 @@ struct DetailView: View {
             statusBar
         }
         .background(store.appTheme.background.opacity(0.18))
-        .navigationTitle(store.selectedFile?.displayName ?? "SketchyBar Studio")
+        .navigationTitle(store.selectedFile?.url.lastPathComponent ?? "Editor")
         .noInitialTextFocus()
+        .onChange(of: store.detailPaneMode) { _, _ in
+            store.saveReviewRequested = false
+        }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -244,7 +247,7 @@ private struct EditableFileView: View {
                 }
             )
         }
-        .onChange(of: store.saveReviewRequested) { _, requested in
+        .onChange(of: store.saveReviewRequested, initial: true) { _, requested in
             guard requested else { return }
             store.saveReviewRequested = false
             openSaveReview()

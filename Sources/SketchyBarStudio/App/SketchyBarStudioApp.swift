@@ -50,6 +50,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
         !(store?.hasUnsavedChanges ?? false)
     }
+
+    /// Brings the main window back when the user clicks the dock icon
+    /// while the app is alive with drafts but no visible window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, _ hasVisibleWindows: Bool) -> Bool {
+        NSApp.activate(ignoringOtherApps: true)
+        NSApp.windows.first?.makeKeyAndOrderFront(nil)
+        return true
+    }
 }
 
 @main
@@ -66,27 +74,39 @@ struct SketchyBarStudioApp: App {
         }
         .commands {
             CommandGroup(replacing: .undoRedo) {
-                Button(store.undoTitle.map { "Undo \($0)" } ?? "Undo") {
+                let textUndoManager = focusedTextUndoManager()
+                let canUndo = textUndoManager.map { $0.canUndo } ?? store.canUndo
+                let canRedo = textUndoManager.map { $0.canRedo } ?? store.canRedo
+
+                Button(textUndoManager != nil ? "Undo" : (store.undoTitle.map { "Undo \($0)" } ?? "Undo")) {
                     performUndo()
                 }
                 .keyboardShortcut("z", modifiers: .command)
+                .disabled(!canUndo)
 
-                Button(store.redoTitle.map { "Redo \($0)" } ?? "Redo") {
+                Button(textUndoManager != nil ? "Redo" : (store.redoTitle.map { "Redo \($0)" } ?? "Redo")) {
                     performRedo()
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(!canRedo)
             }
 
             SidebarCommands()
+            InspectorCommands()
+
+            CommandGroup(after: .windowArrangement) {
+                Button("Show SketchyBar Studio") {
+                    NSApp.activate(ignoringOtherApps: true)
+                    NSApp.windows.first?.makeKeyAndOrderFront(nil)
+                }
+            }
 
             CommandMenu("Config") {
                 Button("Add Item…") {
                     store.showsAddItemWizard = true
                 }
 
-                Button(store.showModifiedOnly ? "Show All Values" : "Show Changed Only") {
-                    store.showModifiedOnly.toggle()
-                }
+                Toggle("Changed Only", isOn: $store.showModifiedOnly)
 
                 Divider()
 
@@ -99,6 +119,7 @@ struct SketchyBarStudioApp: App {
                     store.showsStore = true
                 }
                 .keyboardShortcut("o", modifiers: [.command, .shift])
+                .disabled(store.showsStore)
 
                 Divider()
 
@@ -113,6 +134,40 @@ struct SketchyBarStudioApp: App {
                 Button("Duplicates…") {
                     store.showsDuplicates = true
                 }
+
+                Divider()
+
+                Button("Save & Apply") {
+                    store.saveAllAndApply()
+                }
+                .disabled(store.unsavedFileCount == 0)
+
+                Button("Discard Changes") {
+                    store.discardSelectedChanges()
+                }
+                .disabled(!store.selectedHasUnsavedChanges)
+
+                Button("Reveal in Finder") {
+                    store.revealSelectedFile()
+                }
+                .disabled(store.selectedFile == nil)
+
+                Button("Open in Default Editor") {
+                    store.openSelectedFileExternally()
+                }
+                .disabled(store.selectedFile == nil)
+
+                Button("Clone Item…") {
+                    store.cloneFile = store.selectedFile
+                }
+                .disabled(store.selectedFile == nil)
+
+                Button("Reveal Selected Diagnostic in Finder") {
+                    if let url = store.selectedDiagnosticFileURL {
+                        NSWorkspace.shared.activateFileViewerSelecting([url])
+                    }
+                }
+                .disabled(store.selectedDiagnosticFileURL == nil)
 
                 Divider()
 
@@ -165,6 +220,7 @@ struct SketchyBarStudioApp: App {
             SettingsView(store: store)
                 .preferredColorScheme(.dark)
         }
+        .windowResizability(.contentSize)
     }
 
     /// The undo manager of the text editor that has focus, if any. While a
@@ -177,16 +233,16 @@ struct SketchyBarStudioApp: App {
     }
 
     private func performUndo() {
-        if let undoManager = focusedTextUndoManager(), undoManager.canUndo {
-            undoManager.undo()
+        if let undoManager = focusedTextUndoManager() {
+            if undoManager.canUndo { undoManager.undo() }
         } else {
             store.undo()
         }
     }
 
     private func performRedo() {
-        if let undoManager = focusedTextUndoManager(), undoManager.canRedo {
-            undoManager.redo()
+        if let undoManager = focusedTextUndoManager() {
+            if undoManager.canRedo { undoManager.redo() }
         } else {
             store.redo()
         }

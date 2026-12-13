@@ -20,6 +20,7 @@ struct StoreView: View {
             catalogue
             detail
         }
+        .navigationTitle("Store")
         .onAppear {
             model.reloadRecords()
             model.loadSelectedPreview()
@@ -117,7 +118,6 @@ struct StoreView: View {
 
                         if let entry = model.lastUninstalled {
                             Button("Undo") {
-                                model.lastUninstalled = nil
                                 Task { await model.install(entry) }
                             }
                             .disabled(model.isWorking)

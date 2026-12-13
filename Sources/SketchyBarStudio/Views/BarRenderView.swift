@@ -50,7 +50,20 @@ struct BarRenderView: View {
         .padding(16)
         .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
         .inspector(isPresented: $isInspectorPresented) {
-            inspector
+            Group {
+                inspector
+            }
+            .toolbar {
+                ToolbarItem(placement: .primaryAction) {
+                    Button {
+                        isInspectorPresented = false
+                    } label: {
+                        Label("Hide Inspector", systemImage: "sidebar.right")
+                    }
+                    .labelStyle(.iconOnly)
+                    .help("Hide the inspector (Control-Command-I)")
+                }
+            }
         }
         .task(id: requestKey) {
             // The render runs the Lua plan and paints the bitmap, and a

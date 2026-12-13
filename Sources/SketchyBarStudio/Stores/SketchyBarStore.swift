@@ -80,6 +80,12 @@ final class SketchyBarStore: ObservableObject {
     /// Set by the Save command. The detail view answers by opening the
     /// save review, so the keyboard save never skips the review.
     @Published var saveReviewRequested = false
+    /// Set by the Clone Item command (and the sidebar context menu) so the
+    /// clone sheet opens from either place.
+    @Published var cloneFile: ConfigFile?
+    /// The file URL of the last tapped diagnostic row, so the Config menu
+    /// can reveal it in Finder.
+    @Published var selectedDiagnosticFileURL: URL?
     /// The pane the detail view shows.
     @Published var detailPaneMode: DetailPaneMode = .defaultMode
     /// The config or the profile the preview pane renders. Nil is the

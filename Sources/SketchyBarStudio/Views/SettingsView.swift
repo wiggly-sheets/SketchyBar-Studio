@@ -133,7 +133,7 @@ private struct ConfigLibrarySettingsTab: View {
                         Button {
                             onChooseFolder(.currentConfig)
                         } label: {
-                            Label("Choose", systemImage: "folder")
+                            Label("Choose…", systemImage: "folder")
                         }
                     }
                 }
@@ -211,7 +211,7 @@ private struct ConfigLibrarySettingsTab: View {
                         Button {
                             onChooseFolder(.newConfig)
                         } label: {
-                            Label("Choose", systemImage: "folder")
+                            Label("Choose…", systemImage: "folder")
                         }
                     }
                 }
@@ -431,7 +431,8 @@ private struct ProfilesSettingsSection: View {
                 Text("No saved profiles yet.")
                     .foregroundStyle(.secondary)
             } else {
-                ForEach(store.profiles) { profile in
+                ScrollView {
+                    ForEach(store.profiles) { profile in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(profile.name)
@@ -450,8 +451,10 @@ private struct ProfilesSettingsSection: View {
                         }
                         .help("Restore profile")
                         .accessibilityLabel("Restore profile \(profile.name)")
+                        }
                     }
                 }
+                .frame(maxHeight: 200)
             }
         }
         .confirmationDialog(

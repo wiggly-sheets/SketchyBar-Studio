@@ -26,13 +26,16 @@ struct ContentView: View {
             ReachabilityView(rootURL: store.configRoot)
         }
         .sheet(isPresented: $store.showsDiagnostics) {
-            DiagnosticsView(rootURL: store.configRoot)
+            DiagnosticsView(rootURL: store.configRoot, store: store)
         }
         .sheet(isPresented: $store.showsDuplicates) {
             DuplicatesView(rootURL: store.configRoot)
         }
         .onChange(of: store.selectedFileID) { _, newValue in
             if newValue != nil { store.showsStore = false }
+        }
+        .onChange(of: store.showsStore) { _, _ in
+            store.saveReviewRequested = false
         }
         .onAppear {
             columnVisibility = columnVisibilityRaw == "detailOnly" ? .detailOnly : .all
@@ -46,6 +49,9 @@ struct ContentView: View {
         }
         .sheet(isPresented: $store.showsAddItemWizard) {
             AddItemWizard(store: store)
+        }
+        .sheet(item: $store.cloneFile) {
+            CloneItemView(store: store, file: $0)
         }
         .sheet(isPresented: $quickOpen.isPresented) {
             QuickOpenView(store: store)

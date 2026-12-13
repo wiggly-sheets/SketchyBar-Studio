@@ -16,15 +16,7 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             List(selection: $store.selectedFileID) {
                 if groups.isEmpty && store.missingFiles.isEmpty {
-                    if !store.searchText.isEmpty {
-                        ContentUnavailableView.search(text: store.searchText)
-                    } else if store.showModifiedOnly {
-                        ContentUnavailableView(
-                            "No Changed Files",
-                            systemImage: "line.3.horizontal.decrease.circle",
-                            description: Text("No file has unsaved changes.")
-                        )
-                    }
+                    listEmptyState
                 }
                 ForEach(groups) { group in
                     SidebarGroupSection(
@@ -43,37 +35,6 @@ struct SidebarView: View {
             .listStyle(.sidebar)
         }
         .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 380)
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Button {
-                    store.showsAddItemWizard = true
-                } label: {
-                    Label("Add Item", systemImage: "plus")
-                }
-                .help("Create a new bar item")
-
-                Button {
-                    store.showModifiedOnly.toggle()
-                } label: {
-                    Label("Changed Only", systemImage: "line.3.horizontal.decrease.circle")
-                        .labelStyle(.iconOnly)
-                }
-                .foregroundStyle(store.showModifiedOnly ? store.appTheme.accent : .primary)
-                .help(store.showModifiedOnly ? "Changed Only is on. Show all files" : "Show only changed files")
-                .accessibilityLabel(store.showModifiedOnly ? "Changed Only, on" : "Changed Only, off")
-
-                Button {
-                    store.showsStore.toggle()
-                } label: {
-                    Label(
-                        store.showsStore ? "Close Store" : "Store",
-                        systemImage: store.showsStore ? "xmark.circle" : "shippingbox"
-                    )
-                    .labelStyle(.iconOnly)
-                }
-                .help(store.showsStore ? "Close the store (⇧⌘O)" : "Open the store (⇧⌘O)")
-            }
-        }
         .sheet(item: $cloneFile) { file in
             CloneItemView(store: store, file: file)
         }
@@ -92,6 +53,39 @@ struct SidebarView: View {
         .onChange(of: expandedGroups) { _, newValue in
             expandedGroupStorage = newValue.sorted().joined(separator: "|")
         }
+    }
+
+    @ViewBuilder
+    private var listEmptyState: some View {
+        if !store.searchText.isEmpty {
+            ContentUnavailableView.search(text: store.searchText)
+        } else if store.showModifiedOnly {
+            ContentUnavailableView(
+                "No Changed Files",
+                systemImage: "line.3.horizontal.decrease.circle",
+                description: Text("No file has unsaved changes.")
+            )
+        } else {
+            ContentUnavailableView {
+                Label("No SketchyBar Config", systemImage: "folder")
+            } description: {
+                Text("Choose your SketchyBar config folder to get started.")
+            } actions: {
+                Button("Choose Folder…") {
+                    chooseConfigFolder()
+                }
+            }
+        }
+    }
+
+    private func chooseConfigFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = false
+        panel.prompt = "Choose"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        store.updateConfigRoot(url.path)
     }
 
     private func rebuildGroups() {
@@ -213,6 +207,11 @@ private struct SidebarFolderNodeView: View {
 
     @ViewBuilder
     private var rows: some View {
+        if depth >= 2 {
+            Label(folder.title, systemImage: "folder")
+                .foregroundStyle(.secondary)
+        }
+
         ForEach(folder.files) { file in
             ConfigFileRow(
                 file: file,

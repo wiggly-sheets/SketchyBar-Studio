@@ -6,6 +6,7 @@ import SwiftUI
 /// The view only reads. It never changes the config.
 struct DiagnosticsView: View {
     let rootURL: URL
+    @ObservedObject var store: SketchyBarStore
 
     @Environment(\.dismiss) private var dismiss
     @State private var diagnostics: [ConfigDiagnostic]?
@@ -118,12 +119,16 @@ struct DiagnosticsView: View {
             Spacer()
         }
         .contentShape(Rectangle())
-        .onTapGesture { reveal(diagnostic) }
+        .onTapGesture {
+            store.selectedDiagnosticFileURL = diagnostic.fileURL
+            reveal(diagnostic)
+        }
         .accessibilityLabel(accessibilityLabel(for: diagnostic))
         .help(helpText(for: diagnostic))
         .contextMenu {
-            Button("Reveal in Finder") { reveal(diagnostic) }
-                .disabled(diagnostic.fileURL == nil)
+            if diagnostic.fileURL != nil {
+                Button("Reveal in Finder") { reveal(diagnostic) }
+            }
         }
     }
 

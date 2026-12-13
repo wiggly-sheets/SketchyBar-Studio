@@ -122,7 +122,7 @@ struct SaveReviewView: View {
             Button("Save") {
                 onSave()
             }
-            .keyboardShortcut("s", modifiers: .command)
+            .keyboardShortcut(.defaultAction)
             .disabled(readError != nil)
             .liquidGlassButton(prominent: true)
         }
