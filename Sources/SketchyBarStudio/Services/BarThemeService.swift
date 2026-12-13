@@ -250,7 +250,11 @@ struct BarThemeService {
 
         var files: [URL] = []
         for case let url as URL in enumerator {
-            guard url.pathExtension.lowercased() == "lua" else { continue }
+            // Extension only, on purpose: reading the file here would
+            // also admit an extensionless Lua sketchybarrc as a
+            // theme-selection candidate, which this enumeration must
+            // not do.
+            guard LuaSourceDetection.isLuaExtension(at: url) else { continue }
             guard let relative = ConfigPath.relativePath(of: url, from: root) else { continue }
             guard let first = relative.split(separator: "/").first?.lowercased(),
                   first != "themes", first != "backups" else {

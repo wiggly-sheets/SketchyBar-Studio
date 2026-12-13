@@ -60,14 +60,16 @@ struct SketchyBarConfigLocator {
 
     func kind(for url: URL) -> ConfigFileKind? {
         let name = url.lastPathComponent.lowercased()
-        let ext = url.pathExtension.lowercased()
 
-        if ext == "lua" {
+        if LuaSourceDetection.isLuaExtension(at: url) {
             return .lua
         }
-        if ext == "sh" || ext == "bash" || ext == "zsh" {
+        if LuaSourceDetection.isShellExtension(at: url) {
             return .shell
         }
+        // A sketchybarrc keeps its own kind whatever its contents hold;
+        // whether it is Lua or shell is decided from its contents by
+        // the scanners, not here.
         if name == "sketchybarrc" || name == ".sketchybarrc" {
             return .sketchybarRC
         }

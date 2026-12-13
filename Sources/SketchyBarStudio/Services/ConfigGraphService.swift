@@ -6,18 +6,13 @@ import Foundation
 ///
 /// The service only reads files. It never writes, moves, or deletes.
 struct ConfigGraphService: Sendable {
-    /// The files SketchyBar loads on its own. Same list the activation
-    /// service uses, so both agree on what an entrypoint is.
-    static let entrypointNames = [
-        "init.lua",
-        "sketchybarrc",
-        ".sketchybarrc",
-        "init.sh",
-        "loader.sh"
-    ]
+    /// The files SketchyBar loads on its own. The canonical list lives
+    /// in Support (`ConfigEntrypoints`); this forwards it, so callers
+    /// that name the graph service keep working.
+    static let entrypointNames = ConfigEntrypoints.names
 
     /// The init file of a folder, in Lua or in shell.
-    static let folderInitNames = ["init.lua", "init.sh"]
+    static let folderInitNames = ConfigEntrypoints.folderInitNames
 
     /// A string literal in a Lua file.
     private static let luaLiteralPattern = #"\"(?:[^\"\\]|\\.)*\"|'(?:[^'\\]|\\.)*'"#
@@ -106,14 +101,12 @@ struct ConfigGraphService: Sendable {
     // MARK: - Entrypoints
 
     /// The entrypoint files of a config root that exist, in the priority
-    /// order of `entrypointNames`.
+    /// order of `ConfigEntrypoints.names`.
     ///
     /// The order is a priority list, not a display order: callers that show
     /// or scan the list sort it themselves.
     static func entrypoints(in rootURL: URL) -> [URL] {
-        entrypointNames
-            .map { rootURL.appendingPathComponent($0) }
-            .filter { FileManager.default.fileExists(atPath: $0.path) }
+        ConfigEntrypoints.existing(in: rootURL)
     }
 
     // MARK: - Loader lines

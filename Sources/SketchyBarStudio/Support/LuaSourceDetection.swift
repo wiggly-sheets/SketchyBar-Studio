@@ -16,6 +16,9 @@ enum LuaSourceDetection {
     private static let luaCallRegex = try? NSRegularExpression(
         pattern: #"\b(require|dofile|loadfile)\s*(\(|["'])"#
     )
+    /// The file extensions that name a shell script. A shell file is
+    /// never Lua, whatever its contents hold.
+    private static let shellExtensions: Set<String> = ["sh", "bash", "zsh"]
 
     /// True when the contents are a Lua script.
     ///
@@ -92,15 +95,34 @@ enum LuaSourceDetection {
         return ["and", "or", "not", "return", "then", "do", "else", "elseif"].contains(lastWord)
     }
 
+    /// True when the URL has a Lua file extension.
+    static func isLuaExtension(at url: URL) -> Bool {
+        url.pathExtension.lowercased() == "lua"
+    }
+
+    /// True when the URL has a shell file extension.
+    static func isShellExtension(at url: URL) -> Bool {
+        shellExtensions.contains(url.pathExtension.lowercased())
+    }
+
     /// True when the file at the given URL holds Lua code.
     ///
     /// A `.lua` file is Lua and a shell file is not; anything else,
     /// including `sketchybarrc`, is decided by its contents.
     static func isLuaFile(at url: URL, contents: String) -> Bool {
-        let ext = url.pathExtension.lowercased()
-        if ext == "lua" { return true }
-        if ext == "sh" || ext == "bash" || ext == "zsh" { return false }
+        if isLuaExtension(at: url) { return true }
+        if isShellExtension(at: url) { return false }
         return isLua(contents)
+    }
+
+    /// True when the file at the given URL is a shell script.
+    ///
+    /// A shell extension decides it. An extensionless file that is not
+    /// Lua is shell, which covers a shell `sketchybarrc`; any other
+    /// extension that is not Lua is neither Lua nor shell.
+    static func isShellFile(at url: URL, contents: String) -> Bool {
+        isShellExtension(at: url)
+            || (!isLuaFile(at: url, contents: contents) && url.pathExtension.lowercased().isEmpty)
     }
 
     private static func matches(_ regex: NSRegularExpression?, _ text: String) -> Bool {

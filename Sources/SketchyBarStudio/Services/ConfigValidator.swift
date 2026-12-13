@@ -42,10 +42,9 @@ struct ConfigValidator: Sendable {
         var aliases: [AliasDeclaration] = []
 
         for file in SketchyBarConfigLocator().configFiles(in: root) {
-            let ext = file.pathExtension.lowercased()
             let contents = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
             let isLua = LuaSourceDetection.isLuaFile(at: file, contents: contents)
-            let isShell = ext == "sh" || ext == "bash" || ext == "zsh" || (!isLua && ext.isEmpty)
+            let isShell = LuaSourceDetection.isShellFile(at: file, contents: contents)
 
             if isLua {
                 diagnostics.append(contentsOf: luaDiagnostics(file: file, root: root, aliases: &aliases))
