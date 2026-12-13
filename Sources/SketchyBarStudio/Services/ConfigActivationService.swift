@@ -320,7 +320,15 @@ struct ConfigActivationService {
                         newContents: item.lines.contents
                     ))
                 } catch {
-                    try? restore(changes, rootURL: rootURL)
+                    var report = RollbackReport()
+                    do {
+                        try restore(changes, rootURL: rootURL)
+                    } catch {
+                        report.record(error)
+                    }
+                    if !report.isEmpty {
+                        throw report.combinedError(original: error)
+                    }
                     throw error
                 }
             }
@@ -371,7 +379,15 @@ struct ConfigActivationService {
                 // one was written. Put the written entrypoints back before
                 // the error reaches the user, so no loader is left half
                 // toggled without an undo step.
-                try? restore(changes, rootURL: file.rootURL)
+                var report = RollbackReport()
+                do {
+                    try restore(changes, rootURL: file.rootURL)
+                } catch {
+                    report.record(error)
+                }
+                if !report.isEmpty {
+                    throw report.combinedError(original: error)
+                }
                 throw error
             }
         }

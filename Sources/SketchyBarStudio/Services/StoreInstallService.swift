@@ -371,8 +371,18 @@ struct StoreInstallService {
             try manifest.append(record, configRoot: root, configID: configID)
         } catch {
             // The profile is already on disk. A manifest that cannot be
-            // written must not leave an invisible profile behind.
-            try? fileManager.removeItem(at: profileURL)
+            // written must not leave an invisible profile behind, and a
+            // cleanup that fails is reported with the original error
+            // instead of replacing it silently.
+            var report = RollbackReport()
+            do {
+                try fileManager.removeItem(at: profileURL)
+            } catch {
+                report.record(error)
+            }
+            if !report.isEmpty {
+                throw report.combinedError(original: error)
+            }
             throw error
         }
         return StoreInstallOutcome(record: record, installedURL: profileURL, loader: nil)
@@ -400,16 +410,15 @@ struct StoreInstallService {
             }
 
             var removed: [URL] = []
-            if fileManager.fileExists(atPath: targetURL.path) {
-                var isDir: ObjCBool = false
-                fileManager.fileExists(atPath: targetURL.path, isDirectory: &isDir)
-                if isDir.boolValue {
+            if replacer.itemExists(at: targetURL) {
+                // A dangling symlink has no bytes to back up, and the
+                // backup copy would fail on its missing target. Removing
+                // the recorded path removes the link itself, so the
+                // uninstall still drops it.
+                if fileManager.fileExists(atPath: targetURL.path) {
                     _ = try backup.backup(fileURL: targetURL, rootURL: root)
-                    try fileManager.removeItem(at: targetURL)
-                } else {
-                    _ = try backup.backup(fileURL: targetURL, rootURL: root)
-                    try fileManager.removeItem(at: targetURL)
                 }
+                try fileManager.removeItem(at: targetURL)
                 removed.append(targetURL)
             }
             if let loaderPlan {

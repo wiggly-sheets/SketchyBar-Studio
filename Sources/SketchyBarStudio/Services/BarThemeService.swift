@@ -305,7 +305,12 @@ struct BarThemeService {
     /// `LuaSourceDetection.isLuaFile(at:contents:)` check decides here.
     /// An unreadable file stays a shell entrypoint, as before.
     private func shellEntrypoint() -> URL? {
-        let names = ["sketchybarrc", ".sketchybarrc"]
+        // Only the extensionless entrypoints count here, in canonical
+        // order, so a sketchybarrc still wins over a .sketchybarrc.
+        // init.lua is Lua by definition, and init.sh / loader.sh were
+        // never shell candidates of this service: deriving the two
+        // names from the canonical list keeps that exact selection.
+        let names = ConfigEntrypoints.names.filter { $0 == "sketchybarrc" || $0 == ".sketchybarrc" }
         return names
             .map { configRoot.appendingPathComponent($0) }
             .first { url in

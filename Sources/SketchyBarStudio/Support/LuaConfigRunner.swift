@@ -340,8 +340,7 @@ enum LuaConfigRunner {
     /// the canonical containment checks in ConfigPath, plus the equality
     /// cases those strict checks leave out.
     private static func isInsideRoot(_ path: String, root: URL) -> Bool {
-        let full = path.hasPrefix("/") ? path : root.path + "/" + path
-        let file = URL(fileURLWithPath: full)
+        let file = fileURL(of: path, in: root)
         return ConfigPath.isInside(file, root: root)
             || ConfigPath.isResolvedInside(file, root: root)
             || file.standardizedFileURL.path == root.standardizedFileURL.path
@@ -353,8 +352,13 @@ enum LuaConfigRunner {
     /// The run works in the config root, so a relative path of the config
     /// starts there.
     private static func absolutePath(of path: String, in root: URL) -> String {
-        let full = path.hasPrefix("/") ? path : root.path + "/" + path
-        return URL(fileURLWithPath: full).standardizedFileURL.path
+        fileURL(of: path, in: root).standardizedFileURL.path
+    }
+
+    /// The absolute file url of a path of the config: a relative path
+    /// starts in the config root, an absolute path stands as written.
+    private static func fileURL(of path: String, in root: URL) -> URL {
+        URL(fileURLWithPath: path.hasPrefix("/") ? path : root.path + "/" + path)
     }
 
     /// The properties of a JSON list. The shim writes key, type and value

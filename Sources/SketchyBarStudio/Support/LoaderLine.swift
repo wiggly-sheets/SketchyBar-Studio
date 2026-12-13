@@ -181,18 +181,13 @@ enum LoaderLine {
         // Everything else is not a name at all.
         guard let first = target.first, first.isLetter || first.isNumber || first == "_" else { return .external }
 
-        let roots = [
-            rootURL.standardizedFileURL.path,
-            rootURL.resolvingSymlinksInPath().standardizedFileURL.path
-        ]
-
         for relative in candidatePaths(for: target, isLua: isLua) {
             let url = rootURL.appendingPathComponent(relative)
             // A target with .. can leave the root (for example
             // items/../../outside.sh). Such a target is external per
             // the Resolution contract, whether or not a file sits there,
             // so it is neither followed nor reported missing.
-            guard isInsideRoot(url, roots: roots) else { return .external }
+            guard isInsideRoot(url, rootURL: rootURL) else { return .external }
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
                 continue
@@ -207,15 +202,15 @@ enum LoaderLine {
     /// folded and symlinks are resolved. Both spellings of the root are
     /// accepted, so a root reached through a symlink still contains its
     /// own files, while a symlink inside the root that points outside
-    /// does not.
-    private static func isInsideRoot(_ url: URL, roots: [String]) -> Bool {
-        func contains(_ path: String) -> Bool {
-            roots.contains { root in
-                path == root || path.hasPrefix(root.hasSuffix("/") ? root : root + "/")
-            }
-        }
-        guard contains(url.standardizedFileURL.path) else { return false }
-        return contains(url.resolvingSymlinksInPath().standardizedFileURL.path)
+    /// does not. The root itself counts, which the strict ConfigPath
+    /// checks leave out.
+    private static func isInsideRoot(_ url: URL, rootURL: URL) -> Bool {
+        let standardizedInside = ConfigPath.isInside(url, root: rootURL)
+            || url.standardizedFileURL.path == rootURL.standardizedFileURL.path
+            || url.standardizedFileURL.path == rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        guard standardizedInside else { return false }
+        return ConfigPath.isResolvedInside(url, root: rootURL)
+            || ConfigPath.resolvedURL(of: url).path == ConfigPath.resolvedURL(of: rootURL).path
     }
 
     /// The paths a target can point at, most likely first.

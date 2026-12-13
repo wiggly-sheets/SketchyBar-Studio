@@ -129,7 +129,7 @@ struct DocumentSession {
         let carriedDrafts = file.values.filter { $0.isMissingFromFile && $0.draftValue != $0.originalValue }
         for draft in carriedDrafts {
             guard let target = Self.exactIdentityTarget(for: draft, in: scanned.values, previousValues: file.values, taken: takenTargets)
-                ?? Self.uniqueTextTarget(for: draft, in: scanned.values, taken: takenTargets) else {
+                ?? Self.uniqueTextTarget(for: draft, in: scanned.values, previousValues: file.values, taken: takenTargets) else {
                 missingDrafts.append(draft)
                 continue
             }
@@ -158,6 +158,12 @@ struct DocumentSession {
     /// it is, but only when the number of values with that key path did not
     /// change: a new block with the same option shifts the ordinals, and
     /// the ordinals then say nothing about the identity of a value.
+    ///
+    /// A single value holding the text takes the draft only under the same
+    /// count guard, and only when its place or its stable key still agrees
+    /// with the draft's: a survivor shifted into both fields by a deletion
+    /// on the other side of it is not the drafted value, and the count
+    /// change is the only sign of that.
     private static func target(
         for draft: LuaEditableValue,
         in scanned: [LuaEditableValue],
@@ -166,12 +172,18 @@ struct DocumentSession {
     ) -> LuaEditableValue? {
         let candidates = scanned.filter { $0.keyPath == draft.keyPath }
         let sameText = candidates.filter { $0.originalValue == draft.originalValue && !taken.contains($0.id) }
-        if sameText.count == 1 { return sameText[0] }
-        guard sameText.count > 1 else { return nil }
-
-        let oldCount = previousValues.filter { $0.keyPath == draft.keyPath }.count
-        guard oldCount == candidates.count else { return nil }
-        return sameText.first { $0.stableKey == draft.stableKey }
+        guard !sameText.isEmpty else { return nil }
+        guard previousValues.filter({ $0.keyPath == draft.keyPath }).count == candidates.count else {
+            return nil
+        }
+        if sameText.count == 1 {
+            let only = sameText[0]
+            guard isAtSamePlace(only, as: draft) || hasSameStableKey(only, as: draft) else {
+                return nil
+            }
+            return only
+        }
+        return sameText.first { hasSameStableKey($0, as: draft) }
     }
 
     /// The scanned value at the exact place a draft came from: the same
@@ -209,18 +221,44 @@ struct DocumentSession {
     }
 
     /// The only scanned value still holding a carried draft's text under
-    /// its key path, when there is exactly one.
+    /// its key path, when there is exactly one, the count of values with
+    /// that key path did not change, and its place or stable key agrees
+    /// with the draft's. The count guard matters here too: deletions can
+    /// leave one survivor holding the text, and that survivor alone does
+    /// not prove it is the drafted value.
     private static func uniqueTextTarget(
         for draft: LuaEditableValue,
         in scanned: [LuaEditableValue],
+        previousValues: [LuaEditableValue],
         taken: Set<LuaEditableValue.ID>
     ) -> LuaEditableValue? {
-        let sameText = scanned.filter { candidate in
-            candidate.keyPath == draft.keyPath
-                && candidate.originalValue == draft.originalValue
+        let candidates = scanned.filter { $0.keyPath == draft.keyPath }
+        guard previousValues.filter({ $0.keyPath == draft.keyPath }).count == candidates.count else {
+            return nil
+        }
+        let sameText = candidates.filter { candidate in
+            candidate.originalValue == draft.originalValue
                 && !taken.contains(candidate.id)
         }
-        return sameText.count == 1 ? sameText[0] : nil
+        guard sameText.count == 1 else { return nil }
+        let only = sameText[0]
+        guard isAtSamePlace(only, as: draft) || hasSameStableKey(only, as: draft) else {
+            return nil
+        }
+        return only
+    }
+
+    /// True when a candidate sits at the place a draft came from: the same
+    /// file path, line and value start offset.
+    private static func isAtSamePlace(_ candidate: LuaEditableValue, as draft: LuaEditableValue) -> Bool {
+        candidate.fileURL.path == draft.fileURL.path
+            && candidate.lineNumber == draft.lineNumber
+            && candidate.valueStartOffset == draft.valueStartOffset
+    }
+
+    /// True when a candidate carries a draft's non-empty stable key.
+    private static func hasSameStableKey(_ candidate: LuaEditableValue, as draft: LuaEditableValue) -> Bool {
+        !draft.stableKey.isEmpty && candidate.stableKey == draft.stableKey
     }
 
     /// The values with duplicate ids made unique, keeping the first row

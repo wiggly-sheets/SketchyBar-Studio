@@ -48,14 +48,23 @@ struct DocumentSessionSaver {
         // The backup holds the bytes that are about to be overwritten, not
         // whatever another process may have written in the meantime.
         _ = try backupService.backup(fileURL: session.file.url, rootURL: session.file.rootURL, contents: session.savedContents)
+        // Mark saved from the text just written, not from a re-read: the
+        // write already landed, so a failing read must not turn a
+        // successful save into a reported failure.
+        let writtenContents: String
         if session.hasRawDraft, let draftContents = session.draftContents {
             try replacer.writeAtomicallyPreservingSymlinks(draftContents, to: session.file.url)
+            writtenContents = draftContents
         } else {
             switch session.file.kind {
-            case .lua: try luaScanner.save(values: session.file.values, to: session.file.url, rootURL: session.file.rootURL)
-            case .shell, .sketchybarRC: try shellScanner.save(values: session.file.values, to: session.file.url, rootURL: session.file.rootURL)
+            case .lua:
+                try luaScanner.save(values: session.file.values, to: session.file.url, rootURL: session.file.rootURL)
+                writtenContents = luaScanner.updatedContents(values: session.file.values, originalContents: session.savedContents)
+            case .shell, .sketchybarRC:
+                try shellScanner.save(values: session.file.values, to: session.file.url, rootURL: session.file.rootURL)
+                writtenContents = shellScanner.updatedContents(values: session.file.values, originalContents: session.savedContents)
             }
         }
-        session.markSaved(with: try String(contentsOf: session.file.url, encoding: .utf8))
+        session.markSaved(with: writtenContents)
     }
 }
