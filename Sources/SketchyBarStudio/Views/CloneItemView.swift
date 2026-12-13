@@ -39,15 +39,18 @@ struct CloneItemView: View {
 
             GlassActionBar {
                 Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Cancel the copy")
                     .liquidGlassButton()
                 Button("Clone Item") { clone() }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(!isValid)
                     .accessibilityLabel("Clone the item")
                     .liquidGlassButton(prominent: true)
             }
         }
         .frame(width: 640, height: 620)
+        .noInitialTextFocus()
         .onAppear { load() }
         .onChange(of: newName) { _, _ in refreshTargetExists() }
     }

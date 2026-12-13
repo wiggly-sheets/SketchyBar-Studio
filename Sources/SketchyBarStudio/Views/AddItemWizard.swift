@@ -48,15 +48,18 @@ struct AddItemWizard: View {
 
             GlassActionBar {
                 Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Cancel the new item")
                     .liquidGlassButton()
                 Button("Create Item") { create() }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(!isValid)
                     .accessibilityLabel("Create the item")
                     .liquidGlassButton(prominent: true)
             }
         }
-        .frame(width: 640, height: 720)
+        .frame(width: 640, height: 620)
+        .noInitialTextFocus()
         .onAppear {
             loaders = LoaderCandidates.candidates(in: store.configRoot)
             if loaderPath.isEmpty {

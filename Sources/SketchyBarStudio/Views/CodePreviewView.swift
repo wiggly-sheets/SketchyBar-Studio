@@ -20,7 +20,7 @@ struct CodePreviewView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
-            .padding(.horizontal, 14)
+            .padding(.horizontal, 20)
             .padding(.vertical, 10)
 
             Divider()
@@ -80,13 +80,14 @@ private struct CodeLineView: View {
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Text("\(number)")
-                .font(.system(.caption, design: .default))
+                .font(.system(.caption, design: .monospaced))
+                .monospacedDigit()
                 .foregroundStyle(.secondary)
                 .frame(width: 44, alignment: .trailing)
                 .padding(.top, 2)
 
             HighlightedCodeText(text: displayText, language: language, theme: theme)
-                .font(.system(.body, design: .default))
+                .font(.system(.body, design: .monospaced))
                 .lineSpacing(3)
                 .textSelection(.enabled)
                 .lineLimit(nil)

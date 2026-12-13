@@ -35,15 +35,18 @@ struct NewConfigView: View {
 
             GlassActionBar {
                 Button("Cancel") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
                     .accessibilityLabel("Cancel the new config")
                     .liquidGlassButton()
                 Button("Create Config") { create(overwrite: false) }
+                    .keyboardShortcut(.defaultAction)
                     .disabled(!isValid)
                     .accessibilityLabel("Create the config")
                     .liquidGlassButton(prominent: true)
             }
         }
-        .frame(width: 660, height: 700)
+        .frame(width: 660, height: 620)
+        .noInitialTextFocus()
         .onAppear {
             if folder.isEmpty {
                 folder = store.configRoot.deletingLastPathComponent().path

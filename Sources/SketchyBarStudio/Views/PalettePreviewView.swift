@@ -97,7 +97,7 @@ struct PalettePreviewView: View {
                     Spacer(minLength: 0)
 
                     Text("#" + palette.hex(for: role))
-                        .font(.system(size: 9, design: .monospaced))
+                        .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                 }
             }
@@ -117,10 +117,9 @@ struct PalettePreviewView: View {
                         )
 
                     Text(hex)
-                        .font(.system(size: 8, design: .monospaced))
+                        .font(.system(.caption2, design: .monospaced))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.6)
                 }
                 .frame(maxWidth: .infinity)
             }

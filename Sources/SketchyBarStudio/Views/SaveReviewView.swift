@@ -29,11 +29,6 @@ struct SaveReviewView: View {
             footer
         }
         .frame(width: 780, height: 560)
-        .background {
-            if #unavailable(macOS 26.0) {
-                theme.background.opacity(0.35)
-            }
-        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Review the changes to \(fileName)")
         .onAppear {
@@ -169,7 +164,7 @@ private struct DiffHunkView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("@@ -\(hunk.oldStart),\(hunk.oldCount) +\(hunk.newStart),\(hunk.newCount) @@")
-                .font(.system(size: 11, design: .monospaced))
+                .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(theme.muted)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 4)
@@ -239,7 +234,7 @@ private struct DiffLineView: View {
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .font(.system(size: 12, design: .monospaced))
+        .font(.system(.callout, design: .monospaced))
         .padding(.horizontal, 12)
         .padding(.vertical, 1)
         .background(background)
