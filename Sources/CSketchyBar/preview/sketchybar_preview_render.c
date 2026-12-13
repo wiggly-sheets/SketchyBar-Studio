@@ -161,10 +161,10 @@ static void preview_sort_items(struct preview_item* items, uint32_t count) {
 /* The image of the bar. It is the frame of the bar, so the margins of the
    bar stay empty as they are on the screen, and a bar on the left or on
    the right of the display has the shape of that bar. */
-static CGImageRef preview_compose(void) {
-  if (g_bar_manager.bar_count == 0) return NULL;
+static CGImageRef preview_compose_at(uint32_t index) {
+  if (index >= g_bar_manager.bar_count) return NULL;
 
-  struct bar* bar = g_bar_manager.bars[0];
+  struct bar* bar = g_bar_manager.bars[index];
 
   CGSize size = bar->window.frame.size;
   CGContextRef target = context_create(size, PREVIEW_DISPLAY_SCALE);
@@ -184,6 +184,11 @@ static CGImageRef preview_compose(void) {
   for (uint32_t i = 0; i < count; i++) {
     struct bar_item* item = g_bar_manager.bar_items[i];
     if (item->num_windows < 1 || !item->windows[0]) continue;
+    /* An item tied to other displays is not drawn into this bar. An
+       item with no association draws everywhere, clipped by the
+       bitmap bounds, which separates the bars on one display. */
+    if (item->associated_bar != 0 && bar->adid > 0 && bar->adid <= 32
+        && !(item->associated_bar & (1u << (bar->adid - 1)))) continue;
 
     items[drawn].item = item;
     items[drawn].depth = preview_window_depth(item->windows[0]);
@@ -224,7 +229,20 @@ CGImageRef sb_preview_render(sb_preview_t* preview) {
   if (!preview) return NULL;
 
   preview_layout();
-  return preview_compose();
+  return preview_compose_at(0);
+}
+
+uint32_t sb_preview_bar_count(sb_preview_t* preview) {
+  if (!preview) return 0;
+  if (g_bar_manager.bar_count == 0) preview_layout();
+  return g_bar_manager.bar_count;
+}
+
+CGImageRef sb_preview_render_bar(sb_preview_t* preview, uint32_t index) {
+  if (!preview) return NULL;
+
+  preview_layout();
+  return preview_compose_at(index);
 }
 
 void sb_preview_release_image(CGImageRef image) {
@@ -257,7 +275,8 @@ int sb_preview_item_rect(sb_preview_t* preview, const char* alias, CGRect* outRe
   return SB_OK;
 }
 
-int sb_preview_bar_frame(sb_preview_t* preview, CGRect* outFrame) {
+int sb_preview_bar_frame_at(sb_preview_t* preview, uint32_t index,
+                                      CGRect* outFrame) {
   if (!preview || !outFrame) return SB_ERR_INVALID_ARGUMENT;
 
   if (g_bar_manager.bar_count == 0) {
@@ -266,15 +285,19 @@ int sb_preview_bar_frame(sb_preview_t* preview, CGRect* outFrame) {
     preview_layout();
   }
 
-  if (g_bar_manager.bar_count == 0) return SB_ERR_ITEM_NOT_FOUND;
+  if (index >= g_bar_manager.bar_count) return SB_ERR_ITEM_NOT_FOUND;
 
   /* The frame of the window of the bar, in points. It is in the same
      coordinate system as the rectangle of an item, so the rectangle of an
      item lies inside it. */
-  struct bar* bar = g_bar_manager.bars[0];
+  struct bar* bar = g_bar_manager.bars[index];
   *outFrame = CGRectMake(bar->window.origin.x,
                          bar->window.origin.y,
                          bar->window.frame.size.width,
                          bar->window.frame.size.height);
   return SB_OK;
+}
+
+int sb_preview_bar_frame(sb_preview_t* preview, CGRect* outFrame) {
+  return sb_preview_bar_frame_at(preview, 0, outFrame);
 }

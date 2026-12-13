@@ -180,6 +180,28 @@ enum SketchyBarPreviewC {
         return frame
     }
 
+    /// The number of bars the preview currently has. A config with a
+    /// top bar and a bottom bar creates two.
+    static func barCount(_ handle: OpaquePointer?) -> Int {
+        guard let handle else { return 0 }
+        return Int(sb_preview_bar_count(handle))
+    }
+
+    /// The image of one bar, by index in creation order.
+    static func renderBar(_ handle: OpaquePointer?, at index: Int) -> CGImage? {
+        guard let handle, index >= 0 else { return nil }
+        return sb_preview_render_bar(handle, UInt32(index))?.takeRetainedValue()
+    }
+
+    /// The frame of one bar, by index.
+    static func barFrame(_ handle: OpaquePointer?, at index: Int) -> CGRect? {
+        guard let handle, index >= 0 else { return nil }
+        var frame = CGRect.zero
+        let code = sb_preview_bar_frame_at(handle, UInt32(index), &frame)
+        guard code == Code.ok else { return nil }
+        return frame
+    }
+
     /// The messages the vendored code produced, one per line. The pointer
     /// belongs to the preview and must not be freed.
     static func messages(_ handle: OpaquePointer?) -> String {

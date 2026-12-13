@@ -140,60 +140,79 @@ struct BarRenderView: View {
         }
     }
 
+    /// True when the pane must scroll vertically: several bars stacked,
+    /// or one tall vertical bar.
+    private var paneNeedsVerticalScroll: Bool {
+        state.bars.count > 1 || (state.barFrame.map { $0.height > $0.width } ?? false)
+    }
+
     private var imagePane: some View {
         GeometryReader { proxy in
-            ScrollView(Self.scrollAxis) {
+            ScrollView(paneNeedsVerticalScroll ? Axis.Set([.vertical, .horizontal]) : Self.scrollAxis) {
                 imageView(in: proxy.size)
                     .frame(minWidth: proxy.size.width, maxHeight: .infinity, alignment: .center)
             }
         }
-        .frame(height: 120)
+        .frame(height: paneNeedsVerticalScroll ? 320 : 120)
         .background(theme.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
     }
 
     @ViewBuilder
     private func imageView(in paneSize: CGSize) -> some View {
-        if let image = state.image {
-            let layout = BarRenderLayout(imageSize: state.pixelSize,
-                                         paneSize: paneSize,
-                                         isOneToOne: isOneToOne)
-            ZStack(alignment: .topLeading) {
-                Image(decorative: image, scale: 1, orientation: .up)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: layout.drawnSize.width, height: layout.drawnSize.height)
-
-                if store.isBarSourceOpen(store.effectiveBarRenderSource), let frame = state.barFrame {
-                    SimulationOverlay(store: store,
-                                      theme: theme,
-                                      layout: layout,
-                                      barWidth: frame.width,
-                                      barRects: state.barRelativeRects,
-                                      origins: state.itemOrigins,
-                                      selectedAlias: $store.simSelectedAlias,
-                                      onOpen: openInEditor)
+        if state.bars.count > 1 {
+            // A config with a top bar and a bottom bar renders both, one
+            // over the other, each at its true size.
+            VStack(alignment: .leading, spacing: 12) {
+                ForEach(Array(state.bars.enumerated()), id: \.offset) { _, bar in
+                    barSection(bar, paneSize: paneSize)
                 }
             }
-            .frame(width: layout.drawnSize.width, height: layout.drawnSize.height, alignment: .topLeading)
-            .coordinateSpace(name: SimulationCoordinateSpace.name)
-            .contentShape(Rectangle())
-            .focusable()
-            .focused($isBarFocused)
-            .onMoveCommand(perform: moveSelected)
-            .onExitCommand {
-                selectedAlias = nil
-                isBarFocused = false
-            }
-            .dropDestination(for: String.self) { droppedAliases, location in
-                drop(droppedAliases, at: location, layout: layout, barWidth: frameWidth)
-            }
-            .dropDestination(for: URL.self) { droppedURLs, location in
-                drop(droppedURLs.map(\.path), at: location, layout: layout, barWidth: frameWidth)
-            }
+        } else if let bar = state.bars.first {
+            barSection(bar, paneSize: paneSize)
         } else {
             Text(state.isRendering ? "Rendering the bar..." : "No bar to show yet.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func barSection(_ bar: RenderedBar, paneSize: CGSize) -> some View {
+        let layout = BarRenderLayout(imageSize: bar.pixelSize,
+                                     paneSize: paneSize,
+                                     isOneToOne: isOneToOne)
+        ZStack(alignment: .topLeading) {
+            Image(decorative: bar.image, scale: 1, orientation: .up)
+                .resizable()
+                .interpolation(.high)
+                .frame(width: layout.drawnSize.width, height: layout.drawnSize.height)
+
+            if store.isBarSourceOpen(store.effectiveBarRenderSource), let frame = bar.frame {
+                SimulationOverlay(store: store,
+                                  theme: theme,
+                                  layout: layout,
+                                  barWidth: frame.width,
+                                  barRects: bar.relativeRects,
+                                  origins: state.itemOrigins,
+                                  selectedAlias: $store.simSelectedAlias,
+                                  onOpen: openInEditor)
+            }
+        }
+        .frame(width: layout.drawnSize.width, height: layout.drawnSize.height, alignment: .topLeading)
+        .coordinateSpace(name: SimulationCoordinateSpace.name)
+        .contentShape(Rectangle())
+        .focusable()
+        .focused($isBarFocused)
+        .onMoveCommand(perform: moveSelected)
+        .onExitCommand {
+            selectedAlias = nil
+            isBarFocused = false
+        }
+        .dropDestination(for: String.self) { droppedAliases, location in
+            drop(droppedAliases, at: location, layout: layout, barWidth: bar.frame?.width ?? frameWidth)
+        }
+        .dropDestination(for: URL.self) { droppedURLs, location in
+            drop(droppedURLs.map(\.path), at: location, layout: layout, barWidth: bar.frame?.width ?? frameWidth)
         }
     }
 

@@ -3,6 +3,7 @@
 
 #include <CoreGraphics/CoreGraphics.h>
 #include <stddef.h>
+#include <stdint.h>
 
 /* The target builds with -fvisibility=hidden (makefile:1), so the exports
    need an explicit default visibility. */
@@ -140,6 +141,22 @@ SB_API int  sb_preview_set_notch(sb_preview_t* preview, int hasNotch);
    The image is NULL when the preview has no bar, or when the bitmap could
    not be created. */
 SB_API CGImageRef sb_preview_render(sb_preview_t* preview);
+
+/* The number of bars the preview currently has. A config can create
+   more than one bar (for example a top bar and a bottom bar); the
+   image of `sb_preview_render` is the first of them. */
+SB_API uint32_t sb_preview_bar_count(sb_preview_t* preview);
+
+/* The image of one bar, by index in creation order. The image is the
+   frame of that bar, drawn the same way as `sb_preview_render` draws
+   the first one. NULL when the index is out of range. */
+SB_API CGImageRef sb_preview_render_bar(sb_preview_t* preview, uint32_t index);
+
+/* The frame of one bar, by index, in the same coordinate system as
+   `sb_preview_bar_frame`. `SB_ERR_ITEM_NOT_FOUND` when the index is
+   out of range. */
+SB_API int sb_preview_bar_frame_at(sb_preview_t* preview, uint32_t index,
+                                   CGRect* outFrame);
 
 /* Releases an image that sb_preview_render returned. Passing NULL is a
    no-op. */

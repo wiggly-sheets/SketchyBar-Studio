@@ -18,6 +18,10 @@ final class BarRenderState: ObservableObject {
     @Published private(set) var barRelativeRects: [String: CGRect] = [:]
     /// The frame of the bar, in the points of the display.
     @Published private(set) var barFrame: CGRect?
+    /// Every bar of the config, in creation order. The pane stacks them
+    /// when a config has more than one; the single-bar properties above
+    /// mirror the first entry.
+    @Published private(set) var bars: [RenderedBar] = []
     /// The file that declared each item of the bar.
     @Published private(set) var itemOrigins: [String: BarRenderOrigin] = [:]
     /// True when at least one item of the bar has a script.
@@ -49,6 +53,7 @@ final class BarRenderState: ObservableObject {
             warnings = result.warnings
             barRelativeRects = result.barRelativeRects
             barFrame = result.barFrame
+            bars = result.bars
             itemOrigins = result.itemOrigins
             hasScripts = result.hasScripts
             liveValuesRevision = result.liveValuesRevision

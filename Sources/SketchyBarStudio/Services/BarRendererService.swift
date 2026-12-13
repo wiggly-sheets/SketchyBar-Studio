@@ -102,6 +102,16 @@ struct BarRenderRequest: Sendable {
     }
 }
 
+/// One bar of a rendered config.
+struct RenderedBar: @unchecked Sendable {
+    let image: CGImage
+    let pixelSize: CGSize
+    let frame: CGRect?
+    /// The rects of the items of this bar, relative to it. Items of the
+    /// other bars are absent.
+    let relativeRects: [String: CGRect]
+}
+
 /// The result of one render.
 ///
 /// The image of the result is immutable, so the result can cross the
@@ -143,6 +153,10 @@ struct BarRenderResult: @unchecked Sendable {
     let liveValuesRevision: Int
     /// The problems of the config and of the vendored code.
     let warnings: [String]
+    /// Every bar of the config, in creation order. A config with a top
+    /// bar and a bottom bar renders both, stacked in the pane. The first
+    /// entry is the bar `image` and `barFrame` describe.
+    let bars: [RenderedBar]
 }
 
 /// Why a render did not produce an image.
@@ -289,6 +303,29 @@ actor BarRendererService {
                 barRects[item.alias] = Self.barRelative(rect, in: frame)
             }
 
+            var bars: [RenderedBar] = [
+                RenderedBar(image: image,
+                            pixelSize: CGSize(width: image.width, height: image.height),
+                            frame: frame,
+                            relativeRects: barRects)
+            ]
+            for index in 1..<SketchyBarPreviewC.barCount(handle) {
+                guard let barImage = SketchyBarPreviewC.renderBar(handle, at: index) else { continue }
+                let barFrame = SketchyBarPreviewC.barFrame(handle, at: index)
+                var own: [String: CGRect] = [:]
+                if let barFrame {
+                    for (alias, rect) in rects where rect.intersects(barFrame) {
+                        own[alias] = Self.barRelative(rect, in: barFrame)
+                    }
+                }
+                bars.append(RenderedBar(
+                    image: barImage,
+                    pixelSize: CGSize(width: barImage.width, height: barImage.height),
+                    frame: barFrame,
+                    relativeRects: own
+                ))
+            }
+
             livePlan = plan
             liveDisplay = (request.displayWidthPoints, request.displayHeightPoints)
             startLiveValuesTimer()
@@ -302,7 +339,8 @@ actor BarRendererService {
                 itemOrigins: origins,
                 hasScripts: !scripts.isEmpty,
                 liveValuesRevision: liveValuesRevision,
-                warnings: warnings
+                warnings: warnings,
+                bars: bars
             )
         }
     }
@@ -430,8 +468,10 @@ struct BarRenderLayout {
     /// into the points of the bar, so the bar is drawn at its true size.
     var scaleFactor: CGFloat {
         guard !isOneToOne else { return 1 / Self.bitmapScale }
-        guard imageSize.width > 0, paneSize.width > 0 else { return 1 }
-        return paneSize.width / imageSize.width
+        guard imageSize.width > 0, imageSize.height > 0, paneSize.width > 0, paneSize.height > 0 else { return 1 }
+        // Fit inside the pane on both axes: a wide bar is bound by the
+        // width, a tall vertical bar by the height.
+        return min(paneSize.width / imageSize.width, paneSize.height / imageSize.height)
     }
 
     /// The size the image is drawn at, in points.
