@@ -96,7 +96,12 @@ struct StoreManifestStore {
         let encoder = JSONEncoder()
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try encoder.encode(manifest).write(to: url, options: .atomic)
+        // Through SafeFileReplacer like every other save in the app, so a
+        // symlinked manifest keeps its link. No config backup: the manifest
+        // lives in Application Support, outside any config root, and the
+        // atomic write leaves the previous manifest intact on failure.
+        try SafeFileReplacer(fileManager: fileManager, appSupportRoot: appSupportRoot)
+            .writeAtomicallyPreservingSymlinks(encoder.encode(manifest), to: url)
     }
 
     func append(_ record: StoreInstallRecord, configRoot: URL, configID: String) throws {
@@ -271,9 +276,9 @@ struct StoreInstallService {
                 }
             }
         } catch {
-            let failures = rollbackPluginWrites(written, absentDirectories: absentDirectories)
-            if !failures.isEmpty {
-                throw rollbackIncompleteError(original: error, failures: failures)
+            let report = rollbackPluginWrites(written, absentDirectories: absentDirectories)
+            if !report.isEmpty {
+                throw report.combinedError(original: error)
             }
             throw error
         }
@@ -304,18 +309,18 @@ struct StoreInstallService {
             // cannot see, so all of it is put back before the error escapes.
             // If the loader rollback also fails, surface both failures
             // instead of hiding the leftover loader line.
-            var rollbackFailures: [Error] = []
+            var report = RollbackReport()
             do {
                 try rollbackLoader(loader, root: root)
             } catch {
-                rollbackFailures.append(error)
+                report.record(error)
             }
-            rollbackFailures.append(contentsOf: rollbackPluginWrites(written, absentDirectories: absentDirectories))
-            // Sibling: ConfigActivationService.restore (phase-2 catch) - same rollbackIncomplete contract, different domain (plugin/loader writes vs entrypoint restore).
-            // ActivationUpdateError is owned by ConfigActivationService.swift;
-            // it is the fitting type, so it stays.
-            if !rollbackFailures.isEmpty {
-                throw rollbackIncompleteError(original: error, failures: rollbackFailures)
+            report.append(rollbackPluginWrites(written, absentDirectories: absentDirectories))
+            // Same RollbackReport / rollbackIncomplete contract as
+            // ConfigActivationService.restore (see RollbackReport): the
+            // original error first, then every rollback failure in order.
+            if !report.isEmpty {
+                throw report.combinedError(original: error)
             }
             throw error
         }
@@ -472,7 +477,10 @@ struct StoreInstallService {
         }
 
         let entrypointIsLua = LuaSourceDetection.isLua(text)
-        let fileIsLua = (fileName as NSString).pathExtension.lowercased() == "lua"
+        // Extension decides for .lua/.sh plugin files (the only cases that
+        // reach here: other extensions returned `manual` above), so no
+        // plugin bytes are read for this check.
+        let fileIsLua = LuaSourceDetection.isLuaFile(at: URL(fileURLWithPath: fileName), contents: "")
         guard entrypointIsLua == fileIsLua else {
             return .manual(
                 line: line,
@@ -500,9 +508,7 @@ struct StoreInstallService {
     }
 
     private func entrypoint(in root: URL) -> URL? {
-        ConfigGraphService.entrypointNames
-            .map { root.appendingPathComponent($0) }
-            .first { fileManager.fileExists(atPath: $0.path) }
+        ConfigEntrypoints.existing(in: root).first
     }
 
     private struct PluginFileWrite {
@@ -648,22 +654,13 @@ struct StoreInstallService {
         return result.sorted { $0.pathComponents.count > $1.pathComponents.count }
     }
 
-    /// ActivationUpdateError is owned by ConfigActivationService.swift, not
-    /// this file. It is still the fitting type for a rollback that could
-    /// not be fully applied, so this file keeps using it.
-    private func rollbackIncompleteError(original: Error, failures: [Error]) -> Error {
-        ActivationUpdateError.rollbackIncomplete(
-            "\(original.localizedDescription); rollback: \(failures.map(\.localizedDescription).joined(separator: "; "))"
-        )
-    }
-
     /// Puts every file written by one install call back: overwritten files
     /// get their original bytes back, created files are removed (through a
     /// symlink, its target is removed so the link itself survives).
     /// Returns every failure instead of discarding it, so the caller can
     /// surface an incomplete rollback in the thrown error.
-    private func rollbackPluginWrites(_ written: [WrittenPluginFile], absentDirectories: [URL]) -> [Error] {
-        var failures: [Error] = []
+    private func rollbackPluginWrites(_ written: [WrittenPluginFile], absentDirectories: [URL]) -> RollbackReport {
+        var report = RollbackReport()
         for file in written.reversed() {
             if file.wasDirectory { continue }
             if file.replacedExistingFile {
@@ -671,17 +668,17 @@ struct StoreInstallService {
                     do {
                         try replacer.writeAtomicallyPreservingSymlinks(originalContents, to: file.destination)
                     } catch {
-                        failures.append(error)
+                        report.record(error)
                     }
                 } else if let backupURL = file.backupURL {
                     do {
                         let data = try Data(contentsOf: backupURL)
                         try replacer.writeAtomicallyPreservingSymlinks(data, to: file.destination)
                     } catch {
-                        failures.append(error)
+                        report.record(error)
                     }
                 } else {
-                    failures.append(NSError(domain: "StoreInstallService.rollback", code: 1, userInfo: [NSLocalizedDescriptionKey: "no original contents or backup to restore \(file.destination.path)"]))
+                    report.record(NSError(domain: "StoreInstallService.rollback", code: 1, userInfo: [NSLocalizedDescriptionKey: "no original contents or backup to restore \(file.destination.path)"]))
                 }
                 // The atomic restore lands with default permissions, the
                 // same loss the success path repairs: put the pre-install
@@ -690,7 +687,7 @@ struct StoreInstallService {
                     do {
                         try fileManager.setAttributes([.posixPermissions: existingPermissions], ofItemAtPath: file.resolvedTarget.path)
                     } catch {
-                        failures.append(error)
+                        report.record(error)
                     }
                 }
             } else if replacer.itemExists(at: file.resolvedTarget) {
@@ -699,7 +696,7 @@ struct StoreInstallService {
                 do {
                     try fileManager.removeItem(at: file.resolvedTarget)
                 } catch {
-                    failures.append(error)
+                    report.record(error)
                 }
             }
         }
@@ -708,10 +705,10 @@ struct StoreInstallService {
             do {
                 try fileManager.removeItem(at: directory)
             } catch {
-                failures.append(error)
+                report.record(error)
             }
         }
-        return failures
+        return report
     }
 
     static func pluginFileName(from path: String) -> String? {

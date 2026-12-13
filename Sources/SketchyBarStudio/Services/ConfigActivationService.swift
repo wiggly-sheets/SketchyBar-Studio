@@ -25,6 +25,38 @@ enum ActivationUpdateError: LocalizedError {
     }
 }
 
+/// Failures collected while undoing a change, formatted once for both
+/// throwing rollback paths: entrypoint restore here and store install.
+/// Both throw `ActivationUpdateError.rollbackIncomplete` with the original
+/// error first, then `; rollback: ` and every failure in order.
+///
+/// New-config creation in `SketchyBarStore+ItemCreation` stays separate:
+/// it does not throw, it reports through a status message, so it has no
+/// error to combine.
+struct RollbackReport {
+    private(set) var failures: [String] = []
+
+    var isEmpty: Bool { failures.isEmpty }
+
+    mutating func record(_ error: Error) {
+        failures.append(error.localizedDescription)
+    }
+
+    mutating func record(label: String, error: Error) {
+        failures.append("\(label): \(error.localizedDescription)")
+    }
+
+    mutating func append(_ other: RollbackReport) {
+        failures.append(contentsOf: other.failures)
+    }
+
+    func combinedError(original: Error) -> Error {
+        ActivationUpdateError.rollbackIncomplete(
+            "\(original.localizedDescription); rollback: \(failures.joined(separator: "; "))"
+        )
+    }
+}
+
 /// The content of an entrypoint before and after an activation change.
 struct ActivationChange {
     let entrypointURL: URL
@@ -446,7 +478,7 @@ struct ConfigActivationService {
             // before the restore. No backup is taken here: the phase 2
             // backup already holds that content, and backing up again
             // would overwrite it with the restored text.
-            var rollbackFailures: [String] = []
+            var report = RollbackReport()
             for change in written.reversed() {
                 do {
                     let current = try readTextWithMark(change.entrypointURL)
@@ -458,20 +490,17 @@ struct ConfigActivationService {
                         to: change.entrypointURL
                     )
                 } catch {
-                    rollbackFailures.append("\(change.entrypointURL.lastPathComponent): \(error.localizedDescription)")
+                    report.record(label: change.entrypointURL.lastPathComponent, error: error)
                 }
             }
             // This restore throws: the original error plus the rollback
-            // detail travels in `rollbackIncomplete`, so a part-applied
-            // restore is never silent. Other rollback paths report
-            // differently by contract: new-config creation in the store
-            // is non-throwing and appends rollback failures to its
-            // status message, and StoreInstallService keeps its own
-            // rollback handling.
-            if !rollbackFailures.isEmpty {
-                throw ActivationUpdateError.rollbackIncomplete(
-                    "\(error.localizedDescription); rollback: \(rollbackFailures.joined(separator: "; "))"
-                )
+            // detail travels in `rollbackIncomplete` (via `RollbackReport`,
+            // shared with store install), so a part-applied restore is
+            // never silent. New-config creation in the store reports
+            // differently by contract: it is non-throwing and appends
+            // rollback failures to its status message.
+            if !report.isEmpty {
+                throw report.combinedError(original: error)
             }
             throw error
         }
