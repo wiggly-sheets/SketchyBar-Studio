@@ -52,8 +52,12 @@ it stopped. It is written for the next agent (or the user) reading cold.
 ## State at handoff
 
 - Repo: `/Users/Zeb/Developer/SketchyBarStudio`, branch `master`, nothing pushed.
-- `HEAD` is `d0e667c` (end of round 17). The round-18 fix wave is **uncommitted**
-  in the working tree when this document was written; commit it in batches.
+- **Loop complete.** Rounds 24 and 25 both returned CLEAN from both reviewers
+  (streak 2), so the completion bar is met. The round-18 wave (`689349f`,
+  `3b694af`, `39535cc`), the mac-design audit batches, the light/dark
+  appearance feature, and rounds 19-25 fix waves are all committed; `HEAD`
+  at completion is `fd7e651` plus this note. Full suite: 944 executed,
+  4 skipped, 0 failures.
 - Round-18 verdicts: **both NOT CLEAN** - structural still saw SketchyBarStore
   as a god object (forwarding surface, remaining concerns) and correctness
   found draft-identity and rollback-swallowing bugs. The fix wave addressed
@@ -63,7 +67,8 @@ it stopped. It is written for the next agent (or the user) reading cold.
 - Last full suite on the round-18 tree: **944 executed, 5 skipped, 2 failures
   (0 unexpected)** - both assertions inside
   `FileSafetyTests.testSetActiveSurfacesAFailedRollback` (see below).
-- Clean streak: **0**. No round has yet returned CLEAN for both angles.
+- Clean streak: **2** (rounds 24 and 25, both angles). Loop complete; any
+  future change should restart the loop from round 26.
 
 ## The failing test (first thing to finish)
 
