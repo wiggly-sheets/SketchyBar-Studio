@@ -22,11 +22,17 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search files and values")
         .navigationSubtitle(searchSubtitle)
-        .inspector(isPresented: Binding(
-            get: { store.simInspectorPresented && store.detailPaneMode == .preview && !store.showsStore },
-            set: { store.simInspectorPresented = $0 }
-        )) {
+        .inspector(isPresented: $store.simInspectorPresented) {
             inspectorPanel
+        }
+        .onChange(of: store.simSelectedAlias) { _, newValue in
+            if newValue != nil { store.simInspectorPresented = true }
+        }
+        .onChange(of: store.detailPaneMode) { _, newValue in
+            if newValue != .preview { store.simInspectorPresented = false }
+        }
+        .onChange(of: store.showsStore) { _, newValue in
+            if newValue { store.simInspectorPresented = false }
         }
         .sheet(isPresented: $store.showsReachability) {
             ReachabilityView(rootURL: store.configRoot)

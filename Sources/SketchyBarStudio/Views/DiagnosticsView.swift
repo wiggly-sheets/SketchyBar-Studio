@@ -120,10 +120,8 @@ struct DiagnosticsView: View {
         }
         .contentShape(Rectangle())
         .onTapGesture {
-            // Tapping selects the diagnostic for the Config menu; the
-            // Reveal action itself lives in the context menu only, so
-            // one gesture never means two different things.
             store.selectedDiagnosticFileURL = diagnostic.fileURL
+            reveal(diagnostic)
         }
         .accessibilityLabel(accessibilityLabel(for: diagnostic))
         .help(helpText(for: diagnostic))

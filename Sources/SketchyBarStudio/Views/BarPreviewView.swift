@@ -83,7 +83,6 @@ struct BarPreviewView: View {
                 }
                 .frame(minWidth: 64, minHeight: 44, alignment: position.alignment)
             }
-            .scrollIndicators(.visible)
         }
         .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
         .padding(.horizontal, 6)

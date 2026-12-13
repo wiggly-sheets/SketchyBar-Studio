@@ -87,13 +87,13 @@ struct SketchyBarStudioApp: App {
                 let canUndo = (textUndoManager.map { $0.canUndo } ?? store.canUndo) || focusRevision < 0
                 let canRedo = textUndoManager.map { $0.canRedo } ?? store.canRedo
 
-                Button(textUndoManager != nil ? "Undo" : (store.undoTitle.map { "Undo \($0)" } ?? "Undo")) {
+                Button(textUndoManager?.undoMenuItemTitle ?? (store.undoTitle.map { "Undo \($0)" } ?? "Undo")) {
                     performUndo()
                 }
                 .keyboardShortcut("z", modifiers: .command)
                 .disabled(!canUndo)
 
-                Button(textUndoManager != nil ? "Redo" : (store.redoTitle.map { "Redo \($0)" } ?? "Redo")) {
+                Button(textUndoManager?.redoMenuItemTitle ?? (store.redoTitle.map { "Redo \($0)" } ?? "Redo")) {
                     performRedo()
                 }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
@@ -107,6 +107,13 @@ struct SketchyBarStudioApp: App {
                 Toggle("Show Code Preview", isOn: $store.showCodePreview)
                 Toggle("Edit Source", isOn: $store.showSourceEditor)
                     .disabled(store.selectedHasUnsavedChanges)
+
+                Divider()
+
+                Button("Show Editor") { store.detailPaneMode = .edit }
+                    .disabled(store.detailPaneMode == .edit)
+                Button("Show Live Simulation") { store.detailPaneMode = .preview }
+                    .disabled(store.detailPaneMode == .preview)
             }
 
             CommandGroup(after: .windowArrangement) {

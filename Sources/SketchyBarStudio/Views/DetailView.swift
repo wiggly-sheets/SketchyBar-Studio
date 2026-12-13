@@ -49,6 +49,15 @@ struct DetailView: View {
                     Label("Tools", systemImage: "wrench.and.screwdriver")
                 }
                 .help("Reachability, diagnostics and duplicates")
+
+                Button {
+                    store.simInspectorPresented.toggle()
+                } label: {
+                    Label("Inspector", systemImage: "sidebar.right")
+                }
+                .labelStyle(.iconOnly)
+                .foregroundStyle(store.simInspectorPresented ? store.appTheme.accent : .primary)
+                .help("Show or hide the inspector (Control-Command-I)")
             }
         }
         .onChange(of: store.statusMessage) { _, message in

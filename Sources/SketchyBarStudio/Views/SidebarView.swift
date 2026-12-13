@@ -9,6 +9,10 @@ struct SidebarView: View {
     @State private var groups: [SidebarFileGroup] = []
     /// The file the clone sheet copies.
     @State private var cloneFile: ConfigFile?
+    /// The first visible file, persisted across relaunches so the list
+    /// reopens where the user left it.
+    @SceneStorage("sidebar.scrollFirstFileID") private var scrollFirstFileIDStorage = ""
+    @State private var scrollPositionFileID: ConfigFile.ID?
 
     static let missingFilesGroupID = "group.missing-files"
 
@@ -33,6 +37,7 @@ struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
+            .scrollPosition(id: $scrollPositionFileID)
         }
         .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 420)
         .sheet(item: $cloneFile) { file in
@@ -43,6 +48,12 @@ struct SidebarView: View {
             if !expandedGroupStorage.isEmpty {
                 expandedGroups = Set(expandedGroupStorage.split(separator: "|").map(String.init))
             }
+            if !scrollFirstFileIDStorage.isEmpty {
+                scrollPositionFileID = scrollFirstFileIDStorage
+            }
+        }
+        .onChange(of: scrollPositionFileID) { _, newValue in
+            scrollFirstFileIDStorage = newValue ?? ""
         }
         .onChange(of: store.files) { _, _ in rebuildGroups() }
         .onChange(of: store.searchText) { _, _ in rebuildGroups() }
@@ -301,7 +312,7 @@ private struct ConfigFileRow: View {
                 Text("\(stagedPosition)")
                     .font(.caption2.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(.primary)
+                    .foregroundStyle(.black)
                     .frame(width: 16, height: 16)
                     .background(Circle().fill(Color.orange))
                     .help("Staged loader position \(stagedPosition). Save to write it to the entrypoint.")
