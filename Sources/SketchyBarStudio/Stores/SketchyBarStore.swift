@@ -583,13 +583,20 @@ final class SketchyBarStore: ObservableObject {
                 configs.insert(config, at: min(removedIndex, configs.count))
                 refreshLibraryProfiles()
                 saveConfigLibrary()
-                barRenderSource = previousSource
                 if wasSelected { selectConfig(id) }
+                barRenderSource = previousSource
                 setStatus("Restored config \(config.name).", kind: .success)
                 return true
             },
             redo: { [weak self] in
                 guard let self else { return false }
+                // Mirror the initial removal: switching away from a config
+                // with unsaved edits would be refused, and the redo must
+                // fail before it mutates anything.
+                guard !hasUnsavedChanges(in: config.url) else {
+                    setStatus("Save or discard edits in \(config.name) before removing it from the library.", kind: .warning)
+                    return false
+                }
                 configs.removeAll { $0.id == id }
                 if case .config(let removedID) = barRenderSource, removedID == id {
                     barRenderSource = nil
