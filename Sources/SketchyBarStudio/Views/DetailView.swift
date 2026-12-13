@@ -574,7 +574,7 @@ private struct EditableValueRow: View {
 
                     Text(value.isMissingFromFile ? "Not in file any more - draft kept" : "\(value.displayLine) - \(value.kind.rawValue)")
                         .font(.caption)
-                        .foregroundStyle(value.isMissingFromFile ? .red : .secondary)
+                        .foregroundStyle(value.isMissingFromFile ? Color.errorRed : Color.secondary)
                         .onTapGesture { onSelect() }
                 }
                 .frame(width: 240, alignment: .leading)
