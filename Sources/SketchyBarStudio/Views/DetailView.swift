@@ -16,6 +16,66 @@ struct DetailView: View {
             statusBar
         }
         .background(store.appTheme.background.opacity(0.18))
+        .navigationTitle(store.selectedFile?.displayName ?? "SketchyBar Studio")
+        .noInitialTextFocus()
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    store.reloadAsync()
+                } label: {
+                    Label("Reload", systemImage: "arrow.clockwise")
+                }
+                .help("Reload the config files (⇧⌘R)")
+
+                Button {
+                    store.saveAllChangedFiles()
+                } label: {
+                    Label("Save All", systemImage: "square.and.arrow.down.on.square")
+                }
+                .disabled(store.unsavedFileCount == 0)
+                .help("Save all changed files (⌥⌘S)")
+
+                Button {
+                    store.applySketchyBarReload()
+                } label: {
+                    Label("Apply", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .help("Apply the saved files to the live SketchyBar (⌥⌘R)")
+
+                Button {
+                    store.saveAllAndApply()
+                } label: {
+                    Label("Save & Apply", systemImage: "arrow.down.to.line")
+                }
+                .disabled(store.unsavedFileCount == 0)
+                .help("Save all changed files, then apply them to the live SketchyBar")
+
+                Button {
+                    store.requestLiveBarSettingsPush()
+                } label: {
+                    Label("Apply Bar Settings", systemImage: "slider.horizontal.below.rectangle")
+                }
+                .disabled(!store.isLiveBarSourceLive || store.liveBarIsWorking)
+                .help("Push the settings of the bar itself, such as its height, its margin and its colors, to the live SketchyBar. The live update mode never pushes them.")
+
+                Button {
+                    store.restoreLiveBar()
+                } label: {
+                    Label("Restore Bar", systemImage: "arrow.uturn.backward")
+                }
+                .disabled(!store.liveBarHasSnapshot || store.liveBarIsWorking)
+                .help("Put the live SketchyBar back to the state it had before the first push of this app.")
+
+                Menu {
+                    Button("Reachability…") { store.showsReachability = true }
+                    Button("Diagnostics…") { store.showsDiagnostics = true }
+                    Button("Duplicates…") { store.showsDuplicates = true }
+                } label: {
+                    Label("Tools", systemImage: "wrench.and.screwdriver")
+                }
+                .help("Reachability, diagnostics and duplicates")
+            }
+        }
         .onChange(of: store.statusMessage) { _, message in
             guard !message.isEmpty else { return }
             AccessibilityNotification.Announcement(message).post()
@@ -142,7 +202,7 @@ private struct EditableFileView: View {
     var body: some View {
         HSplitView {
             editorPane
-                .frame(minWidth: 520)
+                .frame(minWidth: 360)
 
             if showCodePreview {
                 if let contents = previewContents {
@@ -153,13 +213,13 @@ private struct EditableFileView: View {
                         highlightedLines: Set(file.values.filter { $0.draftValue != $0.originalValue }.map(\.lineNumber)),
                         theme: theme
                     )
-                    .frame(minWidth: 420)
+                    .frame(minWidth: 300)
                 } else {
                     PreviewUnavailableView(
                         message: store.previewIssue(for: file) ?? "The preview of this file cannot be shown.",
                         theme: theme
                     )
-                    .frame(minWidth: 420)
+                    .frame(minWidth: 300)
                 }
             }
         }
@@ -184,12 +244,55 @@ private struct EditableFileView: View {
                 }
             )
         }
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Menu {
+                    Button("Reveal in Finder") {
+                        store.revealSelectedFile()
+                    }
+                    Button("Open in Default Editor") {
+                        store.openSelectedFileExternally()
+                    }
+                } label: {
+                    Label("File Actions", systemImage: "ellipsis.circle")
+                }
+                .help("Reveal in Finder, or open the file in the default editor")
+
+                Button {
+                    saveFile()
+                } label: {
+                    Label("Save File", systemImage: "square.and.arrow.down")
+                }
+                .disabled(loadError != nil || !store.hasUnsavedChanges(fileID: file.id))
+                .help(loadError == nil ? "Save this file (⌘S)" : "This file could not be read, so it cannot be saved")
+            }
+        }
+        .onChange(of: store.saveReviewRequested) { _, requested in
+            guard requested else { return }
+            store.saveReviewRequested = false
+            openSaveReview()
+        }
+    }
+
+    private func saveFile() {
+        if store.hasUnsavedChanges(fileID: file.id) {
+            openSaveReview()
+        } else {
+            store.saveSelectedFile()
+        }
     }
 
     private var editorPane: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                header
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 20)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
                 if let loadError {
                     Label(loadError, systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
@@ -232,7 +335,8 @@ private struct EditableFileView: View {
                     }
                 }
             }
-            .padding(24)
+                .padding(20)
+            }
         }
     }
 
@@ -279,29 +383,6 @@ private struct EditableFileView: View {
             }
             .disabled(!store.hasUnsavedChanges(fileID: file.id))
 
-            Menu {
-                Button("Reveal in Finder") {
-                    store.revealSelectedFile()
-                }
-                Button("Open in Default Editor") {
-                    store.openSelectedFileExternally()
-                }
-            } label: {
-                Label("File Actions", systemImage: "ellipsis.circle")
-            }
-
-            Button {
-                if store.hasUnsavedChanges(fileID: file.id) {
-                    openSaveReview()
-                } else {
-                    store.saveSelectedFile()
-                }
-            } label: {
-                Label("Save File", systemImage: "square.and.arrow.down")
-            }
-            .keyboardShortcut("s", modifiers: .command)
-            .disabled(loadError != nil)
-            .help(loadError == nil ? "Save this file" : "This file could not be read, so it cannot be saved")
         }
     }
 
@@ -481,7 +562,7 @@ private struct EditableValueRow: View {
                                 isShowingDoc = true
                             } label: {
                                 Image(systemName: "info.circle")
-                                    .font(.system(size: 12))
+                                    .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                             .buttonStyle(.plain)

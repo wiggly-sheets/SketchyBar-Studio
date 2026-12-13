@@ -2,7 +2,6 @@ import SwiftUI
 
 struct SidebarView: View {
     @ObservedObject var store: SketchyBarStore
-    let onOpenStore: () -> Void
     @SceneStorage("sidebar.expanded.groups") private var expandedGroupStorage = ""
     @State private var expandedGroups: Set<String> = Set(SidebarCategory.defaultExpandedIDs)
     /// The grouped files. They are rebuilt only when the files, the search
@@ -15,23 +14,18 @@ struct SidebarView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Button(action: onOpenStore) {
-                HStack(spacing: 8) {
-                    Image(systemName: "shippingbox")
-                        .frame(width: 16)
-                    Text("Store")
-                    Spacer()
-                }
-                .contentShape(Rectangle())
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Open the plugin store")
-
-            Divider()
-
             List(selection: $store.selectedFileID) {
+                if groups.isEmpty && store.missingFiles.isEmpty {
+                    if !store.searchText.isEmpty {
+                        ContentUnavailableView.search(text: store.searchText)
+                    } else if store.showModifiedOnly {
+                        ContentUnavailableView(
+                            "No Changed Files",
+                            systemImage: "line.3.horizontal.decrease.circle",
+                            description: Text("No file has unsaved changes.")
+                        )
+                    }
+                }
                 ForEach(groups) { group in
                     SidebarGroupSection(
                         group: group,
@@ -50,7 +44,37 @@ struct SidebarView: View {
 
             profilePanel
         }
-        .navigationTitle("SketchyBar")
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
+                Button {
+                    store.showsAddItemWizard = true
+                } label: {
+                    Label("Add Item", systemImage: "plus")
+                }
+                .help("Create a new bar item")
+
+                Button {
+                    store.showModifiedOnly.toggle()
+                } label: {
+                    Label("Changed Only", systemImage: "line.3.horizontal.decrease.circle")
+                        .labelStyle(.iconOnly)
+                }
+                .foregroundStyle(store.showModifiedOnly ? store.appTheme.accent : .primary)
+                .help(store.showModifiedOnly ? "Changed Only is on. Show all files" : "Show only changed files")
+                .accessibilityLabel(store.showModifiedOnly ? "Changed Only, on" : "Changed Only, off")
+
+                Button {
+                    store.showsStore.toggle()
+                } label: {
+                    Label(
+                        store.showsStore ? "Close Store" : "Store",
+                        systemImage: store.showsStore ? "xmark.circle" : "shippingbox"
+                    )
+                    .labelStyle(.iconOnly)
+                }
+                .help(store.showsStore ? "Close the store (⇧⌘O)" : "Open the store (⇧⌘O)")
+            }
+        }
         .sheet(item: $cloneFile) { file in
             CloneItemView(store: store, file: file)
         }
