@@ -394,12 +394,36 @@ final class ViewLogicTests: XCTestCase {
 
     // MARK: - Status message
 
-    func testStatusKindFollowsTheMessage() {
-        XCTAssertEqual(StatusKind(message: "Saved foo.lua and backed up the original."), .success)
-        XCTAssertEqual(StatusKind(message: "Loaded 12 config files from default."), .success)
-        XCTAssertEqual(StatusKind(message: "Save failed for foo.lua: no permission"), .error)
-        XCTAssertEqual(StatusKind(message: "Staged foo earlier. Save to update the loader."), .warning)
-        XCTAssertEqual(StatusKind(message: "Point the app at a config folder."), .info)
+    @MainActor
+    func testStatusCarriesTheKindTheCallerNamed() throws {
+        // The kind is set by the caller, not guessed from the words:
+        // a message that says "failed" can still be shown as info
+        // when the caller says so, and vice versa.
+        XCTAssertEqual(
+            Status(message: "Point the app at a config folder.", kind: .info),
+            Status(message: "Point the app at a config folder.", kind: .info)
+        )
+        XCTAssertNotEqual(
+            Status(message: "Saved foo.lua.", kind: .success),
+            Status(message: "Saved foo.lua.", kind: .info)
+        )
+
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("status-kind-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let store = SketchyBarStore(configRoot: root)
+
+        store.setStatus("Staged foo earlier. Save to update the loader.", kind: .warning)
+        XCTAssertEqual(store.statusMessage, "Staged foo earlier. Save to update the loader.")
+        XCTAssertEqual(store.statusKind, .warning)
+        XCTAssertEqual(store.status, Status(message: "Staged foo earlier. Save to update the loader.", kind: .warning))
+
+        store.setStatus("Save failed for foo.lua: no permission", kind: .error)
+        XCTAssertEqual(store.statusKind, .error)
+
+        store.setStatus("Saved foo.lua and backed up the original.", kind: .success)
+        XCTAssertEqual(store.statusKind, .success)
     }
 
     // MARK: - Option reference

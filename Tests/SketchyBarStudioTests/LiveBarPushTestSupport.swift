@@ -132,7 +132,7 @@ final class FakeRunner: LiveBarRunning, @unchecked Sendable {
         }
         let alias = command.arguments[1]
         guard !refusedAliases.contains(alias) else {
-            return LiveBarCommandResult(output: "", failure: "Item not found '\(alias)'")
+            return LiveBarCommandResult(output: "", daemonFailure: "Item not found '\(alias)'")
         }
         return LiveBarCommandResult(output: "")
     }

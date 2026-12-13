@@ -319,7 +319,7 @@ private struct EditableFileView: View {
             return
         }
         if let notice = review.notice {
-            store.statusMessage = notice
+            store.setStatus(notice, kind: .warning)
         }
         saveReview = review
         saveReviewReadError = nil

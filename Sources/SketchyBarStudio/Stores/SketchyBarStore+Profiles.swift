@@ -6,7 +6,7 @@ extension SketchyBarStore {
         let root = configRoot
         let configID = selectedConfigProfileID
         profileName = ""
-        statusMessage = "Saving profile…"
+        setStatus("Saving profile…", kind: .info)
         Task.detached(priority: .userInitiated) { [weak self] in
             do {
                 try ProfileArchiveService().saveProfile(named: name, from: root, configID: configID)
@@ -21,20 +21,20 @@ extension SketchyBarStore {
     private func finishProfileSave(configID: String) {
         profiles = profileService.listProfiles(for: configID)
         refreshLibraryProfiles()
-        statusMessage = "Saved profile for \(selectedConfig?.name ?? "config")."
+        setStatus("Saved profile for \(selectedConfig?.name ?? "config").", kind: .success)
     }
 
     private func finishProfileSaveFailure(_ error: Error) {
-        statusMessage = "Profile save failed: \(error.localizedDescription)"
+        setStatus("Profile save failed: \(error.localizedDescription)", kind: .error)
     }
 
     func restore(profile: ConfigProfile) {
         guard !hasUnsavedChanges(in: configRoot) else {
-            statusMessage = "Save or discard all edits in this config before restoring a profile."
+            setStatus("Save or discard all edits in this config before restoring a profile.", kind: .warning)
             return
         }
         let root = configRoot
-        statusMessage = "Restoring \(profile.name)…"
+        setStatus("Restoring \(profile.name)…", kind: .info)
         Task.detached(priority: .userInitiated) { [weak self] in
             do {
                 try ProfileArchiveService().restore(profile: profile, to: root)
@@ -48,11 +48,11 @@ extension SketchyBarStore {
     /// Takes over a profile that was restored in the background.
     private func finishProfileRestore(_ profile: ConfigProfile) {
         reloadAsync()
-        statusMessage = "Restored \(profile.name). A timestamped copy of the previous config was kept in the app's Application Support folder."
+        setStatus("Restored \(profile.name). A timestamped copy of the previous config was kept in the app's Application Support folder.", kind: .success)
     }
 
     private func finishProfileRestoreFailure(_ error: Error) {
-        statusMessage = "Restore failed: \(error.localizedDescription)"
+        setStatus("Restore failed: \(error.localizedDescription)", kind: .error)
     }
 
     /// Reads the saved profiles of every config of the library.

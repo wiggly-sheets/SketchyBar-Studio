@@ -14,7 +14,7 @@ extension SketchyBarStore {
         order.swapAt(index, targetIndex)
         let staged = order
         setStagedLoaderOrder(order, forKey: key)
-        statusMessage = "Staged \(file.displayName) \(direction == .up ? "earlier" : "later"). Save to update the loader."
+        setStatus("Staged \(file.displayName) \(direction == .up ? "earlier" : "later"). Save to update the loader.", kind: .warning)
         registerUndo(UndoAction(
             title: "Move \(file.displayName) \(direction == .up ? "earlier" : "later")",
             coalescingKey: "order:\(key):\(fileID)",
@@ -41,34 +41,34 @@ extension SketchyBarStore {
         guard let file = files.first(where: { $0.id == fileID }),
               let targetFile = files.first(where: { $0.id == targetFileID }),
               file.id != targetFile.id else {
-            statusMessage = "That item cannot be moved here."
+            setStatus("That item cannot be moved here.", kind: .warning)
             return false
         }
         guard canMutateLoader(for: file) else { return false }
         guard let key = loaderKey(for: file) else {
-            statusMessage = "\(file.displayName) is not loaded by an entrypoint, so it has no loader order."
+            setStatus("\(file.displayName) is not loaded by an entrypoint, so it has no loader order.", kind: .warning)
             return false
         }
         guard key == loaderKey(for: targetFile) else {
-            statusMessage = "Items loaded by different entrypoints cannot be reordered together."
+            setStatus("Items loaded by different entrypoints cannot be reordered together.", kind: .warning)
             return false
         }
         var order = stagedLoaderOrders[key] ?? baseLoaderOrder(forKey: key)
         guard let sourceIndex = order.firstIndex(of: fileID),
               order.contains(targetFileID) else {
-            statusMessage = "That item cannot be moved here."
+            setStatus("That item cannot be moved here.", kind: .warning)
             return false
         }
         let previous = stagedLoaderOrders[key]
         order.remove(at: sourceIndex)
         guard let targetIndex = order.firstIndex(of: targetFileID) else {
-            statusMessage = "That item cannot be moved here."
+            setStatus("That item cannot be moved here.", kind: .warning)
             return false
         }
         order.insert(fileID, at: after ? targetIndex + 1 : targetIndex)
         let staged = order
         setStagedLoaderOrder(order, forKey: key)
-        statusMessage = "Staged \(file.displayName) \(after ? "after" : "before") \(targetFile.displayName). Save to update the loader."
+        setStatus("Staged \(file.displayName) \(after ? "after" : "before") \(targetFile.displayName). Save to update the loader.", kind: .warning)
         registerUndo(UndoAction(
             title: "Move \(file.displayName) \(after ? "after" : "before") \(targetFile.displayName)",
             coalescingKey: "order:\(key):\(fileID)",
@@ -110,11 +110,11 @@ extension SketchyBarStore {
                           after: Bool,
                           to position: String) -> Bool {
         guard let file = files.first(where: { $0.id == fileID }) else {
-            statusMessage = "That item is no longer in the config."
+            setStatus("That item is no longer in the config.", kind: .warning)
             return false
         }
         guard sessions[fileID]?.hasRawDraft != true else {
-            statusMessage = "Save or revert the source draft before moving this item."
+            setStatus("Save or revert the source draft before moving this item.", kind: .warning)
             return false
         }
         // The position is resolved before the order is touched, so a file
@@ -123,7 +123,7 @@ extension SketchyBarStore {
         guard let positionValue = file.values.last(where: {
             SketchyBarValueRules.leaf(of: $0.keyPath) == "position"
         }) else {
-            statusMessage = "The position of \(file.displayName) is part of its add command. Edit the file source to change it."
+            setStatus("The position of \(file.displayName) is part of its add command. Edit the file source to change it.", kind: .warning)
             return false
         }
 
@@ -172,7 +172,7 @@ extension SketchyBarStore {
             let changes = try activationService.setActive(isActive, for: file)
             let warnings = reload(preservingDraftsExcept: [])
             let confirmation = isActive ? "Activated \(file.displayName)." : "Deactivated \(file.displayName)."
-            statusMessage = warnings.isEmpty ? confirmation : confirmation + " " + warnings.joined(separator: " ")
+            setStatus(warnings.isEmpty ? confirmation : confirmation + " " + warnings.joined(separator: " "), kind: warnings.isEmpty ? .success : .warning)
             registerUndo(UndoAction(
                 title: isActive ? "Activate \(file.displayName)" : "Deactivate \(file.displayName)",
                 // Two toggles are never merged: each one has its own
@@ -182,7 +182,7 @@ extension SketchyBarStore {
                 redo: { [weak self] in self?.applyActivation(isActive, fileID: fileID) ?? false }
             ))
         } catch {
-            statusMessage = "Activation update failed: \(error.localizedDescription)"
+            setStatus("Activation update failed: \(error.localizedDescription)", kind: .error)
         }
     }
 
@@ -194,7 +194,7 @@ extension SketchyBarStore {
         do {
             try activationService.restore(changes, rootURL: rootURL)
         } catch {
-            statusMessage = "Undo failed: \(error.localizedDescription)"
+            setStatus("Undo failed: \(error.localizedDescription)", kind: .error)
             return false
         }
         reload(preservingDraftsExcept: [])
@@ -208,7 +208,7 @@ extension SketchyBarStore {
         do {
             _ = try activationService.setActive(isActive, for: file)
         } catch {
-            statusMessage = "Redo failed: \(error.localizedDescription)"
+            setStatus("Redo failed: \(error.localizedDescription)", kind: .error)
             return false
         }
         reload(preservingDraftsExcept: [])
@@ -294,7 +294,7 @@ extension SketchyBarStore {
     /// draft could never be saved after the loader changed.
     func canMutateLoader(at entrypointURL: URL) -> Bool {
         guard session(forFileAt: entrypointURL)?.hasRawDraft != true else {
-            statusMessage = "Save or discard the source draft for \(entrypointURL.lastPathComponent) before changing the loader."
+            setStatus("Save or discard the source draft for \(entrypointURL.lastPathComponent) before changing the loader.", kind: .warning)
             return false
         }
         return true

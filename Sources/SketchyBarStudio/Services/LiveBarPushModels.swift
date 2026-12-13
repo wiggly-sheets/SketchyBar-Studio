@@ -167,6 +167,10 @@ enum LiveBarCommandFailure: Equatable, Sendable {
     case launchFailed(String)
     /// The call ran past its timeout and was stopped.
     case timedOut(seconds: TimeInterval)
+    /// The output of the call did not finish arriving, so a refusal of
+    /// the daemon may be missing from it. This is not a refusal of the
+    /// daemon: the daemon never answered in full.
+    case undrained
     /// The call ended with a nonzero code and no refusal of the daemon.
     case exited(code: Int32)
     /// A refusal of the daemon, as the payload text after `[!]` does say.
@@ -196,6 +200,10 @@ struct LiveBarCommandResult: Equatable {
             return "The binary of SketchyBar could not be run: \(reason)"
         case .timedOut(let seconds):
             return "did not finish within \(Int(seconds)) seconds and was stopped."
+        case .undrained:
+            // The sentence the call showed when this failure was worded
+            // as a refusal of the daemon, kept word for word.
+            return "the output of the call did not finish"
         case .exited(let code):
             return "exited with code \(code)."
         case .daemon(let reason):
@@ -208,11 +216,26 @@ struct LiveBarCommandResult: Equatable {
         self.failureKind = failureKind
     }
 
+    /// A refusal of the daemon handed in as plain text.
+    ///
+    /// Only test fakes hold a refusal as plain text, without a daemon
+    /// that wrote a refusal marker: they name the refusal of the daemon
+    /// here instead of letting an unnamed failure text imply its kind.
+    /// Production code builds the kind from the outcome of the process.
+    init(output: String, daemonFailure: String?) {
+        self.output = output
+        self.failureKind = daemonFailure.map(LiveBarCommandFailure.daemon)
+    }
+
     /// A refusal handed in as plain text is a refusal of the daemon:
     /// test fakes hold only the text the daemon said.
+    ///
+    /// Remaining migration: LiveBarPushTestSupport (FakeRunner.run,
+    /// the refusedAliases branch) still calls this init. Move that
+    /// call to init(output:daemonFailure:), then delete this init.
+    @available(*, deprecated, message: "Use init(output:daemonFailure:) and name the refusal of the daemon explicitly.")
     init(output: String, failure: String?) {
-        self.output = output
-        self.failureKind = failure.map(LiveBarCommandFailure.daemon)
+        self.init(output: output, daemonFailure: failure)
     }
 
     /// The refusal of a text of the daemon, when the text holds one.

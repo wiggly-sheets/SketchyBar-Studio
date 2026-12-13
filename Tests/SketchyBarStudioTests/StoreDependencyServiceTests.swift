@@ -350,5 +350,44 @@ final class StoreDependencyServiceTests: XCTestCase {
         let outcome = RealCommandRunner().runBlocking("/bin/sleep", ["10"], timeout: 0.5)
         XCTAssertTrue(outcome.stderr.contains("The command did not finish within"),
                       outcome.stderr)
+        XCTAssertEqual(outcome.failureKind, .timedOut(seconds: 0.5))
+    }
+
+    /// The runner carries the failure of a command that would not start
+    /// as a typed launch failure, not only as output text.
+    func testRealCommandRunnerCarriesALaunchFailureAsAKind() {
+        let outcome = RealCommandRunner().runBlocking("/nonexistent/sketchybar-studio-test", [], timeout: 10)
+        guard case .launchFailed = outcome.failureKind else {
+            return XCTFail("expected a launch failure, got \(String(describing: outcome.failureKind))")
+        }
+        XCTAssertEqual(outcome.status, -1)
+    }
+
+    /// The kind of a command outcome follows the precedence of the
+    /// shared runner: undrained output outranks the exit code, and a
+    /// command that ended well has no kind.
+    func testTheFailureKindOfACommandOutcome() {
+        func outcome(status: Int32 = 0, timedOut: Bool = false, drained: Bool = true, launchError: String? = nil) -> CommandFailureKind? {
+            RealCommandRunner.failureKind(
+                of: ProcessRunOutcome(status: status, stdout: Data(), stderr: Data(),
+                                      timedOut: timedOut, drained: drained, launchError: launchError),
+                timeout: 12)
+        }
+        XCTAssertEqual(outcome(launchError: "no such file"), .launchFailed("no such file"))
+        XCTAssertEqual(outcome(timedOut: true), .timedOut(seconds: 12))
+        XCTAssertEqual(outcome(status: 3, drained: false), .undrained)
+        XCTAssertEqual(outcome(status: 3), .exited(code: 3))
+        XCTAssertNil(outcome())
+    }
+
+    /// An install whose runner reports a typed failure without output
+    /// text still reports the sentence of the kind.
+    func testInstallReportsTheSentenceOfATypedFailureWithoutOutput() async {
+        let mock = MockCommandRunner()
+        mock.addStub("brew", ["install", "jq"], CommandOutcome(status: -1, stdout: "", stderr: "", failureKind: .timedOut(seconds: 900)))
+        let result = await StoreDependencyService(runner: mock, streamingRunner: mock)
+            .install(StoreDependency(kind: .formula, name: "jq", required: true)) { _ in }
+        XCTAssertEqual(result.status, .missing)
+        XCTAssertEqual(result.error, "The command did not finish within 900 seconds.")
     }
 }

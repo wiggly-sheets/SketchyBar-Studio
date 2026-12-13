@@ -36,26 +36,26 @@ extension SketchyBarStore {
     func cloneItem(file: ConfigFile, newName: String, newAlias: String) -> CloneItemResult? {
         let cloner = ItemCloner()
         guard isInsideConfigRoot(file.url) else {
-            statusMessage = "Refusing to clone a file outside the config folder: \(file.url.path)"
+            setStatus("Refusing to clone a file outside the config folder: \(file.url.path)", kind: .warning)
             return nil
         }
         guard let contents = cloneSourceText(for: file) else {
-            statusMessage = "Could not read \(file.displayName)."
+            setStatus("Could not read \(file.displayName).", kind: .error)
             return nil
         }
 
         let targetPath = cloner.copyPath(for: ConfigPath.relativePath(of: file.url, from: configRoot) ?? file.url.lastPathComponent, newName: newName)
         guard !targetPath.isEmpty else {
-            statusMessage = "\(newName) is not a safe file name."
+            setStatus("\(newName) is not a safe file name.", kind: .warning)
             return nil
         }
         let targetURL = configRoot.appendingPathComponent(targetPath)
         guard isInsideConfigRoot(targetURL) else {
-            statusMessage = "Refusing to write outside the config folder: \(targetURL.path)"
+            setStatus("Refusing to write outside the config folder: \(targetURL.path)", kind: .warning)
             return nil
         }
         guard !FileManager.default.fileExists(atPath: targetURL.path) else {
-            statusMessage = "\(targetURL.lastPathComponent) already exists. Choose another name."
+            setStatus("\(targetURL.lastPathComponent) already exists. Choose another name.", kind: .warning)
             return nil
         }
 
@@ -68,7 +68,7 @@ extension SketchyBarStore {
         ) else { return nil }
 
         guard cloner.sourceAlias(in: contents) != nil else {
-            statusMessage = "Cloned \(file.displayName) to \(targetPath). The file has no sbar.add(\"item\", ...) call, so no loader line was added."
+            setStatus("Cloned \(file.displayName) to \(targetPath). The file has no sbar.add(\"item\", ...) call, so no loader line was added.", kind: .warning)
             return CloneItemResult(
                 fileURL: targetURL,
                 contents: newContents,
@@ -78,7 +78,7 @@ extension SketchyBarStore {
             )
         }
         guard let loaderURL = cloneLoaderURL(for: file) else {
-            statusMessage = "Cloned \(file.displayName) to \(targetPath). No loader file was found, so no loader line was added."
+            setStatus("Cloned \(file.displayName) to \(targetPath). No loader file was found, so no loader line was added.", kind: .warning)
             return CloneItemResult(
                 fileURL: targetURL,
                 contents: newContents,
@@ -99,7 +99,7 @@ extension SketchyBarStore {
             )
         }
 
-        statusMessage = "Cloned \(file.displayName) to \(targetPath) and added the loader line to \(loaderURL.lastPathComponent)."
+        setStatus("Cloned \(file.displayName) to \(targetPath) and added the loader line to \(loaderURL.lastPathComponent).", kind: .success)
         return CloneItemResult(
             fileURL: targetURL,
             contents: newContents,
@@ -151,11 +151,11 @@ extension SketchyBarStore {
     ) -> NewConfigResult? {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
-            statusMessage = "Give the config a name before creating it."
+            setStatus("Give the config a name before creating it.", kind: .warning)
             return nil
         }
         guard !trimmedName.contains("/"), trimmedName != ".", trimmedName != ".." else {
-            statusMessage = "The name of the config may not hold a slash."
+            setStatus("The name of the config may not hold a slash.", kind: .warning)
             return nil
         }
 
@@ -171,7 +171,7 @@ extension SketchyBarStore {
                 do {
                     try FileManager.default.removeItem(at: rootURL)
                 } catch {
-                    statusMessage += " Could not remove the created config folder \(rootURL.path): \(error.localizedDescription)"
+                    setStatus(statusMessage + " Could not remove the created config folder \(rootURL.path): \(error.localizedDescription)", kind: .error)
                 }
             }
             return nil
@@ -184,7 +184,7 @@ extension SketchyBarStore {
         newConfigPath = rootURL.path
         selectConfig(config.id)
         let isSelected = selectedConfigID == config.id
-        statusMessage = createdConfigMessage(trimmedName, fileCount: written.count, isSelected: isSelected)
+        setStatus(createdConfigMessage(trimmedName, fileCount: written.count, isSelected: isSelected), kind: isSelected ? .success : .warning)
 
         registerUndo(UndoAction(
             title: "Create config \(trimmedName)",
@@ -225,7 +225,7 @@ extension SketchyBarStore {
     /// A file that cannot be written takes the files that were written
     /// before it with it, so a half written config is never left behind.
     ///
-    /// The write does not throw: callers report through `statusMessage`,
+    /// The write does not throw: callers report through the status,
     /// so a rollback failure is appended to the failure message there
     /// instead of being discarded.
     private func writeNewConfigFiles(
@@ -242,25 +242,25 @@ extension SketchyBarStore {
         }
 
         // Non-throwing by contract (see the doc comment above): the
-        // failure and any rollback failures both reach `statusMessage`.
-        func fail(_ message: String, rollbackFailures: [String]) {
+        // failure and any rollback failures both reach the status.
+        func fail(_ message: String, kind: StatusKind, rollbackFailures: [String]) {
             guard !rollbackFailures.isEmpty else {
-                statusMessage = message
+                setStatus(message, kind: kind)
                 return
             }
-            statusMessage = "\(message); rollback: \(rollbackFailures.joined(separator: "; "))"
+            setStatus("\(message); rollback: \(rollbackFailures.joined(separator: "; "))", kind: kind)
         }
 
         for (relativePath, contents) in files.sorted(by: { $0.key < $1.key }) {
             let url = rootURL.appendingPathComponent(relativePath).standardizedFileURL
             guard ConfigPath.isResolvedInside(url, root: rootURL) else {
-                fail("Refusing to write outside the config folder: \(url.path)", rollbackFailures: rollback())
+                fail("Refusing to write outside the config folder: \(url.path)", kind: .warning, rollbackFailures: rollback())
                 return nil
             }
 
             if replacer.itemExists(at: url) {
                 guard overwrite else {
-                    fail("\(relativePath) already exists. Confirm to replace it.", rollbackFailures: rollback())
+                    fail("\(relativePath) already exists. Confirm to replace it.", kind: .warning, rollbackFailures: rollback())
                     return nil
                 }
                 do {
@@ -272,7 +272,7 @@ extension SketchyBarStore {
                     // first.
                     _ = try backupService.backup(fileURL: url, rootURL: rootURL)
                 } catch {
-                    fail("Could not back up \(relativePath): \(error.localizedDescription)", rollbackFailures: rollback())
+                    fail("Could not back up \(relativePath): \(error.localizedDescription)", kind: .error, rollbackFailures: rollback())
                     return nil
                 }
             }
@@ -284,7 +284,7 @@ extension SketchyBarStore {
                 )
                 try replacer.writeAtomicallyPreservingSymlinks(contents, to: url)
             } catch {
-                fail("Could not create \(relativePath): \(error.localizedDescription)", rollbackFailures: rollback())
+                fail("Could not create \(relativePath): \(error.localizedDescription)", kind: .error, rollbackFailures: rollback())
                 return nil
             }
             written.append(url)
@@ -355,7 +355,7 @@ extension SketchyBarStore {
     ) -> Bool {
         let failures = rollbackNewConfigFiles(files, previous: previous, rootURL: rootURL, removeRoot: removeRoot)
         guard failures.isEmpty else {
-            statusMessage = "Undo failed and part of the config was left on disk: \(failures.joined(separator: "; ")). The config stays in the library."
+            setStatus("Undo failed and part of the config was left on disk: \(failures.joined(separator: "; ")). The config stays in the library.", kind: .error)
             return false
         }
         configs.removeAll { $0.id == config.id }
@@ -364,7 +364,7 @@ extension SketchyBarStore {
             // The history stays, so the creation can be done again.
             selectConfig(first.id, keepHistory: true)
         }
-        statusMessage = "Removed the config \(config.name)."
+        setStatus("Removed the config \(config.name).", kind: .success)
         return true
     }
 
@@ -398,7 +398,7 @@ extension SketchyBarStore {
         for relativePath in files.keys.sorted() {
             let url = rootURL.appendingPathComponent(relativePath).standardizedFileURL
             guard diskMatchesStateAfterUndo(at: url, expected: previous[url]) else {
-                statusMessage = "Redo failed: \(relativePath) changed on disk."
+                setStatus("Redo failed: \(relativePath) changed on disk.", kind: .error)
                 return false
             }
         }
@@ -413,7 +413,7 @@ extension SketchyBarStore {
         // The history stays, so the creation can be taken back again.
         selectConfig(config.id, keepHistory: true)
         let isSelected = selectedConfigID == config.id
-        statusMessage = createdConfigMessage(config.name, fileCount: written.count, isSelected: isSelected)
+        setStatus(createdConfigMessage(config.name, fileCount: written.count, isSelected: isSelected), kind: isSelected ? .success : .warning)
         return true
     }
 
@@ -441,14 +441,14 @@ extension SketchyBarStore {
     @discardableResult
     func createItemFile(contents: String, at url: URL, overwrite: Bool = false, undoTitle: String? = nil) -> Bool {
         guard isInsideConfigRoot(url) else {
-            statusMessage = "Refusing to write outside the config folder: \(url.path)"
+            setStatus("Refusing to write outside the config folder: \(url.path)", kind: .warning)
             return false
         }
 
         let replacer = SafeFileReplacer()
         let existed = replacer.itemExists(at: url)
         if existed, !overwrite {
-            statusMessage = "\(url.lastPathComponent) already exists. Confirm to replace it."
+            setStatus("\(url.lastPathComponent) already exists. Confirm to replace it.", kind: .warning)
             return false
         }
 
@@ -459,7 +459,7 @@ extension SketchyBarStore {
             // cannot be read is never replaced, because such a change
             // could never be undone.
             guard let bytes = try? Data(contentsOf: url) else {
-                statusMessage = "Could not read \(url.lastPathComponent), so it is not replaced."
+                setStatus("Could not read \(url.lastPathComponent), so it is not replaced.", kind: .error)
                 return false
             }
             previousBytes = bytes
@@ -467,7 +467,7 @@ extension SketchyBarStore {
                 // A file that is replaced is kept in the backup mirror first.
                 _ = try backupService.backup(fileURL: url, rootURL: configRoot)
             } catch {
-                statusMessage = "Could not back up \(url.lastPathComponent): \(error.localizedDescription)"
+                setStatus("Could not back up \(url.lastPathComponent): \(error.localizedDescription)", kind: .error)
                 return false
             }
         }
@@ -479,7 +479,7 @@ extension SketchyBarStore {
             )
             try replacer.writeAtomicallyPreservingSymlinks(contents, to: url)
         } catch {
-            statusMessage = "Could not create \(url.lastPathComponent): \(error.localizedDescription)"
+            setStatus("Could not create \(url.lastPathComponent): \(error.localizedDescription)", kind: .error)
             return false
         }
 
@@ -487,7 +487,7 @@ extension SketchyBarStore {
         if let created = files.first(where: { $0.url.standardizedFileURL.path == url.standardizedFileURL.path }) {
             selectedFileID = created.id
         }
-        statusMessage = "Created \(url.lastPathComponent)."
+        setStatus("Created \(url.lastPathComponent).", kind: .success)
 
         registerUndo(UndoAction(
             title: undoTitle ?? "Create \(url.lastPathComponent)",
@@ -515,7 +515,7 @@ extension SketchyBarStore {
             // The file is there, so it must still hold the text the app
             // wrote.
             guard let text = String(data: current, encoding: .utf8), text == contents else {
-                statusMessage = "Undo failed: \(url.lastPathComponent) changed on disk and was not removed."
+                setStatus("Undo failed: \(url.lastPathComponent) changed on disk and was not removed.", kind: .error)
                 return false
             }
         }
@@ -542,12 +542,12 @@ extension SketchyBarStore {
                 try FileManager.default.removeItem(at: url)
             }
         } catch {
-            statusMessage = "Undo failed: \(error.localizedDescription)"
+            setStatus("Undo failed: \(error.localizedDescription)", kind: .error)
             return false
         }
 
         reload(preservingDraftsExcept: [])
-        statusMessage = "Removed \(url.lastPathComponent)."
+        setStatus("Removed \(url.lastPathComponent).", kind: .success)
         return true
     }
 
@@ -564,10 +564,10 @@ extension SketchyBarStore {
             let record = LoaderLineRecord(change: change, line: line, rootURL: configRoot)
             loaderLineRecords[key] = record
             reload(preservingDraftsExcept: [])
-            statusMessage = "Added the loader line to \(entrypointURL.lastPathComponent)."
+            setStatus("Added the loader line to \(entrypointURL.lastPathComponent).", kind: .success)
             return record
         } catch {
-            statusMessage = "\(failurePrefix): \(error.localizedDescription)"
+            setStatus("\(failurePrefix): \(error.localizedDescription)", kind: .error)
             return nil
         }
     }
@@ -606,7 +606,7 @@ extension SketchyBarStore {
     private func writeItemFile(contents: String, at url: URL, expectedAfterUndo: Data?) -> Bool {
         guard isInsideConfigRoot(url) else { return false }
         guard diskMatchesStateAfterUndo(at: url, expected: expectedAfterUndo) else {
-            statusMessage = "Redo failed: \(url.lastPathComponent) changed on disk."
+            setStatus("Redo failed: \(url.lastPathComponent) changed on disk.", kind: .error)
             return false
         }
         do {
@@ -616,11 +616,11 @@ extension SketchyBarStore {
             )
             try SafeFileReplacer().writeAtomicallyPreservingSymlinks(contents, to: url)
         } catch {
-            statusMessage = "Redo failed: \(error.localizedDescription)"
+            setStatus("Redo failed: \(error.localizedDescription)", kind: .error)
             return false
         }
         reload(preservingDraftsExcept: [])
-        statusMessage = "Created \(url.lastPathComponent)."
+        setStatus("Created \(url.lastPathComponent).", kind: .success)
         return true
     }
 
@@ -629,12 +629,12 @@ extension SketchyBarStore {
         do {
             try activationService.restore([record.change], rootURL: record.rootURL)
         } catch {
-            statusMessage = "Undo failed: \(error.localizedDescription)"
+            setStatus("Undo failed: \(error.localizedDescription)", kind: .error)
             return false
         }
         loaderLineRecords.removeValue(forKey: key)
         reload(preservingDraftsExcept: [])
-        statusMessage = "Removed the loader line from \(record.change.entrypointURL.lastPathComponent)."
+        setStatus("Removed the loader line from \(record.change.entrypointURL.lastPathComponent).", kind: .success)
         return true
     }
 
@@ -646,7 +646,7 @@ extension SketchyBarStore {
             return true
         }
         guard current == record.change.previousContents else {
-            statusMessage = "Redo failed: \(record.change.entrypointURL.lastPathComponent) changed on disk."
+            setStatus("Redo failed: \(record.change.entrypointURL.lastPathComponent) changed on disk.", kind: .error)
             return false
         }
         return addLoaderLine(record.line, into: record.change.entrypointURL, key: key, failurePrefix: "Redo failed") != nil
@@ -659,7 +659,7 @@ extension SketchyBarStore {
             do {
                 try activationService.restore([record.change], rootURL: record.rootURL)
             } catch {
-                statusMessage = "Undo failed: \(error.localizedDescription)"
+                setStatus("Undo failed: \(error.localizedDescription)", kind: .error)
                 return false
             }
             return true
@@ -667,7 +667,7 @@ extension SketchyBarStore {
         if current.contains(record.line) {
             // The loader file changed on disk, so the line cannot be taken
             // out without losing the other changes.
-            statusMessage = "Undo failed: \(record.change.entrypointURL.lastPathComponent) changed on disk."
+            setStatus("Undo failed: \(record.change.entrypointURL.lastPathComponent) changed on disk.", kind: .error)
             return false
         }
         // The line is gone already.

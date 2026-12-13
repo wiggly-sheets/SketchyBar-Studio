@@ -103,8 +103,22 @@ final class LiveBarPushRulesTests: XCTestCase {
         let notDrained = SketchyBarRunner.result(from: ProcessRunOutcome(
             status: 0, stdout: Data(), stderr: Data(),
             timedOut: false, drained: false, launchError: nil))
-        XCTAssertEqual(notDrained.failureKind, .daemon("the output of the call did not finish"))
-        XCTAssertNotNil(notDrained.failure)
+        // Its own kind, not a refusal of the daemon, with the sentence
+        // the call showed before the kinds were split.
+        XCTAssertEqual(notDrained.failureKind, .undrained)
+        XCTAssertEqual(notDrained.failure, "the output of the call did not finish")
+    }
+
+    /// A refusal handed in as plain text by a test fake is a refusal of
+    /// the daemon, named as one at the call site.
+    func testADaemonFailureHandedInAsTextIsADaemonRefusal() {
+        let refused = LiveBarCommandResult(output: "", daemonFailure: "Item not found 'clock'")
+        XCTAssertEqual(refused.failureKind, .daemon("Item not found 'clock'"))
+        XCTAssertEqual(refused.failure, "Item not found 'clock'")
+
+        let answered = LiveBarCommandResult(output: "", daemonFailure: nil)
+        XCTAssertNil(answered.failureKind)
+        XCTAssertNil(answered.failure)
     }
 
     /// The name of a property of the bar reaches the daemon without the

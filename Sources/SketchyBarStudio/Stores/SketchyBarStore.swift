@@ -58,7 +58,8 @@ final class SketchyBarStore: ObservableObject {
     @Published var profileName = ""
     @Published var newConfigName = ""
     @Published var newConfigPath = ""
-    @Published var statusMessage = ""
+    /// The status shown to the user. Written only through `setStatus`.
+    @Published var status = Status(message: "", kind: .info)
     @Published var searchText = ""
     @Published var showModifiedOnly = false
     /// The pane the detail view shows.
@@ -277,9 +278,12 @@ final class SketchyBarStore: ObservableObject {
         libraryErrorMessage = libraryError
         // The first scan runs in the background so the window opens right
         // away instead of waiting for the whole config to be read.
-        statusMessage = libraryError.map {
-            "Loading config files... Config library could not be read: \($0)"
-        } ?? "Loading config files..."
+        status = Status(
+            message: libraryError.map {
+                "Loading config files... Config library could not be read: \($0)"
+            } ?? "Loading config files...",
+            kind: libraryError == nil ? .info : .error
+        )
         reloadAsync()
     }
 
@@ -347,7 +351,7 @@ final class SketchyBarStore: ObservableObject {
     /// belongs to is gone.
     private func reportDeadStep(_ action: UndoAction?) {
         guard let action, action.isDead() else { return }
-        statusMessage = "The change cannot be undone any more, because the value it belongs to is gone. The step was dropped from the history."
+        setStatus("The change cannot be undone any more, because the value it belongs to is gone. The step was dropped from the history.", kind: .warning)
     }
 
     var selectedHasUnsavedChanges: Bool {
@@ -356,8 +360,24 @@ final class SketchyBarStore: ObservableObject {
 
     var selectedConfigProfileID: String { selectedConfig?.id ?? "default" }
 
+    /// The current status message, for the views and the tests that read it.
+    var statusMessage: String { status.message }
+
     /// How the current status message should be shown.
-    var statusKind: StatusKind { StatusKind(message: statusMessage) }
+    var statusKind: StatusKind { status.kind }
+
+    /// Sets the status. This is the one writer of `status` after init:
+    /// the caller names the kind, because only the caller knows what
+    /// the message means.
+    func setStatus(_ message: String, kind: StatusKind) {
+        status = Status(message: message, kind: kind)
+    }
+
+    /// Sets the status from a status value that was built where the
+    /// outcome was known.
+    func setStatus(_ newStatus: Status) {
+        status = newStatus
+    }
 
     var isSelectedConfigLive: Bool {
         guard let selectedConfig else { return false }
@@ -434,7 +454,7 @@ final class SketchyBarStore: ObservableObject {
         // Sessions only exist for the current root, so switching configs
         // drops the drafts of the old root. Refuse while they are unsaved.
         if hasUnsavedChanges(in: configRoot) {
-            statusMessage = "Save or discard your edits in \(selectedConfig?.name ?? configRoot.lastPathComponent) before switching configs."
+            setStatus("Save or discard your edits in \(selectedConfig?.name ?? configRoot.lastPathComponent) before switching configs.", kind: .warning)
             return
         }
         selectedConfigID = id
@@ -482,13 +502,13 @@ final class SketchyBarStore: ObservableObject {
     func addConfig(name: String, path: String, selectAfterAdd: Bool) {
         let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmedName.isEmpty else {
-            statusMessage = "Give the config a name before adding it."
+            setStatus("Give the config a name before adding it.", kind: .warning)
             return
         }
         let expanded = NSString(string: path).expandingTildeInPath
         let url = URL(fileURLWithPath: expanded)
         guard !expanded.isEmpty else {
-            statusMessage = "Choose a config folder first."
+            setStatus("Choose a config folder first.", kind: .warning)
             return
         }
         if let existing = configs.first(where: { SketchyBarStore.isSameConfigFolder($0.url, url) }) {
@@ -497,7 +517,7 @@ final class SketchyBarStore: ObservableObject {
         }
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory), isDirectory.boolValue else {
-            statusMessage = "No config folder found at \(url.path)."
+            setStatus("No config folder found at \(url.path).", kind: .warning)
             return
         }
         let config = ConfigWorkspace.make(name: trimmedName, url: url)
@@ -506,18 +526,18 @@ final class SketchyBarStore: ObservableObject {
         saveConfigLibrary()
         newConfigName = ""
         newConfigPath = url.path
-        statusMessage = "Added config \(config.name)."
+        setStatus("Added config \(config.name).", kind: .success)
         if selectAfterAdd { selectConfig(config.id) }
     }
 
     func removeConfig(_ id: ConfigWorkspace.ID) {
         guard configs.count > 1 else {
-            statusMessage = "Keep at least one config."
+            setStatus("Keep at least one config.", kind: .warning)
             return
         }
         guard let config = configs.first(where: { $0.id == id }) else { return }
         guard !hasUnsavedChanges(in: config.url) else {
-            statusMessage = "Save or discard edits in \(config.name) before removing it from the library."
+            setStatus("Save or discard edits in \(config.name) before removing it from the library.", kind: .warning)
             return
         }
         configs.removeAll { $0.id == id }
@@ -532,10 +552,10 @@ final class SketchyBarStore: ObservableObject {
             try configSwitchService.activate(config: selectedConfig)
             hasPushedLiveBar = false
             clearLiveBarKnownValues()
-            statusMessage = "Activated \(selectedConfig.name) as ~/.config/sketchybar symlink."
+            setStatus("Activated \(selectedConfig.name) as ~/.config/sketchybar symlink.", kind: .success)
             applySketchyBarReload()
         } catch {
-            statusMessage = "Config switch failed: \(error.localizedDescription)"
+            setStatus("Config switch failed: \(error.localizedDescription)", kind: .error)
         }
     }
 
@@ -550,11 +570,11 @@ final class SketchyBarStore: ObservableObject {
     }
 
     func applySketchyBarReload() {
-        statusMessage = "Reloading SketchyBar..."
+        setStatus("Reloading SketchyBar...", kind: .info)
         let runner = liveBarRunner
         Task.detached(priority: .userInitiated) { [weak self] in
-            let message = SketchyBarStore.runSketchyBarReload(using: runner)
-            await self?.finishSketchyBarReload(message)
+            let result = SketchyBarStore.runSketchyBarReload(using: runner)
+            await self?.finishSketchyBarReload(result)
         }
     }
 
@@ -566,8 +586,8 @@ final class SketchyBarStore: ObservableObject {
     /// structured values only, exactly as the mode `While Editing` does: a
     /// raw source draft is a whole file, and a half-typed file must not
     /// reach the live bar.
-    private func finishSketchyBarReload(_ message: String) {
-        setStatusMessage(message)
+    private func finishSketchyBarReload(_ result: Status) {
+        setStatus(result)
         // The reload rebuilds every item from the files on disk, so the
         // values of the last push are gone. The next push has to ask the
         // daemon again, or it would report "nothing changed" for exactly
@@ -680,10 +700,6 @@ final class SketchyBarStore: ObservableObject {
     /// unchanged file hands back the values the previous scan produced.
     nonisolated static let scanCache = ConfigScanCache()
 
-    private func setStatusMessage(_ message: String) {
-        statusMessage = message
-    }
-
     /// Runs `sketchybar --reload` through the runner of the live bar, so
     /// the call shares its timeout, its SIGKILL escalation and its pipe
     /// draining instead of a process of its own here.
@@ -692,21 +708,25 @@ final class SketchyBarStore: ObservableObject {
     /// now formatted from the kind of the failure: the timeout and exit
     /// code sentences word this call, and every other failure is shown
     /// after the `Could not run ...` prefix.
-    nonisolated private static func runSketchyBarReload(using runner: LiveBarRunning) -> String {
+    nonisolated private static func runSketchyBarReload(using runner: LiveBarRunning) -> Status {
         let result = runner.run(LiveBarCommand(arguments: ["--reload"]))
-        guard let failure = result.failureKind else { return "SketchyBar reloaded." }
+        guard let failure = result.failureKind else { return Status(message: "SketchyBar reloaded.", kind: .success) }
+        let message: String
         switch failure {
         case .binaryMissing:
-            return "Could not run sketchybar --reload: the SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again."
+            message = "Could not run sketchybar --reload: the SketchyBar binary was not found. Install SketchyBar with Homebrew, then try again."
         case .launchFailed(let reason):
-            return "Could not run sketchybar --reload: \(reason)"
+            message = "Could not run sketchybar --reload: \(reason)"
         case .timedOut(let seconds):
-            return "sketchybar --reload did not finish within \(Int(seconds)) seconds and was stopped."
+            message = "sketchybar --reload did not finish within \(Int(seconds)) seconds and was stopped."
         case .exited(let code):
-            return "sketchybar --reload exited with code \(code)."
+            message = "sketchybar --reload exited with code \(code)."
         case .daemon(let reason):
-            return "Could not run sketchybar --reload: \(reason)"
+            message = "Could not run sketchybar --reload: \(reason)"
+        case .undrained:
+            message = "Could not run sketchybar --reload: the output of the call did not finish"
         }
+        return Status(message: message, kind: .error)
     }
 
     /// Two paths point at the same folder when they resolve to the same
@@ -734,7 +754,7 @@ final class SketchyBarStore: ObservableObject {
 
     func saveConfigLibrary() {
         do { try configLibraryService.save(configs) }
-        catch { statusMessage = "Config library save failed: \(error.localizedDescription)" }
+        catch { setStatus("Config library save failed: \(error.localizedDescription)", kind: .error) }
     }
 
     private static func savedTheme(in defaults: UserDefaults) -> AppTheme {

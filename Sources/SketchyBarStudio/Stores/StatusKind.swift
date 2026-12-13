@@ -1,25 +1,16 @@
 /// How a status message should be shown.
-enum StatusKind {
+enum StatusKind: Equatable {
     case info
     case success
     case warning
     case error
+}
 
-    /// Guesses the kind from the message, so every place that sets a
-    /// message stays consistent.
-    init(message: String) {
-        let lowered = message.lowercased()
-        if lowered.contains("failed") || lowered.contains("could not") || lowered.contains("stopped") || lowered.contains("error") {
-            self = .error
-        } else if lowered.contains("staged") || lowered.contains("save or") || lowered.contains("unsaved") ||
-            lowered.contains("kept as") || lowered.contains("cannot") || lowered.contains("not saved") {
-            self = .warning
-        } else if lowered.hasPrefix("saved") || lowered.hasPrefix("loaded") || lowered.hasPrefix("added") ||
-            lowered.hasPrefix("restored") || lowered.hasPrefix("activated") || lowered.hasPrefix("deactivated") ||
-            lowered.hasPrefix("reverted") || lowered.hasPrefix("discarded") {
-            self = .success
-        } else {
-            self = .info
-        }
-    }
+/// The one status the store shows: the message and how to show it.
+///
+/// The kind travels with the message from the place that knows what
+/// happened, so no reader has to guess the severity from the words.
+struct Status: Equatable {
+    var message: String
+    var kind: StatusKind
 }

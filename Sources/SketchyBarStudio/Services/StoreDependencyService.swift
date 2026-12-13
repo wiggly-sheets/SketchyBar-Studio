@@ -46,10 +46,53 @@ protocol CommandRunner: Sendable {
     func run(_ command: String, _ args: [String]) async -> CommandOutcome
 }
 
+/// How a command failed, when it failed.
+///
+/// The kind travels beside the output text, so a caller never has to
+/// rebuild the meaning of a failure from a sentence in the output.
+enum CommandFailureKind: Equatable, Sendable {
+    /// The command ran past its timeout and was stopped.
+    case timedOut(seconds: TimeInterval)
+    /// The command left a child process holding its output open, so
+    /// the output may be missing.
+    case undrained
+    /// The binary exists, but the process would not start.
+    case launchFailed(String)
+    /// The command ended with a nonzero code.
+    case exited(code: Int32)
+
+    /// The sentence for a caller that only shows text, when the kind
+    /// has one. An exit code has no sentence of its own: the output
+    /// text and the code carry it.
+    var sentence: String? {
+        switch self {
+        case .timedOut(let seconds):
+            return "The command did not finish within \(Int(seconds)) seconds."
+        case .undrained:
+            return "The command left a child process holding its output open."
+        case .launchFailed(let reason):
+            return reason
+        case .exited:
+            return nil
+        }
+    }
+}
+
 struct CommandOutcome: Sendable {
     let status: Int32
     let stdout: String
     let stderr: String
+    /// How the command failed, when it failed. Nil when the runner
+    /// reports no typed failure: a test stub that only holds the
+    /// output text, or a command that ended well.
+    let failureKind: CommandFailureKind?
+
+    init(status: Int32, stdout: String, stderr: String, failureKind: CommandFailureKind? = nil) {
+        self.status = status
+        self.stdout = stdout
+        self.stderr = stderr
+        self.failureKind = failureKind
+    }
 }
 
 /// Runs a command and streams its output.
@@ -236,7 +279,9 @@ struct StoreDependencyService {
         } else {
             status = .missing
         }
-        let err = outcome.stderr.isEmpty ? nil : outcome.stderr
+        // The output text carries the sentence where the runner wrote
+        // one; a typed kind without output text still names its failure.
+        let err = outcome.stderr.isEmpty ? outcome.failureKind?.sentence : outcome.stderr
         return StoreDependencyInstallResult(
             name: dep.name,
             status: status,
@@ -264,6 +309,9 @@ struct RealCommandRunner: CommandRunner, Sendable {
     /// and stops a command that runs past the timeout, so a stuck
     /// dependency install cannot block the app for good. A launch failure
     /// comes back as status -1 with the error as the stderr, as before.
+    /// The outcome also carries the failure as a typed kind, read from
+    /// the outcome of the process; the sentences in the stderr stay for
+    /// the callers that print the output text.
     func runBlocking(_ command: String, _ args: [String], timeout: TimeInterval = 900) -> CommandOutcome {
         let executable = StoreDependencyService.binURL(for: command) ?? URL(fileURLWithPath: command)
         let outcome = ProcessRunner.run(executable: executable, arguments: args, timeout: timeout)
@@ -275,6 +323,29 @@ struct RealCommandRunner: CommandRunner, Sendable {
         }
         return CommandOutcome(status: outcome.status,
                               stdout: String(decoding: outcome.stdout, as: UTF8.self),
-                              stderr: stderrText)
+                              stderr: stderrText,
+                              failureKind: Self.failureKind(of: outcome, timeout: timeout))
+    }
+
+    /// The kind of the failure, read from the outcome of the process.
+    ///
+    /// The precedence is the one of the runner of the live bar: a
+    /// launch that failed, then a timeout, then output that did not
+    /// finish arriving, then a nonzero code. A command that ended
+    /// well has no kind.
+    static func failureKind(of outcome: ProcessRunOutcome, timeout: TimeInterval) -> CommandFailureKind? {
+        if let launchError = outcome.launchError {
+            return .launchFailed(launchError)
+        }
+        if outcome.timedOut {
+            return .timedOut(seconds: timeout)
+        }
+        if !outcome.drained {
+            return .undrained
+        }
+        if outcome.status != 0 {
+            return .exited(code: outcome.status)
+        }
+        return nil
     }
 }

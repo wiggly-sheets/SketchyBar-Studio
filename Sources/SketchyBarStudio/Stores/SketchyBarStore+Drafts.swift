@@ -7,11 +7,11 @@ extension SketchyBarStore {
     @discardableResult
     func update(valueID: LuaEditableValue.ID, draftValue: String) -> Bool {
         guard let location = valueIndex[valueID] else {
-            statusMessage = Self.missingValueStatusMessage
+            setStatus(Self.missingValueStatusMessage, kind: .warning)
             return false
         }
         guard let previous = value(at: location)?.draftValue else {
-            statusMessage = Self.missingValueStatusMessage
+            setStatus(Self.missingValueStatusMessage, kind: .warning)
             return false
         }
         guard applyDraft(valueID: valueID, draftValue: draftValue) else { return false }
@@ -23,7 +23,7 @@ extension SketchyBarStore {
             undo: { [weak self] in
                 guard let self else { return false }
                 guard self.applyDraft(valueID: valueID, draftValue: previous) else {
-                    self.statusMessage = "Undo failed: \(self.statusMessage)"
+                    self.setStatus("Undo failed: \(self.statusMessage)", kind: .error)
                     return false
                 }
                 return true
@@ -40,15 +40,15 @@ extension SketchyBarStore {
     @discardableResult
     private func applyDraft(valueID: LuaEditableValue.ID, draftValue: String) -> Bool {
         guard let location = valueIndex[valueID] else {
-            statusMessage = Self.missingValueStatusMessage
+            setStatus(Self.missingValueStatusMessage, kind: .warning)
             return false
         }
         guard sessions[location.fileID]?.hasRawDraft != true else {
-            statusMessage = "Save or revert the source draft before changing this file with controls."
+            setStatus("Save or revert the source draft before changing this file with controls.", kind: .warning)
             return false
         }
         guard var session = sessions[location.fileID], value(at: location) != nil else {
-            statusMessage = Self.missingValueStatusMessage
+            setStatus(Self.missingValueStatusMessage, kind: .warning)
             return false
         }
         var values = session.file.values
@@ -106,15 +106,15 @@ extension SketchyBarStore {
     func saveSelectedFile() -> Bool {
         guard let selectedFile, var session = sessions[selectedFile.id] else { return false }
         if session.file.isMissingFromDisk {
-            statusMessage = "\(selectedFile.displayName) is missing from disk, so its draft was kept. Put the file back, then save it."
+            setStatus("\(selectedFile.displayName) is missing from disk, so its draft was kept. Put the file back, then save it.", kind: .warning)
             return false
         }
         guard !(session.hasRawDraft && session.hasStructuredDraft) else {
-            statusMessage = DocumentSessionError.competingDrafts.localizedDescription
+            setStatus(DocumentSessionError.competingDrafts.localizedDescription, kind: .error)
             return false
         }
         guard session.hasUnsavedChanges || !stagedLoaderOrders.isEmpty else {
-            statusMessage = "No unsaved changes in \(selectedFile.displayName)."
+            setStatus("No unsaved changes in \(selectedFile.displayName).", kind: .info)
             return true
         }
         let droppedDrafts = missingDraftCount(in: session)
@@ -127,14 +127,14 @@ extension SketchyBarStore {
             }
             for key in stagedLoaderOrders.keys.sorted() { try applyStagedLoaderOrder(forKey: key) }
             reload(preservingDraftsExcept: [selectedFile.id])
-            statusMessage = "Saved \(selectedFile.displayName) and backed up the original under backups/." + droppedDraftSuffix(droppedDrafts)
+            setStatus("Saved \(selectedFile.displayName) and backed up the original under backups/." + droppedDraftSuffix(droppedDrafts), kind: droppedDrafts > 0 ? .warning : .success)
             return true
         } catch {
             if fileContentsSaved {
                 reload(preservingDraftsExcept: [selectedFile.id])
-                statusMessage = "Saved \(selectedFile.displayName), but its loader order could not be saved: \(error.localizedDescription)"
+                setStatus("Saved \(selectedFile.displayName), but its loader order could not be saved: \(error.localizedDescription)", kind: .warning)
             } else {
-                statusMessage = "Save failed for \(selectedFile.displayName): \(error.localizedDescription)"
+                setStatus("Save failed for \(selectedFile.displayName): \(error.localizedDescription)", kind: .error)
             }
             return false
         }
@@ -146,14 +146,14 @@ extension SketchyBarStore {
         // quit guard does not offer a save that cannot save everything.
         let changedIDs = Set((files + missingFiles).compactMap { hasUnsavedChanges(fileID: $0.id) ? $0.id : nil })
         guard !changedIDs.isEmpty else {
-            statusMessage = "No unsaved changes."
+            setStatus("No unsaved changes.", kind: .info)
             return true
         }
         var savedFileIDs: Set<ConfigFile.ID> = []
         var droppedDrafts = 0
         var missingFileNames: [String] = []
         guard !files.contains(where: { sessions[$0.id]?.hasRawDraft == true && $0.hasUnsavedChanges }) else {
-            statusMessage = DocumentSessionError.competingDrafts.localizedDescription
+            setStatus(DocumentSessionError.competingDrafts.localizedDescription, kind: .error)
             return false
         }
         do {
@@ -172,12 +172,12 @@ extension SketchyBarStore {
             }
             for key in stagedLoaderOrders.keys.sorted() { try applyStagedLoaderOrder(forKey: key) }
             reload(preservingDraftsExcept: savedFileIDs)
-            statusMessage = savedMessage(savedCount: savedFileIDs.count, missingFileNames: missingFileNames)
-                + droppedDraftSuffix(droppedDrafts)
+            setStatus(savedMessage(savedCount: savedFileIDs.count, missingFileNames: missingFileNames)
+                + droppedDraftSuffix(droppedDrafts), kind: missingFileNames.isEmpty && droppedDrafts == 0 ? .success : .warning)
             return missingFileNames.isEmpty
         } catch {
             if !savedFileIDs.isEmpty { reload(preservingDraftsExcept: savedFileIDs) }
-            statusMessage = "Save All stopped: \(error.localizedDescription)"
+            setStatus("Save All stopped: \(error.localizedDescription)", kind: .error)
             return false
         }
     }
@@ -195,7 +195,7 @@ extension SketchyBarStore {
         let capturedKey = loaderKey(for: selectedFile)
         let capturedOrder = capturedKey.flatMap { stagedLoaderOrders[$0] }
         applyDiscardChanges(for: fileID)
-        statusMessage = "Discarded unsaved edits for \(selectedFile.displayName)."
+        setStatus("Discarded unsaved edits for \(selectedFile.displayName).", kind: .success)
         registerUndo(UndoAction(
             title: "Discard edits of \(selectedFile.displayName)",
             coalescingKey: nil,
@@ -248,7 +248,7 @@ extension SketchyBarStore {
 
     func prepareSourceEditing(for file: ConfigFile) {
         guard !file.hasUnsavedChanges else {
-            statusMessage = "Save or discard control edits in \(file.displayName) before editing its source."
+            setStatus("Save or discard control edits in \(file.displayName) before editing its source.", kind: .warning)
             return
         }
         guard var session = sessions[file.id] else { return }
@@ -259,7 +259,7 @@ extension SketchyBarStore {
         store(session: rescanValues(in: session))
         sourceDraftRevision &+= 1
         if loaded != session.savedContents {
-            statusMessage = "\(file.displayName) changed on disk. It was read again, so the preview shows the file as it is now."
+            setStatus("\(file.displayName) changed on disk. It was read again, so the preview shows the file as it is now.", kind: .warning)
         }
     }
 
@@ -343,7 +343,7 @@ extension SketchyBarStore {
         guard let message = previewIssue(for: file), statusMessage != message else { return }
         Task { [weak self] in
             guard let self, self.statusMessage != message else { return }
-            self.statusMessage = message
+            self.setStatus(message, kind: .warning)
         }
     }
 
@@ -369,7 +369,7 @@ extension SketchyBarStore {
 
     func updateSourceContents(_ contents: String, for file: ConfigFile) {
         guard !file.hasUnsavedChanges else {
-            statusMessage = "Save or discard control edits before changing this file's source."
+            setStatus("Save or discard control edits before changing this file's source.", kind: .warning)
             return
         }
         guard var session = sessions[file.id] else { return }
@@ -402,7 +402,7 @@ extension SketchyBarStore {
         // closure, so the session is there.
         guard var session = sessions[fileID] else { return false }
         guard !session.file.hasUnsavedChanges else {
-            statusMessage = "Save or discard control edits before changing this file's source."
+            setStatus("Save or discard control edits before changing this file's source.", kind: .warning)
             return false
         }
         session.updateSourceContents(contents)
@@ -419,7 +419,7 @@ extension SketchyBarStore {
         session.discardSourceChanges()
         store(session: rescanValues(in: session))
         sourceDraftRevision &+= 1
-        if session.loadError == nil { statusMessage = "Reverted source edits for \(file.displayName)." }
+        if session.loadError == nil { setStatus("Reverted source edits for \(file.displayName).", kind: .success) }
         registerUndo(UndoAction(
             title: "Revert source of \(file.displayName)",
             coalescingKey: nil,
@@ -445,7 +445,7 @@ extension SketchyBarStore {
     @discardableResult
     func saveRawContents(for file: ConfigFile) -> Bool {
         guard var session = sessions[file.id], session.hasRawDraft else {
-            statusMessage = "No unsaved source changes in \(file.displayName)."
+            setStatus("No unsaved source changes in \(file.displayName).", kind: .info)
             return true
         }
         do {
@@ -453,10 +453,10 @@ extension SketchyBarStore {
             sessions[file.id] = session
             sourceDraftRevision &+= 1
             reload(preservingDraftsExcept: [file.id])
-            statusMessage = "Saved source for \(file.displayName) and backed up the original under backups/."
+            setStatus("Saved source for \(file.displayName) and backed up the original under backups/.", kind: .success)
             return true
         } catch {
-            statusMessage = "Source save failed for \(file.displayName): \(error.localizedDescription)"
+            setStatus("Source save failed for \(file.displayName): \(error.localizedDescription)", kind: .error)
             return false
         }
     }

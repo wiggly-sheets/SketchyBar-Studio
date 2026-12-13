@@ -51,9 +51,10 @@ struct SketchyBarRunner: LiveBarRunning {
 
     /// The result of a call, read from the outcome of its process.
     ///
-    /// A call whose output was not drained is a failure, not a success:
-    /// a child that holds a pipe open can hide the refusal of the daemon
-    /// in the output that never arrived.
+    /// A call whose output was not drained is a failure, not a success
+    /// and not a refusal of the daemon: a child that holds a pipe open
+    /// can hide the refusal of the daemon in the output that never
+    /// arrived, so the failure is its own kind.
     static func result(from outcome: ProcessRunOutcome) -> LiveBarCommandResult {
         if let launchError = outcome.launchError {
             return LiveBarCommandResult(output: "", failureKind: .launchFailed(launchError))
@@ -62,7 +63,7 @@ struct SketchyBarRunner: LiveBarRunning {
             return LiveBarCommandResult(output: "", failureKind: .timedOut(seconds: Self.timeout))
         }
         if !outcome.drained {
-            return LiveBarCommandResult(output: "", failureKind: .daemon("the output of the call did not finish"))
+            return LiveBarCommandResult(output: "", failureKind: .undrained)
         }
 
         let text = String(data: outcome.stdout, encoding: .utf8) ?? ""

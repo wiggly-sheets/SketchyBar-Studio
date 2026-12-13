@@ -216,9 +216,10 @@ struct QuickOpenView: View {
     private func activate(_ result: QuickOpenSearch.Result) {
         store.selectedFileID = result.fileID
         store.searchText = result.keyPath ?? ""
-        store.statusMessage = result.kind == .file
-            ? "Opened \(result.fileName)."
-            : "Opened \(result.keyPath ?? "") in \(result.fileName)."
+        store.setStatus(
+            result.kind == .file ? "Opened \(result.fileName)." : "Opened \(result.keyPath ?? "") in \(result.fileName).",
+            kind: .info
+        )
         dismiss()
     }
 }
