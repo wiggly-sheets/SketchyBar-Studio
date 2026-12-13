@@ -21,6 +21,7 @@ Core goals:
 - `Sources/SketchyBarStudio/Models` - config/profile/theme data models.
 - `Sources/SketchyBarStudio/Services` - file discovery, parsing, config switching, activation toggles, profile archive logic.
 - `Sources/SketchyBarStudio/Stores/SketchyBarStore.swift` - main observable app state and actions.
+- `Sources/SketchyBarStudio/Stores/DraftSessionController.swift`, `LoaderOrderController.swift`, `LiveBarPushCoordinator.swift` - controllers/coordinator extracted from the store (draft sessions and undo, staged loader orders, debounced live-bar push); the store forwards its former API to them.
 - `Sources/SketchyBarStudio/Views` - SwiftUI UI.
 - `Sources/SketchyBarStudio/Support` - focused platform/value helpers.
 - `Sources/CSketchyBar` - vendored SketchyBar C subset, the preview shim, the preview API and the public preview header.
