@@ -28,7 +28,10 @@ struct BarRenderView: View {
     @ObservedObject var store: SketchyBarStore
     let theme: AppTheme
     @ObservedObject var state: BarRenderState
-    @State private var isOneToOne = false
+    /// True size by default: the simulation draws the bar at the exact
+    /// point size it has in the real menu bar and scrolls sideways,
+    /// instead of shrinking the whole display width into the pane.
+    @AppStorage("simulation.oneToOne") private var isOneToOne = true
     /// The picked simulation item lives in the store, shared with the
     /// inspector panel on the split view.
     private var selectedAlias: String? {
