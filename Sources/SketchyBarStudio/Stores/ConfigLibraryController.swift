@@ -199,7 +199,10 @@ final class ConfigLibraryController: ObservableObject {
                 // The same folder may have been re-added under a new id
                 // while the undo step sat on the stack; restoring would
                 // then duplicate the library entry.
-                guard !configs.contains(where: { $0.id == id || $0.url == config.url }) else { return false }
+                guard !configs.contains(where: { $0.id == id || Self.isSameConfigFolder($0.url, config.url) }) else {
+                    setStatusHandler("A config for this folder is already in the library.", .warning)
+                    return false
+                }
                 configs.insert(config, at: min(removedIndex, configs.count))
                 refreshLibraryProfilesHandler()
                 saveConfigLibrary()
