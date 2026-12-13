@@ -92,6 +92,18 @@ enum ConfigPath {
         return !components.contains("..")
     }
 
+    /// The url with every symlink in it resolved, dangling links included.
+    ///
+    /// A dangling symlink resolves to where its link points, even when
+    /// that target does not exist yet, so a write through the link lands
+    /// on the target instead of replacing the link. A path with no
+    /// absolute prefix keeps its standardized spelling.
+    static func resolvedURL(of url: URL) -> URL {
+        let path = resolvedPath(of: url)
+        guard path.hasPrefix("/") else { return url.standardizedFileURL }
+        return URL(fileURLWithPath: path, isDirectory: url.hasDirectoryPath)
+    }
+
     /// The path of a url with every symlink in it resolved.
     ///
     /// A path that does not exist yet is resolved as far as it exists, so

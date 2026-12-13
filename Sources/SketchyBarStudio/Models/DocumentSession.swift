@@ -87,30 +87,50 @@ struct DocumentSession {
     /// `file` from the freshly scanned `scanned` file, keeping the drafts
     /// that can still be matched to a value. A draft that cannot be matched
     /// safely is kept in the list and flagged as missing instead of being
-    /// dropped or applied to another value. Returns how many drafts were
-    /// kept that are no longer in the file.
+    /// dropped or applied to another value. A draft an earlier reload
+    /// already flagged as missing is matched again on every merge, so a
+    /// value that comes back reattaches to its scanned row instead of
+    /// staying flagged beside it. Returns how many drafts were kept that
+    /// are no longer in the file.
     @discardableResult
     mutating func merge(from scanned: ConfigFile) -> Int {
         let previousValues = file.values.filter { !$0.isMissingFromFile }
         let drafts = previousValues.filter { $0.draftValue != $0.originalValue }
         var draftsByTarget: [LuaEditableValue.ID: LuaEditableValue] = [:]
-        // Drafts an earlier reload already flagged as missing stay missing.
-        // They are carried through untouched instead of being matched again,
-        // and they count towards the returned total so every reload keeps
-        // reporting them until a save or discard drops them.
-        var missingDrafts = file.values.filter { $0.isMissingFromFile && $0.draftValue != $0.originalValue }
+        var missingDrafts: [LuaEditableValue] = []
         var takenTargets: Set<LuaEditableValue.ID> = []
 
         for draft in drafts {
-            guard let target = Self.target(
-                for: draft,
-                in: scanned.values,
-                previousValues: previousValues,
-                taken: takenTargets
-            ) else {
+            guard let target = Self.exactIdentityTarget(for: draft, in: scanned.values, previousValues: previousValues, taken: takenTargets)
+                ?? Self.target(
+                    for: draft,
+                    in: scanned.values,
+                    previousValues: previousValues,
+                    taken: takenTargets
+                ) else {
                 var kept = draft
                 kept.isMissingFromFile = true
                 missingDrafts.append(kept)
+                continue
+            }
+            draftsByTarget[target.id] = draft
+            takenTargets.insert(target.id)
+        }
+
+        // Drafts an earlier reload already flagged as missing are matched
+        // again, so a value restored on disk reattaches to its scanned row
+        // instead of staying flagged beside it, under the same id the
+        // value carries again. Only an exact identity or a single value
+        // still holding the draft's text reattaches: the stable-key
+        // fallback of `target` is not used here, because the ordinal it
+        // reads belonged to the file before the value went missing, and a
+        // block inserted since then would take that ordinal and claim a
+        // draft made on another value.
+        let carriedDrafts = file.values.filter { $0.isMissingFromFile && $0.draftValue != $0.originalValue }
+        for draft in carriedDrafts {
+            guard let target = Self.exactIdentityTarget(for: draft, in: scanned.values, previousValues: file.values, taken: takenTargets)
+                ?? Self.uniqueTextTarget(for: draft, in: scanned.values, taken: takenTargets) else {
+                missingDrafts.append(draft)
                 continue
             }
             draftsByTarget[target.id] = draft
@@ -121,9 +141,11 @@ struct DocumentSession {
             guard let draft = draftsByTarget[scannedValue.id] else { return scannedValue }
             var merged = scannedValue
             merged.draftValue = draft.draftValue
+            merged.isMissingFromFile = false
             return merged
         }
         values.append(contentsOf: missingDrafts)
+        values = Self.uniquifiedIDs(values)
         file = ConfigFile(url: scanned.url, rootURL: scanned.rootURL, kind: scanned.kind, values: values, activationReference: scanned.activationReference)
         return missingDrafts.count
     }
@@ -150,6 +172,101 @@ struct DocumentSession {
         let oldCount = previousValues.filter { $0.keyPath == draft.keyPath }.count
         guard oldCount == candidates.count else { return nil }
         return sameText.first { $0.stableKey == draft.stableKey }
+    }
+
+    /// The scanned value at the exact place a draft came from: the same
+    /// file path, key path, line and value start offset, still holding
+    /// the text the draft was made from. Those four fields are what the
+    /// value id is built from (`LuaEditableValue.scanned`), so this is
+    /// the row the draft was made on even when a block inserted elsewhere
+    /// shifted the stable-key ordinals. A row at that place holding
+    /// different text is a value the user did not edit, so it never
+    /// matches here.
+    ///
+    /// The count guard matters: a block inserted at the very place the
+    /// draft came from holds the same place fields and text, because its
+    /// first lines sit where the original block's first lines sat. Only
+    /// when the number of values with the key path did not change does
+    /// an exact place match prove the row is the draft's own value.
+    private static func exactIdentityTarget(
+        for draft: LuaEditableValue,
+        in scanned: [LuaEditableValue],
+        previousValues: [LuaEditableValue],
+        taken: Set<LuaEditableValue.ID>
+    ) -> LuaEditableValue? {
+        let candidates = scanned.filter { $0.keyPath == draft.keyPath }
+        guard previousValues.filter({ $0.keyPath == draft.keyPath }).count == candidates.count else {
+            return nil
+        }
+        return scanned.first { candidate in
+            !taken.contains(candidate.id)
+                && candidate.fileURL.path == draft.fileURL.path
+                && candidate.keyPath == draft.keyPath
+                && candidate.lineNumber == draft.lineNumber
+                && candidate.valueStartOffset == draft.valueStartOffset
+                && candidate.originalValue == draft.originalValue
+        }
+    }
+
+    /// The only scanned value still holding a carried draft's text under
+    /// its key path, when there is exactly one.
+    private static func uniqueTextTarget(
+        for draft: LuaEditableValue,
+        in scanned: [LuaEditableValue],
+        taken: Set<LuaEditableValue.ID>
+    ) -> LuaEditableValue? {
+        let sameText = scanned.filter { candidate in
+            candidate.keyPath == draft.keyPath
+                && candidate.originalValue == draft.originalValue
+                && !taken.contains(candidate.id)
+        }
+        return sameText.count == 1 ? sameText[0] : nil
+    }
+
+    /// The values with duplicate ids made unique, keeping the first row
+    /// under each id.
+    ///
+    /// A missing draft kept beside a scanned row at the place the draft
+    /// came from, holding different text, would carry that row's id: the
+    /// id names the place, and both rows name it. The later row gets a
+    /// `#missing` suffix so the value list and the value index never hold
+    /// two rows under one id. Its place fields stay as they are, so a
+    /// later merge can still reattach it by exact identity.
+    private static func uniquifiedIDs(_ values: [LuaEditableValue]) -> [LuaEditableValue] {
+        var seen: Set<LuaEditableValue.ID> = []
+        return values.map { value in
+            guard seen.contains(value.id) else {
+                seen.insert(value.id)
+                return value
+            }
+            var candidate = "\(value.id)#missing"
+            var suffix = 2
+            while seen.contains(candidate) {
+                candidate = "\(value.id)#missing-\(suffix)"
+                suffix += 1
+            }
+            seen.insert(candidate)
+            return withID(value, id: candidate)
+        }
+    }
+
+    private static func withID(_ value: LuaEditableValue, id: String) -> LuaEditableValue {
+        var copy = LuaEditableValue(
+            id: id,
+            fileURL: value.fileURL,
+            keyPath: value.keyPath,
+            lineNumber: value.lineNumber,
+            kind: value.kind,
+            originalValue: value.originalValue,
+            draftValue: value.draftValue,
+            suggestedValues: value.suggestedValues,
+            valueStartOffset: value.valueStartOffset,
+            valueEndOffset: value.valueEndOffset,
+            sourceSnapshot: value.sourceSnapshot
+        )
+        copy.stableKey = value.stableKey
+        copy.isMissingFromFile = value.isMissingFromFile
+        return copy
     }
 
     /// Marks the file as gone from disk. The session keeps its values and

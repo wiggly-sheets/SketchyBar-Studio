@@ -318,11 +318,11 @@ struct ShellConfigCommandParser {
             // The whitespace and the line continuations separate the words.
             while index < characters.count {
                 if characters[index].isWhitespace {
-                    if characters[index].isNewline { line += 1 }
+                    if QuotedStringScanner.isShellLineEnding(characters[index]) { line += 1 }
                     index += 1
                     continue
                 }
-                if characters[index] == "\\", index + 1 < characters.count, characters[index + 1].isNewline {
+                if characters[index] == "\\", index + 1 < characters.count, QuotedStringScanner.isShellLineEnding(characters[index + 1]) {
                     index += 2
                     continue
                 }
@@ -330,7 +330,7 @@ struct ShellConfigCommandParser {
             }
             guard index < characters.count else { break }
             if characters[index] == "#" {
-                while index < characters.count, !characters[index].isNewline { index += 1 }
+                while index < characters.count, !QuotedStringScanner.isShellLineEnding(characters[index]) { index += 1 }
                 continue
             }
 
@@ -344,7 +344,7 @@ struct ShellConfigCommandParser {
 
                 if character == "\\" {
                     let next = index + 1
-                    if next < characters.count, characters[next].isNewline {
+                    if next < characters.count, QuotedStringScanner.isShellLineEnding(characters[next]) {
                         // The line continues on the next one.
                         index = next + 1
                         continue
@@ -359,7 +359,7 @@ struct ShellConfigCommandParser {
                 if character == "'" {
                     index += 1
                     while index < characters.count, characters[index] != "'" {
-                        if characters[index].isNewline { line += 1 }
+                        if QuotedStringScanner.isShellLineEnding(characters[index]) { line += 1 }
                         text.append(characters[index])
                         index += 1
                     }
@@ -375,7 +375,7 @@ struct ShellConfigCommandParser {
                             let next = index + 1
                             if next < characters.count,
                                QuotedStringScanner.isShellDoubleQuotedEscape(characters[next]) {
-                                if characters[next].isNewline { line += 1 }
+                                if QuotedStringScanner.isShellLineEnding(characters[next]) { line += 1 }
                                 text.append(characters[next])
                                 index = next + 1
                                 continue
@@ -385,7 +385,7 @@ struct ShellConfigCommandParser {
                             index += 1
                             break
                         }
-                        if inner.isNewline { line += 1 }
+                        if QuotedStringScanner.isShellLineEnding(inner) { line += 1 }
                         text.append(inner)
                         index += 1
                     }

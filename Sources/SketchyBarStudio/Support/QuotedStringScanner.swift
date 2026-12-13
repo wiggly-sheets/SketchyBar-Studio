@@ -56,12 +56,20 @@ enum QuotedStringScanner {
         return characters.count
     }
 
+    /// True when the character is a shell line ending: LF, a lone CR, or
+    /// the CRLF pair, which is one Character here. The shell does not
+    /// treat U+0085, U+2028 or U+2029 as line endings, so those stay
+    /// ordinary characters even though `Character.isNewline` counts them.
+    static func isShellLineEnding(_ character: Character) -> Bool {
+        character == "\n" || character == "\r" || character == "\r\n"
+    }
+
     /// True when a backslash escapes the character inside a shell
     /// double-quoted string: only `$`, a backtick, `"`, `\` and a
     /// newline are escaped there. A newline is LF, a lone CR, or the
     /// CRLF pair, which is one Character here.
     static func isShellDoubleQuotedEscape(_ character: Character) -> Bool {
-        character == "$" || character == "`" || character == "\"" || character == "\\" || character.isNewline
+        character == "$" || character == "`" || character == "\"" || character == "\\" || isShellLineEnding(character)
     }
 
     /// The index after the quoted string that starts at `start` in the

@@ -299,7 +299,7 @@ struct ShellConfigScanner: ConfigSourceScanner {
             let character = characters[index]
             if character == "\\", index + 1 < characters.count,
                QuotedStringScanner.isShellDoubleQuotedEscape(characters[index + 1]) {
-                if !characters[index + 1].isNewline {
+                if !QuotedStringScanner.isShellLineEnding(characters[index + 1]) {
                     result.append(character)
                 }
                 result.append(characters[index + 1])

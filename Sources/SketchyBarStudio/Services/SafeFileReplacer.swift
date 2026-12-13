@@ -61,9 +61,14 @@ struct SafeFileReplacer {
     }
 
     /// Resolves `url` to the file it points at when `url` is a symlink.
+    ///
+    /// The resolution is dangling-aware: a link whose target does not
+    /// exist yet still resolves to that target, so a write through it
+    /// creates the target and keeps the link instead of replacing the
+    /// link with a regular file.
     func resolvedFileURL(for url: URL) -> URL {
         guard isSymlink(url) else { return url }
-        return url.resolvingSymlinksInPath().standardizedFileURL
+        return ConfigPath.resolvedURL(of: url)
     }
 
     /// Builds a path for a displaced copy under Application Support so the
