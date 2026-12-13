@@ -45,14 +45,14 @@ enum AppTheme: String, CaseIterable, Identifiable {
             let palette = theme.palette
             let light = theme.lightPalette
             colors[theme] = ResolvedColors(
-                background: dynamicColor(light: light.background, dark: palette.background),
-                surface: dynamicColor(light: light.surface, dark: palette.surface),
-                accent: dynamicColor(light: light.accent, dark: palette.accent),
-                muted: dynamicColor(light: readableTextHex(light.muted, on: light.surface),
+                background: Color.dynamicColor(light: light.background, dark: palette.background),
+                surface: Color.dynamicColor(light: light.surface, dark: palette.surface),
+                accent: Color.dynamicColor(light: light.accent, dark: palette.accent),
+                muted: Color.dynamicColor(light: readableTextHex(light.muted, on: light.surface),
                                      dark: readableTextHex(palette.muted, on: palette.surface)),
-                string: dynamicColor(light: light.string, dark: palette.string),
-                number: dynamicColor(light: light.number, dark: palette.number),
-                variable: dynamicColor(light: light.variable, dark: palette.variable)
+                string: Color.dynamicColor(light: light.string, dark: palette.string),
+                number: Color.dynamicColor(light: light.number, dark: palette.number),
+                variable: Color.dynamicColor(light: light.variable, dark: palette.variable)
             )
         }
         return colors
@@ -70,7 +70,7 @@ enum AppTheme: String, CaseIterable, Identifiable {
             return hex
         }
         let surfaceParsed = SketchyBarColor.parse(surface)
-        let backgroundIsDark = ((surfaceParsed?.red ?? 0) + (surfaceParsed?.green ?? 0) + (surfaceParsed?.blue ?? 0)) / 3 < 128.0 / 255.0
+        let backgroundIsDark = surfaceParsed?.isDark ?? true
         let target = backgroundIsDark ? "ffffff" : "000000"
         for step in 1...10 {
             let candidate = mix(hex, target, amount: Double(step) / 10)
@@ -79,20 +79,6 @@ enum AppTheme: String, CaseIterable, Identifiable {
             }
         }
         return backgroundIsDark ? "#ffffff" : "#000000"
-    }
-
-    /// A color that resolves to the light palette in a light appearance
-    /// and to the dark palette in a dark one, so the theme follows the
-    /// system (or the appearance the user pinned) with no call-site work.
-    private static func dynamicColor(light lightHex: String, dark darkHex: String) -> Color {
-        Color(NSColor(name: nil) { appearance in
-            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-            guard let parsed = SketchyBarColor.parse(isDark ? darkHex : lightHex) else { return .clear }
-            return NSColor(srgbRed: CGFloat(parsed.red),
-                           green: CGFloat(parsed.green),
-                           blue: CGFloat(parsed.blue),
-                           alpha: CGFloat(parsed.alpha))
-        })
     }
 
     private static func mix(_ first: String, _ second: String, amount: Double) -> String {

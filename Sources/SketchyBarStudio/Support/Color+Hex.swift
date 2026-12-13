@@ -5,6 +5,19 @@ extension Color {
     init(hexLike value: String) {
         self = SketchyBarColor.parse(value)?.color ?? .secondary
     }
+
+    /// A color that resolves to the light value in a light appearance and
+    /// to the dark value in a dark one. An unparsable value is clear.
+    static func dynamicColor(light: String, dark: String) -> Color {
+        Color(NSColor(name: nil) { appearance in
+            let isDarkAppearance = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            guard let parsed = SketchyBarColor.parse(isDarkAppearance ? dark : light) else { return .clear }
+            return NSColor(srgbRed: CGFloat(parsed.red),
+                           green: CGFloat(parsed.green),
+                           blue: CGFloat(parsed.blue),
+                           alpha: CGFloat(parsed.alpha))
+        })
+    }
 }
 
 struct SketchyBarColor {
@@ -15,6 +28,22 @@ struct SketchyBarColor {
 
     var color: Color {
         Color(red: red, green: green, blue: blue, opacity: alpha)
+    }
+
+    /// WCAG relative luminance, from the sRGB components linearized.
+    var relativeLuminance: Double {
+        func channel(_ component: Double) -> Double {
+            component <= 0.04045
+                ? component / 12.92
+                : pow((component + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
+    }
+
+    /// Whether the color reads as dark: the mean component is below the
+    /// mid grey of 128/255.
+    var isDark: Bool {
+        (red + green + blue) / 3 < 128.0 / 255.0
     }
 
     var sketchyBarHex: String {

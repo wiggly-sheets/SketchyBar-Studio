@@ -80,6 +80,17 @@ final class StoreModel: ObservableObject {
         entry.dependencies.map { dependencyPresences[$0.name] ?? .missing }
     }
 
+    /// Classification of the recorded presences for entry, in the same
+    /// terms install uses after its re-check: ask blockingRequired(under:)
+    /// and autoInstallable(under:) on it so the sheet blocks and announces
+    /// exactly what install will do.
+    func dependencyClassification(for entry: StoreEntry) -> StoreDependencyClassification {
+        StoreDependencyClassification(
+            dependencies: entry.dependencies,
+            presences: dependencyStatus(for: entry)
+        )
+    }
+
     private func recordPresences(for dependencies: [StoreDependency], presences: [StoreDependencyPresence]) {
         var updated: [String: StoreDependencyPresence] = [:]
         for (dep, status) in zip(dependencies, presences) {

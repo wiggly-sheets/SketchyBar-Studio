@@ -639,8 +639,8 @@ struct BarThemeService {
         }
 
         let byLuminance = remaining.sorted { left, right in
-            let leftValue = Self.luminance(left.value)
-            let rightValue = Self.luminance(right.value)
+            let leftValue = SketchyBarColor.parse(left.value)?.relativeLuminance ?? 0
+            let rightValue = SketchyBarColor.parse(right.value)?.relativeLuminance ?? 0
             return leftValue == rightValue ? left.lineIndex < right.lineIndex : leftValue < rightValue
         }
 
@@ -705,11 +705,6 @@ struct BarThemeService {
         default:
             return nil
         }
-    }
-
-    private static func luminance(_ value: String) -> Double {
-        guard let parsed = SketchyBarColor.parse(value) else { return 0 }
-        return 0.2126 * parsed.red + 0.7152 * parsed.green + 0.0722 * parsed.blue
     }
 
     // MARK: - Parsing

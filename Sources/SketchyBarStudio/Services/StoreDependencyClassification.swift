@@ -22,13 +22,6 @@ struct StoreDependencyClassification {
         }
     }
 
-    /// Optional dependencies that are not installed. They never block.
-    var optionalMissing: [StoreDependency] {
-        pairs.compactMap { pair in
-            !pair.dependency.required && pair.presence == .missing ? pair.dependency : nil
-        }
-    }
-
     /// Missing dependencies that brew can install, required or not.
     var installable: [StoreDependency] {
         pairs.compactMap { pair in

@@ -21,7 +21,7 @@ struct SketchyBarOptionCatalog {
         let leaf = KeyPathLeaf.leaf(of: key)
 
         if SketchyBarBoolean.isBooleanKey(keyPath) {
-            return booleanValues
+            return options(booleanValues, keeping: currentValue)
         }
 
         if key == "position" {

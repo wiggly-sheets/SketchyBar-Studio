@@ -422,21 +422,11 @@ private struct StoreInstallSheet: View {
     }
 
     private var blockingRequiredMissing: [StoreDependency] {
-        guard policy == .never else { return [] }
-        var missing: [StoreDependency] = []
-        for (dep, status) in zip(entry.dependencies, model.dependencyStatus(for: entry)) {
-            if dep.required && status == .missing { missing.append(dep) }
-        }
-        return missing
+        model.dependencyClassification(for: entry).blockingRequired(under: policy)
     }
 
     private var automaticInstalls: [StoreDependency] {
-        guard policy == .automatic else { return [] }
-        var toInstall: [StoreDependency] = []
-        for (dep, status) in zip(entry.dependencies, model.dependencyStatus(for: entry)) where status == .missing {
-            if dep.kind == .formula || dep.kind == .cask { toInstall.append(dep) }
-        }
-        return toInstall
+        model.dependencyClassification(for: entry).autoInstallable(under: policy)
     }
 
     private var installBlocked: Bool {

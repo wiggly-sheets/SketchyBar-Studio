@@ -84,27 +84,13 @@ struct BarPalette: Identifiable, Equatable {
     /// WCAG 2.1 contrast ratio. An unreadable value returns 0, so a broken
     /// palette never claims to be legible.
     static func contrastRatio(between first: String, and second: String) -> Double {
-        guard let firstLuminance = relativeLuminance(first),
-              let secondLuminance = relativeLuminance(second) else {
+        guard let firstLuminance = SketchyBarColor.parse(first)?.relativeLuminance,
+              let secondLuminance = SketchyBarColor.parse(second)?.relativeLuminance else {
             return 0
         }
         let lighter = max(firstLuminance, secondLuminance)
         let darker = min(firstLuminance, secondLuminance)
         return (lighter + 0.05) / (darker + 0.05)
-    }
-
-    private static func relativeLuminance(_ value: String) -> Double? {
-        guard let parsed = SketchyBarColor.parse(value) else { return nil }
-
-        func channel(_ component: Double) -> Double {
-            component <= 0.04045
-                ? component / 12.92
-                : pow((component + 0.055) / 1.055, 2.4)
-        }
-
-        return 0.2126 * channel(parsed.red)
-            + 0.7152 * channel(parsed.green)
-            + 0.0722 * channel(parsed.blue)
     }
 
     /// The role colour as six lowercase hex digits, the form a SketchyBar
