@@ -108,7 +108,17 @@ extension SketchyBarStore {
             message += " Config library could not be read: \(libraryErrorMessage)"
         }
         if !warnings.isEmpty { message += " " + warnings.joined(separator: " ") }
-        statusMessage = message
+        let kind: StatusKind
+        if libraryErrorMessage != nil {
+            kind = .error
+        } else if !warnings.isEmpty {
+            kind = .warning
+        } else if files.isEmpty {
+            kind = .info
+        } else {
+            kind = .success
+        }
+        setStatus(message, kind: kind)
         return warnings
     }
 

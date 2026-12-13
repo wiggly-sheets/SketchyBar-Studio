@@ -60,6 +60,36 @@ final class DraftStoreAccuracyTests: XCTestCase {
         XCTAssertEqual(onDisk.draftValue, "12")
     }
 
+    func testAMissingDraftSurvivesASecondMerge() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
+        let fileURL = root.appendingPathComponent("items/clock.lua")
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
+        let scanner = LuaConfigScanner()
+        var session = DocumentSession.loading(
+            ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        )
+        session = try withDraft(on: session, keyPath: "width", value: "11")
+
+        // The edited line is deleted on disk, so the first merge flags the
+        // draft as missing.
+        try writeTestFile("height = 20\n", to: fileURL)
+        let rescanned = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: rescanned), 1)
+        XCTAssertTrue(try XCTUnwrap(session.file.values.first { $0.keyPath == "width" }).isMissingFromFile)
+
+        // A second merge of the same file must carry the missing draft
+        // through instead of dropping it, and still count it.
+        let rescannedAgain = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: rescannedAgain), 1)
+
+        let kept = try XCTUnwrap(session.file.values.first { $0.keyPath == "width" })
+        XCTAssertEqual(kept.draftValue, "11")
+        XCTAssertEqual(kept.originalValue, "10")
+        XCTAssertTrue(kept.isMissingFromFile)
+        XCTAssertEqual(session.file.values.filter { $0.keyPath == "width" }.count, 1)
+        XCTAssertTrue(session.hasUnsavedChanges)
+    }
+
     // MARK: - FIX 2: Save All and the quit guard
 
     func testSaveAllReportsAFileThatIsMissingFromDiskAndKeepsItsDraft() throws {

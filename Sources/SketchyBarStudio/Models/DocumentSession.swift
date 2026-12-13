@@ -94,7 +94,11 @@ struct DocumentSession {
         let previousValues = file.values.filter { !$0.isMissingFromFile }
         let drafts = previousValues.filter { $0.draftValue != $0.originalValue }
         var draftsByTarget: [LuaEditableValue.ID: LuaEditableValue] = [:]
-        var missingDrafts: [LuaEditableValue] = []
+        // Drafts an earlier reload already flagged as missing stay missing.
+        // They are carried through untouched instead of being matched again,
+        // and they count towards the returned total so every reload keeps
+        // reporting them until a save or discard drops them.
+        var missingDrafts = file.values.filter { $0.isMissingFromFile && $0.draftValue != $0.originalValue }
         var takenTargets: Set<LuaEditableValue.ID> = []
 
         for draft in drafts {

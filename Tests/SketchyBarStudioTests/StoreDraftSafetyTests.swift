@@ -214,6 +214,53 @@ final class StoreDraftSafetyTests: XCTestCase {
         XCTAssertTrue(store.statusMessage.contains("no longer exist"))
     }
 
+    func testAMissingDraftSurvivesReloadsUntilASaveReportsItOnce() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
+        let firstURL = root.appendingPathComponent("items/first.lua")
+        let secondURL = root.appendingPathComponent("items/second.lua")
+        try writeTestFile("width = 10\nheight = 20\n", to: firstURL)
+        try writeTestFile("width = 20\n", to: secondURL)
+        let store = try makeTestStore(configRoot: root)
+        let first = try XCTUnwrap(store.files.first { $0.url == firstURL })
+        let second = try XCTUnwrap(store.files.first { $0.url == secondURL })
+        store.update(valueID: try XCTUnwrap(first.values.first { $0.keyPath == "width" }).id, draftValue: "11")
+        store.update(valueID: try XCTUnwrap(second.values.first).id, draftValue: "21")
+
+        // The edited line is deleted on disk, so the reload flags the
+        // draft as missing.
+        try writeTestFile("height = 20\n", to: firstURL)
+        store.reload()
+        XCTAssertTrue(store.statusMessage.contains("1 edited value no longer exists in first.lua and was kept as a draft"))
+
+        // Saving another file reloads this file again. The missing draft
+        // must survive that internal reload, still flagged and counted.
+        store.selectedFileID = second.id
+        XCTAssertTrue(store.saveSelectedFile())
+        let afterOtherSave = try XCTUnwrap(store.files.first { $0.id == first.id }?.values.first { $0.keyPath == "width" })
+        XCTAssertEqual(afterOtherSave.draftValue, "11")
+        XCTAssertTrue(afterOtherSave.isMissingFromFile)
+        XCTAssertTrue(store.hasUnsavedChanges(fileID: first.id))
+
+        // A plain reload still reports the missing draft.
+        store.reload()
+        XCTAssertTrue(store.statusMessage.contains("1 edited value no longer exists in first.lua and was kept as a draft"))
+        let afterReload = try XCTUnwrap(store.files.first { $0.id == first.id }?.values.first { $0.keyPath == "width" })
+        XCTAssertEqual(afterReload.draftValue, "11")
+        XCTAssertTrue(afterReload.isMissingFromFile)
+
+        // Saving the file itself drops the missing draft and reports the
+        // drop once.
+        store.selectedFileID = first.id
+        XCTAssertTrue(store.saveSelectedFile())
+        XCTAssertEqual(
+            store.statusMessage,
+            "Saved items/first.lua and backed up the original under backups/. 1 edited value no longer exists in the file and could not be saved."
+        )
+        let saved = try XCTUnwrap(store.files.first { $0.id == first.id })
+        XCTAssertFalse(saved.values.contains { $0.keyPath == "width" })
+        XCTAssertEqual(try String(contentsOf: firstURL, encoding: .utf8), "height = 20\n")
+    }
+
     func testFileMissingFromDiskKeepsItsDraftAcrossAReload() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")
