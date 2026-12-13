@@ -74,8 +74,13 @@ final class ProfileController: ObservableObject {
 
     /// Takes over a profile that was copied in the background.
     private func finishProfileSave(configID: String) {
-        profiles = profileService.listProfiles(for: configID)
         refreshLibraryProfiles()
+        // The user may have switched configs while the save ran in the
+        // background; the freshly listed profiles belong to the captured
+        // config, so they may replace the visible list only when that
+        // config is still the open one.
+        guard configID == selectedConfigProfileIDProvider() else { return }
+        profiles = profileService.listProfiles(for: configID)
         setStatusHandler("Saved profile for \(selectedConfigNameProvider() ?? "config").", .success)
     }
 

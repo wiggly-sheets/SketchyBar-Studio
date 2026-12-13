@@ -196,6 +196,10 @@ final class ConfigLibraryController: ObservableObject {
             coalescingKey: nil,
             undo: { [weak self] in
                 guard let self else { return false }
+                // The same folder may have been re-added under a new id
+                // while the undo step sat on the stack; restoring would
+                // then duplicate the library entry.
+                guard !configs.contains(where: { $0.id == id || $0.url == config.url }) else { return false }
                 configs.insert(config, at: min(removedIndex, configs.count))
                 refreshLibraryProfilesHandler()
                 saveConfigLibrary()
