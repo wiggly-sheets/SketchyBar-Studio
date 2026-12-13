@@ -121,15 +121,13 @@ final class LiveBarPushStoreTests: XCTestCase {
         runner.setValues(["label.value": "10:00"], for: "clock")
         try await waitUntil("both previews returned") { runner.finishedQueries == 2 }
 
-        // The drop of the older preview is silent: no published state marks
-        // the moment the store applies it. Watch the dialog through the
-        // main-actor hop instead of reading it once.
-        // shortcut: the drop has no completion signal, so the window is a
-        // time bound; add a preview completion hook to the store if this
-        // ever flakes.
-        try await settle("the older preview is dropped") {
-            store.pendingLiveBarPush?.preview.propertyCount == 1
+        // The drop of the older preview is silent in the dialog, but the
+        // coordinator counts every finished preview, so the test waits
+        // for that count instead of watching a time window.
+        try await waitUntil("the older preview is dropped") {
+            store.liveBarPushCoordinator.liveBarPreviewFinishCount == 2
         }
+        XCTAssertEqual(store.pendingLiveBarPush?.preview.propertyCount, 1)
     }
 
     /// A push that changed nothing does not use up the confirmation of the

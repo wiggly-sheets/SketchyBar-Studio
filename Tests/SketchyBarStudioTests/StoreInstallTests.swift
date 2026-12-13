@@ -584,6 +584,66 @@ final class StoreInstallTests: XCTestCase {
         )
     }
 
+    func testUninstallRemovesADanglingSymlinkPluginPath() throws {
+        let (service, configRoot, _) = try makeInstallFixture()
+        let outcome = try service.installPlugin(
+            makeEntry(id: "clock", path: "items/datetime.lua"),
+            contents: Data("clock\n".utf8),
+            configRoot: configRoot,
+            configID: "workspace"
+        )
+        let targetURL = configRoot.appendingPathComponent("plugins/datetime.lua")
+        try FileManager.default.removeItem(at: targetURL)
+        try FileManager.default.createSymbolicLink(
+            at: targetURL,
+            withDestinationURL: configRoot.appendingPathComponent("plugins/gone.lua")
+        )
+
+        let removed = try service.uninstall(recordID: outcome.record.id, configRoot: configRoot, configID: "workspace")
+
+        XCTAssertTrue(removed.contains(targetURL), "\(removed)")
+        XCTAssertNil(try? FileManager.default.destinationOfSymbolicLink(atPath: targetURL.path))
+        XCTAssertFalse(SafeFileReplacer().itemExists(at: targetURL))
+        XCTAssertEqual(
+            try String(contentsOf: configRoot.appendingPathComponent("init.lua"), encoding: .utf8),
+            "require(\"bar\")\n"
+        )
+        XCTAssertTrue(try service.records(configRoot: configRoot, configID: "workspace").isEmpty)
+    }
+
+    func testSetupInstallSurfacesACleanupFailureWhenTheManifestWriteFails() throws {
+        let (_, configRoot, supportRoot) = try makeInstallFixture()
+        let tree = configRoot.deletingLastPathComponent().appendingPathComponent("setup-tree")
+        try writeTestFile("width = 10\n", to: tree.appendingPathComponent("setup.lua"))
+
+        // A directory where manifest.json belongs makes the manifest
+        // write fail after the profile is saved, which is the path that
+        // removes the saved profile again. The file manager refuses
+        // that one removal, so the failure must be reported instead of
+        // swallowed behind the manifest error.
+        let manifestStore = StoreManifestStore(appSupportRoot: supportRoot)
+        let manifestURL = manifestStore.manifestURL(forConfigRoot: configRoot)
+        try FileManager.default.createDirectory(at: manifestURL, withIntermediateDirectories: true)
+
+        let profileName = "CleanupTest"
+        let service = StoreInstallService(
+            fileManager: ProfileRemovalFailingFileManager(profileName: profileName),
+            appSupportRoot: supportRoot
+        )
+        let entry = makeEntry(kind: .setup, name: profileName, path: "items/setup.lua")
+
+        XCTAssertThrowsError(
+            try service.installSetup(entry, tree: tree, configRoot: configRoot, configID: "workspace")
+        ) { error in
+            guard case ActivationUpdateError.rollbackIncomplete = error else {
+                return XCTFail("expected rollbackIncomplete, got \(error)")
+            }
+        }
+
+        let profilesRoot = ProfileArchiveService(appSupportRoot: supportRoot).profilesRoot(for: "workspace")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: profilesRoot.appendingPathComponent(profileName).path))
+    }
+
     func testMultiFileInstallRefusesExtraFileThroughSymlinkedSubfolder() throws {
         let (service, configRoot, _) = try makeInstallFixture()
         let entry = makeEntry(
@@ -618,5 +678,23 @@ final class StoreInstallTests: XCTestCase {
 
         XCTAssertFalse(FileManager.default.fileExists(atPath: outside.appendingPathComponent("util.lua").path))
         XCTAssertTrue(try service.records(configRoot: configRoot, configID: "workspace").isEmpty)
+    }
+}
+
+/// Refuses to remove one named profile folder, so a cleanup removal
+/// fails the way a locked folder fails on disk.
+private final class ProfileRemovalFailingFileManager: FileManager, @unchecked Sendable {
+    private let profileName: String
+
+    init(profileName: String) {
+        self.profileName = profileName
+        super.init()
+    }
+
+    override func removeItem(at url: URL) throws {
+        if url.lastPathComponent == profileName {
+            throw CocoaError(.fileWriteUnknown)
+        }
+        try super.removeItem(at: url)
     }
 }

@@ -298,6 +298,53 @@ final class FileSafetyTests: XCTestCase {
         )
     }
 
+    func testSetActiveSurfacesAFailedRollback() throws {
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
+        let itemURL = testRoot.appendingPathComponent("items/battery.lua")
+        let initURL = testRoot.appendingPathComponent("init.lua")
+        let rcURL = testRoot.appendingPathComponent("sketchybarrc")
+        try writeTestFile("drawing = true\n", to: itemURL)
+        // The first entrypoint already holds the toggled state, so its
+        // write is a no-op that still records a change. The second
+        // entrypoint then fails on its backup, and putting the first
+        // entrypoint back fails on the same backup blocker, so the
+        // thrown error must carry both failures. The active bar require
+        // keeps the file detected as Lua: a commented require alone is
+        // a comment, not code, and the scan would miss the entrypoint.
+        try writeTestFile("require(\"bar\")\n-- require(\"items.battery\")\n", to: initURL)
+        try writeTestFile("source \"$CONFIG_DIR/items/battery.lua\"\n", to: rcURL)
+        // A regular file where the backup mirror folder belongs makes
+        // every backup under the root fail.
+        try writeTestFile("blocker\n", to: testRoot.appendingPathComponent("backups/.sketchybar-studio"))
+
+        let service = ConfigActivationService()
+        let reference = try XCTUnwrap(service.reference(for: itemURL, rootURL: testRoot))
+        XCTAssertEqual(reference.matches.count, 2)
+        let file = ConfigFile(
+            url: itemURL,
+            rootURL: testRoot,
+            kind: .lua,
+            values: [],
+            activationReference: reference
+        )
+
+        XCTAssertThrowsError(try service.setActive(false, for: file)) { error in
+            guard case ActivationUpdateError.rollbackIncomplete = error else {
+                return XCTFail("expected rollbackIncomplete, got \(error)")
+            }
+            XCTAssertTrue(error.localizedDescription.contains("rollback:"), "\(error)")
+        }
+
+        XCTAssertEqual(
+            try String(contentsOf: initURL, encoding: .utf8),
+            "require(\"bar\")\n-- require(\"items.battery\")\n"
+        )
+        XCTAssertEqual(
+            try String(contentsOf: rcURL, encoding: .utf8),
+            "source \"$CONFIG_DIR/items/battery.lua\"\n"
+        )
+    }
+
     func testByteOrderMarkEntrypointStillExposesFirstRequire() throws {
         let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
         let itemURL = testRoot.appendingPathComponent("items/battery.lua")

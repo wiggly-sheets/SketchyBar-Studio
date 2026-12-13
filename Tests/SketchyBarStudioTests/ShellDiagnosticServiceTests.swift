@@ -15,7 +15,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         sketchybar --add item clock right
         sketchybar --add item clock left
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let diagnostics = ConfigValidator().validate(rootURL: tempDir)
 
@@ -35,7 +35,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         let contents = """
         sketchybar --set clock label="10:00"
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let service = ShellDiagnosticService()
         let diagnostics = service.diagnose(file: file, root: tempDir)
@@ -49,7 +49,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         let contents = """
         sketchybar --add item clock
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let service = ShellDiagnosticService()
         let diagnostics = service.diagnose(file: file, root: tempDir)
@@ -64,7 +64,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         sketchybar --add item clock right
         sketchybar --set clock script="nonexistent.sh"
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let service = ShellDiagnosticService()
         let diagnostics = service.diagnose(file: file, root: tempDir)
@@ -80,7 +80,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         sketchybar --add item clock right
         sketchybar --set clock script="$PLUGIN_DIR/clock.sh"
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let service = ShellDiagnosticService()
         let diagnostics = service.diagnose(file: file, root: tempDir)
@@ -94,7 +94,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         let contents = """
         source nonexistent_items.sh
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let service = ShellDiagnosticService()
         let diagnostics = service.diagnose(file: file, root: tempDir)
@@ -115,7 +115,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         let contents = """
         source "$CONFIG_DIR/items/clock.sh"
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let service = ShellDiagnosticService()
         let missing = service.diagnose(file: file, root: tempDir)
@@ -123,10 +123,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         XCTAssertEqual(missing.count, 1)
         XCTAssertEqual(missing.first?.keyPath, "$CONFIG_DIR/items/clock.sh")
 
-        try FileManager.default.createDirectory(
-            at: tempDir.appendingPathComponent("items"), withIntermediateDirectories: true)
-        try "echo hi\n".write(
-            to: tempDir.appendingPathComponent("items/clock.sh"), atomically: true, encoding: .utf8)
+        try writeTestFile("echo hi\n", to: tempDir.appendingPathComponent("items/clock.sh"))
 
         let present = service.diagnose(file: file, root: tempDir)
         XCTAssertTrue(present.filter { $0.kind == .brokenLoader }.isEmpty)
@@ -137,16 +134,14 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         // root, not from the loader file folder. The bash form is a
         // loader line too. A non-config variable stays unreported.
         let itemsDir = tempDir.appendingPathComponent("items")
-        try FileManager.default.createDirectory(at: itemsDir, withIntermediateDirectories: true)
         let file = itemsDir.appendingPathComponent("loader.sh")
         let contents = """
         source "items/clock.sh"
         bash items/missing.sh
         source "$PLUGIN_DIR/never.sh"
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
-        try "echo hi\n".write(
-            to: itemsDir.appendingPathComponent("clock.sh"), atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
+        try writeTestFile("echo hi\n", to: itemsDir.appendingPathComponent("clock.sh"))
 
         let service = ShellDiagnosticService()
         let broken = service.diagnose(file: file, root: tempDir)
@@ -159,16 +154,14 @@ final class ShellDiagnosticServiceTests: XCTestCase {
     func testLoaderTargetEscapingTheRootIsNotABrokenLoader() throws {
         let root = tempDir.appendingPathComponent("config")
         let file = root.appendingPathComponent("sketchybarrc")
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-        try "source items/../../outside.sh\n".write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile("source items/../../outside.sh\n", to: file)
 
         let service = ShellDiagnosticService()
         let missing = service.diagnose(file: file, root: root)
             .filter { $0.kind == .brokenLoader }
         XCTAssertTrue(missing.isEmpty)
 
-        try "echo outside\n".write(
-            to: tempDir.appendingPathComponent("outside.sh"), atomically: true, encoding: .utf8)
+        try writeTestFile("echo outside\n", to: tempDir.appendingPathComponent("outside.sh"))
         let existing = service.diagnose(file: file, root: root)
             .filter { $0.kind == .brokenLoader }
         XCTAssertTrue(existing.isEmpty)
@@ -177,7 +170,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
     func testBrokenLoaderLineNumberAccountsForCRLF() throws {
         let file = tempDir.appendingPathComponent("sketchybarrc")
         let contents = "# comment\r\n\r\nsource missing_items.sh\r\n"
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let broken = ShellDiagnosticService().diagnose(file: file, root: tempDir)
             .filter { $0.kind == .brokenLoader }
@@ -191,7 +184,7 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         let contents = """
         echo "Just a helper script"
         """
-        try contents.write(to: file, atomically: true, encoding: .utf8)
+        try writeTestFile(contents, to: file)
 
         let service = ShellDiagnosticService()
         let diagnostics = service.diagnose(file: file, root: tempDir)
@@ -205,14 +198,13 @@ final class ShellDiagnosticServiceTests: XCTestCase {
         let contents1 = """
         sketchybar --add item battery right
         """
-        try contents1.write(to: file1, atomically: true, encoding: .utf8)
+        try writeTestFile(contents1, to: file1)
 
         let file2 = tempDir.appendingPathComponent("items/battery.sh")
         let contents2 = """
         sketchybar --add item battery left
         """
-        try FileManager.default.createDirectory(at: tempDir.appendingPathComponent("items"), withIntermediateDirectories: true)
-        try contents2.write(to: file2, atomically: true, encoding: .utf8)
+        try writeTestFile(contents2, to: file2)
 
         let diagnostics = ConfigValidator().validate(rootURL: tempDir)
 
@@ -236,21 +228,20 @@ final class ShellDiagnosticServiceTests: XCTestCase {
 
     func testDuplicateFinderFindsShellDuplicates() throws {
         let itemsDir = tempDir.appendingPathComponent("items")
-        try FileManager.default.createDirectory(at: itemsDir, withIntermediateDirectories: true)
 
         let file1 = itemsDir.appendingPathComponent("item1.sh")
         let contents1 = """
         sketchybar --add item one right
         sketchybar --set one icon.font.size=12 label.color=0xffffffff
         """
-        try contents1.write(to: file1, atomically: true, encoding: .utf8)
+        try writeTestFile(contents1, to: file1)
 
         let file2 = itemsDir.appendingPathComponent("item2.sh")
         let contents2 = """
         sketchybar --add item two right
         sketchybar --set two icon.font.size=12 label.color=0xffffffff
         """
-        try contents2.write(to: file2, atomically: true, encoding: .utf8)
+        try writeTestFile(contents2, to: file2)
 
         let finder = DuplicateFinder()
         let pairs = finder.pairs(in: finder.signatures(in: tempDir), threshold: 0.8)
