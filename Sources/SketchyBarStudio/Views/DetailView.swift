@@ -2,10 +2,9 @@ import SwiftUI
 
 struct DetailView: View {
     @ObservedObject var store: SketchyBarStore
-    /// The rendered bar and its selection survive a switch to the editor and
-    /// back, so the pane does not restart or lose the item the user picked.
-    @StateObject private var renderState = BarRenderState()
-    @State private var simulationSelection: String?
+    // The rendered bar and its selection live in the store, so the pane
+    // does not restart or lose the item the user picked, and the
+    // inspector panel on the split view shares the same state.
 
     var body: some View {
         VStack(spacing: 0) {
@@ -45,30 +44,6 @@ struct DetailView: View {
                 }
                 .help("Apply the saved files to the live SketchyBar (⌥⌘R)")
 
-                Button {
-                    store.saveAllAndApply()
-                } label: {
-                    Label("Save & Apply", systemImage: "arrow.down.to.line")
-                }
-                .disabled(store.unsavedFileCount == 0)
-                .help("Save all changed files, then apply them to the live SketchyBar")
-
-                Button {
-                    store.requestLiveBarSettingsPush()
-                } label: {
-                    Label("Apply Bar Settings", systemImage: "slider.horizontal.below.rectangle")
-                }
-                .disabled(!store.isLiveBarSourceLive || store.liveBarIsWorking)
-                .help("Push the settings of the bar itself, such as its height, its margin and its colors, to the live SketchyBar. The live update mode never pushes them.")
-
-                Button {
-                    store.restoreLiveBar()
-                } label: {
-                    Label("Restore Bar", systemImage: "arrow.uturn.backward")
-                }
-                .disabled(!store.liveBarHasSnapshot || store.liveBarIsWorking)
-                .help("Put the live SketchyBar back to the state it had before the first push of this app.")
-
                 Menu {
                     Button("Reachability…") { store.showsReachability = true }
                     Button("Diagnostics…") { store.showsDiagnostics = true }
@@ -78,6 +53,18 @@ struct DetailView: View {
                 }
                 .help("Reachability, diagnostics and duplicates")
             }
+        }
+        .sheet(isPresented: $store.showsReachability) {
+            ReachabilityView(rootURL: store.configRoot)
+        }
+        .sheet(isPresented: $store.showsDiagnostics) {
+            DiagnosticsView(rootURL: store.configRoot, store: store)
+        }
+        .sheet(isPresented: $store.showsDuplicates) {
+            DuplicatesView(rootURL: store.configRoot)
+        }
+        .sheet(isPresented: $store.showsAddItemWizard) {
+            AddItemWizard(store: store)
         }
         .onChange(of: store.statusMessage) { _, message in
             guard !message.isEmpty else { return }
@@ -184,8 +171,7 @@ struct DetailView: View {
         case .preview:
             BarRenderView(store: store,
                           theme: store.appTheme,
-                          state: renderState,
-                          selectedAlias: $simulationSelection)
+                          state: store.barRenderState)
                 .padding()
         }
     }

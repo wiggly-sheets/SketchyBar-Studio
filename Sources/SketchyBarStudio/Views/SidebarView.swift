@@ -34,7 +34,7 @@ struct SidebarView: View {
             }
             .listStyle(.sidebar)
         }
-        .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 380)
+        .navigationSplitViewColumnWidth(min: 260, ideal: 320, max: 420)
         .sheet(item: $cloneFile) { file in
             CloneItemView(store: store, file: file)
         }

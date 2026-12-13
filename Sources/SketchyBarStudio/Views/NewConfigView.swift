@@ -45,7 +45,7 @@ struct NewConfigView: View {
                     .liquidGlassButton(prominent: true)
             }
         }
-        .frame(width: 660, height: 620)
+        .frame(width: 660).frame(maxHeight: 640)
         .noInitialTextFocus()
         .onAppear {
             if folder.isEmpty {

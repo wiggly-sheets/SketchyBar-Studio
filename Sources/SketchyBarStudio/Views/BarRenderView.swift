@@ -29,9 +29,13 @@ struct BarRenderView: View {
     let theme: AppTheme
     @ObservedObject var state: BarRenderState
     @State private var isOneToOne = false
-    @Binding var selectedAlias: String?
+    /// The picked simulation item lives in the store, shared with the
+    /// inspector panel on the split view.
+    private var selectedAlias: String? {
+        get { store.simSelectedAlias }
+        nonmutating set { store.simSelectedAlias = newValue }
+    }
     @FocusState private var isBarFocused: Bool
-    @State private var isInspectorPresented = true
     /// True after the first render synced the selection of the store.
     ///
     /// The first render arrives after the pane appears, so the selection of
@@ -49,22 +53,6 @@ struct BarRenderView: View {
         }
         .padding(16)
         .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
-        .inspector(isPresented: $isInspectorPresented) {
-            Group {
-                inspector
-            }
-            .toolbar {
-                ToolbarItem(placement: .primaryAction) {
-                    Button {
-                        isInspectorPresented = false
-                    } label: {
-                        Label("Hide Inspector", systemImage: "sidebar.right")
-                    }
-                    .labelStyle(.iconOnly)
-                    .help("Hide the inspector (Control-Command-I)")
-                }
-            }
-        }
         .task(id: requestKey) {
             // The render runs the Lua plan and paints the bitmap, and a
             // keystroke changes the drafts. The short wait collapses a run of
@@ -175,7 +163,7 @@ struct BarRenderView: View {
                                       barWidth: frame.width,
                                       barRects: state.barRelativeRects,
                                       origins: state.itemOrigins,
-                                      selectedAlias: $selectedAlias,
+                                      selectedAlias: $store.simSelectedAlias,
                                       onOpen: openInEditor)
                 }
             }
@@ -213,28 +201,6 @@ struct BarRenderView: View {
     /// divided by the backing scale of 2.0.
     private var frameWidth: CGFloat {
         state.barFrame?.width ?? (state.pixelSize.width / BarRenderLayout.bitmapScale)
-    }
-
-    @ViewBuilder
-    private var inspector: some View {
-        if isEditable {
-            if let selectedAlias,
-               let file = store.configFile(for: state.itemOrigins[selectedAlias]) {
-                SimulationItemInspector(store: store,
-                                        theme: theme,
-                                        alias: selectedAlias,
-                                        file: file,
-                                        onOpen: { openInEditor(selectedAlias) },
-                                        onClose: { self.selectedAlias = nil })
-            } else {
-                SimulationBarInspector(store: store, theme: theme)
-            }
-        } else {
-            Label("This bar is shown as it is on disk. Open its config to edit it in the simulation.",
-                  systemImage: "lock")
-                .font(.caption)
-                .foregroundStyle(theme.muted)
-        }
     }
 
     @ViewBuilder

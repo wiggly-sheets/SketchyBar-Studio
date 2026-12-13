@@ -25,13 +25,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
 
-        switch alert.runModal() {
-        case .alertFirstButtonReturn:
-            NSApp.reply(toApplicationShouldTerminate: saveAllAndMayTerminate())
-        case .alertSecondButtonReturn:
-            NSApp.reply(toApplicationShouldTerminate: true)
-        default:
-            NSApp.reply(toApplicationShouldTerminate: false)
+        // Defer the modal alert to the next run-loop turn: running it
+        // synchronously while answering terminateLater nests a modal
+        // session inside the termination sequence.
+        DispatchQueue.main.async { [weak self] in
+            switch alert.runModal() {
+            case .alertFirstButtonReturn:
+                NSApp.reply(toApplicationShouldTerminate: self?.saveAllAndMayTerminate() ?? false)
+            case .alertSecondButtonReturn:
+                NSApp.reply(toApplicationShouldTerminate: true)
+            default:
+                NSApp.reply(toApplicationShouldTerminate: false)
+            }
         }
         return .terminateLater
     }
@@ -74,6 +79,10 @@ struct SketchyBarStudioApp: App {
         }
         .commands {
             CommandGroup(replacing: .undoRedo) {
+                // Reading focusRevision re-evaluates these items when the
+                // first responder changes; without it the enabled state
+                // would only refresh on unrelated store changes.
+                let focusRevision = store.focusRevision
                 let textUndoManager = focusedTextUndoManager()
                 let canUndo = textUndoManager.map { $0.canUndo } ?? store.canUndo
                 let canRedo = textUndoManager.map { $0.canRedo } ?? store.canRedo
@@ -252,6 +261,10 @@ struct SketchyBarStudioApp: App {
     /// the editor, so the keyboard never skips the review.
     private func requestSaveReview() {
         if store.selectedHasUnsavedChanges {
+            // The editor (and its save-review consumer) is unmounted while
+            // the Store pane is shown; return to the editor first so the
+            // request is consumed instead of sticking in the flag.
+            store.showsStore = false
             store.saveReviewRequested = true
         } else {
             store.saveSelectedFile()

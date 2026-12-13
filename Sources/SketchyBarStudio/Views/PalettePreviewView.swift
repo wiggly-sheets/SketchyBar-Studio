@@ -47,7 +47,7 @@ struct PalettePreviewView: View {
                 .foregroundStyle(Color(hexLike: palette.muted))
         }
         .padding(.horizontal, 12)
-        .frame(height: 42)
+        .frame(minHeight: 42)
         .background(
             Color(hexLike: palette.background),
             in: RoundedRectangle(cornerRadius: 9)

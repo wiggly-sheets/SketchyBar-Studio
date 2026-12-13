@@ -86,6 +86,17 @@ final class SketchyBarStore: ObservableObject {
     /// The file URL of the last tapped diagnostic row, so the Config menu
     /// can reveal it in Finder.
     @Published var selectedDiagnosticFileURL: URL?
+    /// Bumped whenever first responder may have changed (window became
+    /// key, editing began). The Undo/Redo commands read it so their
+    /// enabled state and titles track the focused text editor.
+    @Published var focusRevision = 0
+    /// The item picked in the simulation preview, shared by the preview
+    /// pane and the inspector panel on the split view.
+    @Published var simSelectedAlias: String?
+    @Published var simInspectorPresented = false
+    /// The simulation render state, owned here so the inspector panel
+    /// reads the same item origins the preview pane draws.
+    let barRenderState = BarRenderState()
     /// The pane the detail view shows.
     @Published var detailPaneMode: DetailPaneMode = .defaultMode
     /// The config or the profile the preview pane renders. Nil is the

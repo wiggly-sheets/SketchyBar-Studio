@@ -121,6 +121,7 @@ struct StoreView: View {
                                 Task { await model.install(entry) }
                             }
                             .disabled(model.isWorking)
+                            .help("Reinstall \(entry.name)")
                         }
                     }
                 }

@@ -49,7 +49,7 @@ struct CloneItemView: View {
                     .liquidGlassButton(prominent: true)
             }
         }
-        .frame(width: 640, height: 620)
+        .frame(width: 640).frame(maxHeight: 640)
         .noInitialTextFocus()
         .onAppear { load() }
         .onChange(of: newName) { _, _ in refreshTargetExists() }
