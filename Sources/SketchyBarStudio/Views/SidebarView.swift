@@ -41,8 +41,6 @@ struct SidebarView: View {
                 }
             }
             .listStyle(.sidebar)
-
-            profilePanel
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -92,26 +90,6 @@ struct SidebarView: View {
         .onChange(of: store.stagedOrderRevision) { _, _ in rebuildGroups() }
         .onChange(of: expandedGroups) { _, newValue in
             expandedGroupStorage = newValue.sorted().joined(separator: "|")
-        }
-    }
-
-    @ViewBuilder
-    private var profilePanel: some View {
-        if #available(macOS 26.0, *) {
-            ProfilePanel(store: store)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .liquidGlassSurface(
-                    cornerRadius: 14,
-                    tint: store.appTheme.accent.opacity(0.08),
-                    interactive: true
-                )
-                .padding(.horizontal, 8)
-                .padding(.top, 6)
-                .padding(.bottom, 8)
-        } else {
-            ProfilePanel(store: store)
-                .padding()
         }
     }
 
@@ -370,75 +348,5 @@ private struct ConfigFileRow: View {
             return "\(unsavedChangeCount) unsaved \(unsavedChangeCount == 1 ? "change" : "changes")"
         }
         return "\(file.editableCount) \(file.kind.rawValue) values"
-    }
-}
-
-private struct ProfilePanel: View {
-    @ObservedObject var store: SketchyBarStore
-    @State private var restoreCandidate: ConfigProfile?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Profiles")
-                .font(.headline)
-
-            HStack {
-                TextField("New profile", text: $store.profileName)
-                Button {
-                    store.saveProfile()
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .help("Save current config as a profile")
-                .accessibilityLabel("Save profile")
-            }
-
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(store.profiles) { profile in
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(profile.name)
-                                    .lineLimit(1)
-                                Text(profile.createdAt, style: .date)
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                            }
-
-                            Spacer()
-
-                            Button {
-                                restoreCandidate = profile
-                            } label: {
-                                Image(systemName: "arrow.uturn.backward")
-                            }
-                            .help("Restore profile")
-                            .accessibilityLabel("Restore profile \(profile.name)")
-                        }
-                    }
-                }
-            }
-            .frame(maxHeight: 170)
-        }
-        .confirmationDialog(
-            "Restore profile?",
-            isPresented: Binding(
-                get: { restoreCandidate != nil },
-                set: { if !$0 { restoreCandidate = nil } }
-            ),
-            titleVisibility: .visible
-        ) {
-            Button("Restore", role: .destructive) {
-                if let restoreCandidate {
-                    store.restore(profile: restoreCandidate)
-                }
-                restoreCandidate = nil
-            }
-            Button("Cancel", role: .cancel) {
-                restoreCandidate = nil
-            }
-        } message: {
-            Text("This replaces the selected config folder with the saved profile. A timestamped backup is kept next to the config folder.")
-        }
     }
 }

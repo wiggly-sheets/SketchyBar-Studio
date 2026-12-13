@@ -31,13 +31,6 @@ struct SettingsView: View {
             )
             .tabItem { Label("Configs", systemImage: "folder.badge.gearshape") }
 
-            CurrentConfigSettingsTab(
-                store: store,
-                configRootText: $configRootText,
-                onChooseFolder: { folderPicker = $0 }
-            )
-            .tabItem { Label("Current", systemImage: "checkmark.circle") }
-
             BarThemeSettingsTab(store: store)
                 .tabItem { Label("Bar Theme", systemImage: "paintpalette") }
 
@@ -45,7 +38,9 @@ struct SettingsView: View {
                 .tabItem { Label("Store", systemImage: "shippingbox") }
         }
         .padding()
-        .frame(width: 760, height: 560)
+        .frame(minWidth: 520)
+        .noInitialTextFocus()
+        .tint(store.appTheme.accent)
         .sheet(isPresented: $showsNewConfig) {
             NewConfigView(store: store)
         }
@@ -130,6 +125,29 @@ private struct ConfigLibrarySettingsTab: View {
     var body: some View {
         Form {
             Section("Editing") {
+                LabeledContent("Path") {
+                    HStack {
+                        TextField("SketchyBar config folder", text: $configRootText)
+                            .onSubmit { store.updateConfigRoot(configRootText) }
+
+                        Button {
+                            onChooseFolder(.currentConfig)
+                        } label: {
+                            Label("Choose", systemImage: "folder")
+                        }
+                    }
+                }
+
+                HStack {
+                    Button("Use This Folder") {
+                        store.updateConfigRoot(configRootText)
+                    }
+
+                    Button("Reveal Folder") {
+                        NSWorkspace.shared.activateFileViewerSelecting([store.configRoot])
+                    }
+                }
+
                 Picker("Selected config", selection: selectedConfigBinding) {
                     ForEach(store.configs) { config in
                         Text(config.name).tag(Optional(config.id))
@@ -212,6 +230,8 @@ private struct ConfigLibrarySettingsTab: View {
 
                 statusLine
             }
+
+            ProfilesSettingsSection(store: store)
         }
         .formStyle(.grouped)
         .padding(.top)
@@ -239,43 +259,6 @@ private struct ConfigLibrarySettingsTab: View {
                 }
             }
         )
-    }
-}
-
-private struct CurrentConfigSettingsTab: View {
-    @ObservedObject var store: SketchyBarStore
-    @Binding var configRootText: String
-    let onChooseFolder: (FolderPicker) -> Void
-
-    var body: some View {
-        Form {
-            Section("Location") {
-                LabeledContent("Path") {
-                    HStack {
-                        TextField("SketchyBar config folder", text: $configRootText)
-                            .onSubmit { store.updateConfigRoot(configRootText) }
-
-                        Button {
-                            onChooseFolder(.currentConfig)
-                        } label: {
-                            Label("Choose", systemImage: "folder")
-                        }
-                    }
-                }
-
-                HStack {
-                    Button("Use This Folder") {
-                        store.updateConfigRoot(configRootText)
-                    }
-
-                    Button("Reveal Folder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([store.configRoot])
-                    }
-                }
-            }
-        }
-        .formStyle(.grouped)
-        .padding(.top)
     }
 }
 
@@ -310,7 +293,7 @@ private struct BarThemeSettingsTab: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Image(systemName: palette.id == model.selectedPaletteID ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(palette.id == model.selectedPaletteID ? Color.accentColor : Color.secondary)
+                                    .foregroundStyle(palette.id == model.selectedPaletteID ? store.appTheme.accent : Color.secondary)
 
                                 Text(palette.displayName)
                                     .lineLimit(1)
@@ -324,7 +307,7 @@ private struct BarThemeSettingsTab: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 3)
                             .background(
-                                palette.id == model.selectedPaletteID ? Color.accentColor.opacity(0.12) : Color.clear,
+                                palette.id == model.selectedPaletteID ? store.appTheme.accent.opacity(0.12) : Color.clear,
                                 in: RoundedRectangle(cornerRadius: 5)
                             )
                             .contentShape(Rectangle())
@@ -396,7 +379,7 @@ private struct StoreSettingsTab: View {
                         Text(policy.title).tag(policy.rawValue)
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.radioGroup)
 
                 Text(policyDescription)
                     .font(.caption)
@@ -420,6 +403,76 @@ private struct StoreSettingsTab: View {
             return "Missing dependencies are shown before install. You decide whether to continue."
         case .automatic:
             return "Missing brew formulae/casks are installed automatically. Other missing deps block the install."
+        }
+    }
+}
+
+private struct ProfilesSettingsSection: View {
+    @ObservedObject var store: SketchyBarStore
+    @State private var restoreCandidate: ConfigProfile?
+
+    var body: some View {
+        Section("Profiles") {
+            HStack {
+                TextField("New profile", text: $store.profileName)
+                    .onSubmit { store.saveProfile() }
+
+                Button {
+                    store.saveProfile()
+                } label: {
+                    Image(systemName: "plus")
+                }
+                .help("Save current config as a profile")
+                .accessibilityLabel("Save profile")
+                .disabled(store.profileName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+
+            if store.profiles.isEmpty {
+                Text("No saved profiles yet.")
+                    .foregroundStyle(.secondary)
+            } else {
+                ForEach(store.profiles) { profile in
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(profile.name)
+                                .lineLimit(1)
+                            Text(profile.createdAt, style: .date)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer()
+
+                        Button {
+                            restoreCandidate = profile
+                        } label: {
+                            Image(systemName: "arrow.uturn.backward")
+                        }
+                        .help("Restore profile")
+                        .accessibilityLabel("Restore profile \(profile.name)")
+                    }
+                }
+            }
+        }
+        .confirmationDialog(
+            "Restore profile?",
+            isPresented: Binding(
+                get: { restoreCandidate != nil },
+                set: { if !$0 { restoreCandidate = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            Button("Restore", role: .destructive) {
+                if let restoreCandidate {
+                    store.restore(profile: restoreCandidate)
+                }
+                restoreCandidate = nil
+            }
+            Button("Cancel", role: .cancel) {
+                restoreCandidate = nil
+            }
+        } message: {
+            Text("This replaces the selected config folder with the saved profile. A timestamped backup is kept next to the config folder.")
         }
     }
 }
