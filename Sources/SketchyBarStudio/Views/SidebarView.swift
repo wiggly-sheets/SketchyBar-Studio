@@ -42,6 +42,7 @@ struct SidebarView: View {
             }
             .listStyle(.sidebar)
         }
+        .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 380)
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {

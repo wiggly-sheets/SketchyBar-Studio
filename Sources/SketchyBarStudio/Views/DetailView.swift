@@ -244,29 +244,6 @@ private struct EditableFileView: View {
                 }
             )
         }
-        .toolbar {
-            ToolbarItemGroup(placement: .primaryAction) {
-                Menu {
-                    Button("Reveal in Finder") {
-                        store.revealSelectedFile()
-                    }
-                    Button("Open in Default Editor") {
-                        store.openSelectedFileExternally()
-                    }
-                } label: {
-                    Label("File Actions", systemImage: "ellipsis.circle")
-                }
-                .help("Reveal in Finder, or open the file in the default editor")
-
-                Button {
-                    saveFile()
-                } label: {
-                    Label("Save File", systemImage: "square.and.arrow.down")
-                }
-                .disabled(loadError != nil || !store.hasUnsavedChanges(fileID: file.id))
-                .help(loadError == nil ? "Save this file (⌘S)" : "This file could not be read, so it cannot be saved")
-            }
-        }
         .onChange(of: store.saveReviewRequested) { _, requested in
             guard requested else { return }
             store.saveReviewRequested = false
@@ -361,6 +338,7 @@ private struct EditableFileView: View {
                     showCodePreview ? "Hide Code" : "Show Code",
                     systemImage: showCodePreview ? "sidebar.squares.right" : "sidebar.squares.left"
                 )
+                .labelStyle(.iconOnly)
             }
             .help(showCodePreview ? "Hide code preview" : "Show code preview")
 
@@ -368,6 +346,7 @@ private struct EditableFileView: View {
                 showSourceEditor.toggle()
             } label: {
                 Label(showSourceEditor ? "Use Controls" : "Edit Source", systemImage: "chevron.left.forwardslash.chevron.right")
+                .labelStyle(.iconOnly)
             }
             .disabled(store.hasUnsavedChanges(fileID: file.id))
             .help(
@@ -382,6 +361,31 @@ private struct EditableFileView: View {
                 Label("Discard", systemImage: "arrow.uturn.backward")
             }
             .disabled(!store.hasUnsavedChanges(fileID: file.id))
+
+            Menu {
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                } label: {
+                    Label("Reveal in Finder", systemImage: "folder")
+                }
+
+                Button {
+                    NSWorkspace.shared.open(file.url)
+                } label: {
+                    Label("Open in Default Editor", systemImage: "doc.text")
+                }
+            } label: {
+                Label("File Actions", systemImage: "ellipsis.circle")
+            }
+            .labelStyle(.iconOnly)
+            .help("Reveal in Finder, or open the file in the default editor")
+
+            Button(action: saveFile) {
+                Label("Save File", systemImage: "square.and.arrow.down")
+            }
+            .labelStyle(.iconOnly)
+            .disabled(loadError != nil || !store.hasUnsavedChanges(fileID: file.id))
+            .help(loadError == nil ? "Save this file (⌘S)" : "This file has a load error and cannot be saved.")
 
         }
     }
