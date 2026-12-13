@@ -18,7 +18,7 @@ struct SketchyBarOptionCatalog {
 
     func suggestedValues(for keyPath: String, currentValue: String) -> [String] {
         let key = keyPath.lowercased()
-        let leaf = key.split(separator: ".").last.map(String.init) ?? key
+        let leaf = KeyPathLeaf.leaf(of: key)
 
         if SketchyBarBoolean.isBooleanKey(keyPath) {
             return booleanValues

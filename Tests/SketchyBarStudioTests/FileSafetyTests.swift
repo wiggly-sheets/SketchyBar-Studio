@@ -30,6 +30,28 @@ final class FileSafetyTests: XCTestCase {
         XCTAssertEqual(try String(contentsOf: realFile, encoding: .utf8), "edited\n")
     }
 
+    func testSavingSnapshotThroughSymlinkKeepsTheSymlinkAndUpdatesTheTarget() throws {
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
+        let supportRoot = testRoot.appendingPathComponent("support")
+        let realFile = testRoot.appendingPathComponent("elsewhere/snapshot.json")
+        try writeTestFile("old\n", to: realFile)
+        try FileManager.default.createDirectory(at: supportRoot, withIntermediateDirectories: true)
+        let store = LiveBarSnapshotStore(appSupportRoot: supportRoot)
+        try FileManager.default.createSymbolicLink(at: store.url, withDestinationURL: realFile)
+
+        let snapshot = LiveBarSnapshot(createdAt: Date(timeIntervalSince1970: 1_700_000_000),
+                                       properties: [
+                                           LiveBarSnapshot.Property(alias: "clock", key: "label", value: "09:00")
+                                       ])
+        try store.save(snapshot)
+
+        XCTAssertEqual(
+            try FileManager.default.destinationOfSymbolicLink(atPath: store.url.path),
+            realFile.path
+        )
+        XCTAssertEqual(store.load(), snapshot)
+    }
+
     func testBackupOfSymlinkedFileIsRegularFileWithPreEditContent() throws {
         let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
         let configRoot = testRoot.appendingPathComponent("configs/current")
@@ -336,6 +358,27 @@ final class FileSafetyTests: XCTestCase {
     }
 
     // MARK: - Config library
+
+    func testSavingConfigLibraryThroughSymlinkKeepsTheSymlinkAndUpdatesTheTarget() throws {
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
+        let libraryURL = testRoot.appendingPathComponent("support/config-library.json")
+        let realFile = testRoot.appendingPathComponent("elsewhere/config-library.json")
+        try writeTestFile("[]\n", to: realFile)
+        try FileManager.default.createDirectory(at: libraryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: libraryURL, withDestinationURL: realFile)
+        let service = ConfigLibraryService(libraryURL: libraryURL)
+
+        try service.save([ConfigWorkspace.make(name: "Test", url: testRoot)])
+
+        XCTAssertEqual(
+            try FileManager.default.destinationOfSymbolicLink(atPath: libraryURL.path),
+            realFile.path
+        )
+        XCTAssertEqual(
+            try service.load(defaultConfigRoot: testRoot).map(\.name),
+            ["Test"]
+        )
+    }
 
     func testCorruptConfigLibraryIsReportedAndNotOverwritten() throws {
         let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)

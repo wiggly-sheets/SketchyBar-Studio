@@ -25,7 +25,7 @@ final class FontPanelController: NSObject {
     @objc private func changeFont(_ sender: NSFontManager) {
         let candidate = sender.selectedFont ?? sender.convert(selectedFont)
         let family = candidate.familyName ?? ""
-        let leaf = keyPath.lowercased().split(separator: ".").last.map(String.init) ?? keyPath.lowercased()
+        let leaf = KeyPathLeaf.leaf(of: keyPath)
 
         // The panel sends an action for every keystroke in the family field,
         // so a half typed name must not be written to the config.

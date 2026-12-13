@@ -30,7 +30,7 @@ struct ConfigLibraryService {
         }
         try fileManager.createDirectory(at: libraryURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         let data = try JSONEncoder().encode(configs)
-        try data.write(to: libraryURL, options: .atomic)
+        try SafeFileReplacer(fileManager: fileManager).writeAtomicallyPreservingSymlinks(data, to: libraryURL)
     }
 
     /// Reads the stored configs, or nil when no library file exists yet.

@@ -59,7 +59,7 @@ func liveBarItemNames(in reply: String) -> [String] {
         .split(separator: ",")
         .compactMap { part in
             let name = part.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard name.hasPrefix("\""), name.hasSuffix("\"") else { return nil }
-            return String(name.dropFirst().dropLast())
+            guard QuotedString.isQuoted(name) else { return nil }
+            return QuotedString.unquoted(name)
         }
 }

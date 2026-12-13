@@ -103,7 +103,7 @@ struct LiveBarSnapshotStore: Sendable {
         encoder.dateEncodingStrategy = .iso8601
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         let data = try encoder.encode(snapshot.safeForRestore)
-        try data.write(to: url, options: .atomic)
+        try SafeFileReplacer().writeAtomicallyPreservingSymlinks(data, to: url)
         try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 

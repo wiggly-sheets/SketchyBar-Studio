@@ -675,7 +675,7 @@ enum PreviewValue {
     /// SbarLua writes a number under `color` and under `border_color` as a
     /// hex word, and the shim of the preview does the same.
     private static func writesColourAsHex(_ keyPath: String) -> Bool {
-        let leaf = keyPath.lowercased().split(separator: ".").last.map(String.init) ?? keyPath.lowercased()
+        let leaf = KeyPathLeaf.leaf(of: keyPath)
         return leaf == "color" || leaf == "border_color"
     }
 }

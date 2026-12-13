@@ -326,7 +326,7 @@ extension ConfigFile {
 
     var sidebarBarPositionFolder: String {
         let position = values.first { value in
-            let leaf = value.keyPath.lowercased().split(separator: ".").last.map(String.init) ?? value.keyPath.lowercased()
+            let leaf = KeyPathLeaf.leaf(of: value.keyPath)
             return leaf == "position"
         }?.draftValue.lowercased()
 

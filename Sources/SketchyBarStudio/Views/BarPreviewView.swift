@@ -481,7 +481,7 @@ private struct PreviewAdjustmentControls: View {
 
 private extension LuaEditableValue {
     var leafKey: String {
-        keyPath.lowercased().split(separator: ".").last.map(String.init) ?? keyPath.lowercased()
+        KeyPathLeaf.leaf(of: keyPath)
     }
 }
 

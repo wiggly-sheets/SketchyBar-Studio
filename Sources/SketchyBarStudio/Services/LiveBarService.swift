@@ -137,7 +137,7 @@ enum LiveBarService {
     /// (`src/misc/helpers.h:278-290`).
     static func sameValue(key: String, planned: String, live: String) -> Bool {
         let name = key.lowercased()
-        let leaf = name.split(separator: ".").last.map(String.init) ?? name
+        let leaf = KeyPathLeaf.leaf(of: name)
         if booleanKeys.contains(leaf) || SketchyBarBoolean.isBooleanKey(name) {
             return normalisedBoolean(planned, leaf: leaf) == normalisedBoolean(live, leaf: leaf)
         }

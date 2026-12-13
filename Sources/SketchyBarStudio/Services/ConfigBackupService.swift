@@ -42,6 +42,7 @@ struct ConfigBackupService {
         if let contents {
             // The backup is a regular file with the given text, also when the
             // live config file is a symlink.
+            // Direct write, not the helper: this staging temp must stay a regular file.
             try contents.write(to: temporaryURL, atomically: true, encoding: .utf8)
         } else {
             // Copy the real file so the backup is a regular file with real

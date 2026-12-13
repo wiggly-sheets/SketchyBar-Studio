@@ -427,10 +427,7 @@ enum SketchyBarOptionDocs {
         if let exact = byKey[key] {
             return exact
         }
-        guard let leaf = key.split(separator: ".").last.map(String.init) else {
-            return nil
-        }
-        return byKey[leaf]
+        return byKey[KeyPathLeaf.leaf(of: key)]
     }
 
     private static func entry(

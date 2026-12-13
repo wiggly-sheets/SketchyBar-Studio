@@ -129,7 +129,7 @@ enum PreviewScriptShim {
             try PreviewScriptShim.createPrivateDirectory(at: logDirectory)
 
             let executable = directory.appendingPathComponent(PreviewScriptShim.executableName)
-            try PreviewScriptShim.script.write(to: executable, atomically: true, encoding: .utf8)
+            try SafeFileReplacer().writeAtomicallyPreservingSymlinks(PreviewScriptShim.script, to: executable)
             try FileManager.default.setAttributes([.posixPermissions: 0o700],
                                                   ofItemAtPath: executable.path)
 
