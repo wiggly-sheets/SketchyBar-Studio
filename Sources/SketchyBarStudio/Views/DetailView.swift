@@ -17,9 +17,6 @@ struct DetailView: View {
         .background(store.appTheme.background.opacity(0.18))
         .navigationTitle(store.selectedFile?.url.lastPathComponent ?? "Editor")
         .noInitialTextFocus()
-        .onChange(of: store.detailPaneMode) { _, _ in
-            store.saveReviewRequested = false
-        }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
                 Button {
@@ -53,18 +50,6 @@ struct DetailView: View {
                 }
                 .help("Reachability, diagnostics and duplicates")
             }
-        }
-        .sheet(isPresented: $store.showsReachability) {
-            ReachabilityView(rootURL: store.configRoot)
-        }
-        .sheet(isPresented: $store.showsDiagnostics) {
-            DiagnosticsView(rootURL: store.configRoot, store: store)
-        }
-        .sheet(isPresented: $store.showsDuplicates) {
-            DuplicatesView(rootURL: store.configRoot)
-        }
-        .sheet(isPresented: $store.showsAddItemWizard) {
-            AddItemWizard(store: store)
         }
         .onChange(of: store.statusMessage) { _, message in
             guard !message.isEmpty else { return }
@@ -185,8 +170,17 @@ private struct EditableFileView: View {
     @State private var isShowingSaveReview = false
     @State private var saveReview: SaveReviewPreview?
     @State private var saveReviewReadError: String?
-    @AppStorage("detail.showCodePreview") private var showCodePreview = true
-    @AppStorage("detail.showSourceEditor") private var showSourceEditor = false
+    // The two switches live in the store so the View menu can toggle
+    // them too; these accessors keep the call sites unchanged.
+    private var showCodePreview: Bool {
+        get { store.showCodePreview }
+        nonmutating set { store.showCodePreview = newValue }
+    }
+
+    private var showSourceEditor: Bool {
+        get { store.showSourceEditor }
+        nonmutating set { store.showSourceEditor = newValue }
+    }
 
     var body: some View {
         HSplitView {

@@ -118,7 +118,7 @@ struct StoreView: View {
 
                         if let entry = model.lastUninstalled {
                             Button("Undo") {
-                                Task { await model.install(entry) }
+                                model.beginInstall(entry)
                             }
                             .disabled(model.isWorking)
                             .help("Reinstall \(entry.name)")
@@ -445,6 +445,7 @@ private struct StoreInstallSheet: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 Text(entry.kind == .plugin ? "Install \(entry.name)?" : "Add \(entry.name) as a profile?")
                     .font(.headline)
@@ -493,6 +494,7 @@ private struct StoreInstallSheet: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(20)
+            }
 
             GlassActionBar {
                 Button("Cancel") { dismiss() }

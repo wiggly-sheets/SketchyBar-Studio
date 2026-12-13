@@ -72,6 +72,12 @@ extension SketchyBarStore {
         refreshLibraryProfiles()
         draftSessions.rebuildValueIndex()
         if selectedFileID == nil {
+            // Prefer the file selected when the app last quit; the
+            // first file is only the fallback when nothing was saved
+            // or the saved file is gone.
+            restoreSavedSelectionIfNeeded()
+        }
+        if selectedFileID == nil {
             selectedFileID = files.first?.id
         } else if !files.contains(where: { $0.id == selectedFileID }) && !missingFiles.contains(where: { $0.id == selectedFileID }) {
             selectedFileID = files.first?.id

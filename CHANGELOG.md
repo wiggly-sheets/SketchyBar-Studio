@@ -8,6 +8,9 @@ This project follows a human-readable changelog style and aims to use semantic v
 
 ### Changed
 
+- Pressing ⌘S now opens the same save review as the Save button, and the Config menu carries Save & Apply, Discard Changes, Reveal in Finder, Open in Default Editor, Clone Item, and the other commands that used to live only in the toolbar. Toolbar commands that duplicated menu commands were removed, and Add Item, Changed Only, and the Store moved from the sidebar into the Config menu.
+- Settings now has one place for the config path (the Current tab merged into Configs) and owns saved profiles, which moved out of the sidebar. The window resizes to its content.
+- The app now opens one window, restores the selected file and the sidebar state after relaunch, and shows only the file name in the title bar.
 - Build script: the `--debug`, `--logs`, `--telemetry`, and `--verify` flags are removed. The default bundle is now written to `dist/debug/`, and the `--package` bundle to `dist/package/`.
 
 ### Removed
@@ -16,6 +19,11 @@ This project follows a human-readable changelog style and aims to use semantic v
 
 ### Fixed
 
+- Undo and Redo now act on the focused text field when one has the focus, and do nothing when neither the field nor the editor has anything to undo; menu titles name the file a change belongs to.
+- Uninstalling a store plugin can now be undone in place, and reopens the normal install sheet with its checks instead of installing blind.
+- The quit confirmation no longer runs a modal alert inside the termination sequence.
+- Empty states now cover a fresh install with no config folder, a search without matches, and a Changed Only filter without changes; deep sidebar folders stay flat past two levels.
+- Create, clone, and new-config sheets accept Return and Escape, open without a pre-focused text field, and cap their height.
 - Fixed the order in which applying a bar theme writes the theme file and the theme pointer.
 - Diagnostics no longer report false broken-loader warnings for loader targets that use `$CONFIG_DIR`.
 - Fixed duplicate diagnostic ids, so each finding in the diagnostics sheet is listed once.

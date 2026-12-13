@@ -448,7 +448,12 @@ final class StoreModel: ObservableObject {
             let removed = try installer.uninstall(recordID: record.id, configRoot: configRoot, configID: configID)
             statusMessage = "Removed \(removed.map(\.lastPathComponent).joined(separator: ", "))."
             reloadRecords()
-            lastUninstalled = StoreCatalogue.entries.first { $0.id == record.entryID }
+            // Only a plugin can be undone in one step; a setup install
+            // needs its staging tree inspected again, so it goes through
+            // the normal install sheet instead.
+            if record.kind == .plugin {
+                lastUninstalled = StoreCatalogue.entries.first { $0.id == record.entryID }
+            }
         } catch {
             errorMessage = message(for: error)
         }

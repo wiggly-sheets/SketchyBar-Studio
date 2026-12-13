@@ -77,7 +77,7 @@ final class DraftSessionController: ObservableObject {
         }
         guard applyDraft(valueID: valueID, draftValue: draftValue) else { return false }
         registerUndo(UndoAction(
-            title: "Change \(value(at: location)?.keyPath ?? "value")",
+            title: "Change \(value(at: location)?.keyPath ?? "value") in \(sessions[location.fileID]?.file.url.lastPathComponent ?? "file")",
             coalescingKey: "value:\(location.fileID):\(valueID)",
             // The stack drops a step whose value is gone before it runs
             // the closure, so the value is there.

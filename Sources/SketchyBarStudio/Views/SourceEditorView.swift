@@ -38,7 +38,8 @@ struct SourceEditorView: View {
                 .disabled(!store.sourceHasUnsavedChanges(for: file))
 
                 Button("Save Source") {
-                    store.saveRawContents(for: file)
+                    // Same review as every other save path.
+                    store.saveReviewRequested = true
                 }
                 .disabled(!store.sourceHasUnsavedChanges(for: file))
             }

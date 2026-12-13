@@ -71,21 +71,11 @@ struct SidebarView: View {
             } description: {
                 Text("Choose your SketchyBar config folder to get started.")
             } actions: {
-                Button("Choose Folder…") {
-                    chooseConfigFolder()
+                SettingsLink {
+                    Label("Open Settings…", systemImage: "gearshape")
                 }
             }
         }
-    }
-
-    private func chooseConfigFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.canCreateDirectories = false
-        panel.prompt = "Choose"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        store.updateConfigRoot(url.path)
     }
 
     private func rebuildGroups() {

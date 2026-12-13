@@ -60,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// while the app is alive with drafts but no visible window.
     func applicationShouldHandleReopen(_ sender: NSApplication, _ hasVisibleWindows: Bool) -> Bool {
         NSApp.activate(ignoringOtherApps: true)
-        NSApp.windows.first?.makeKeyAndOrderFront(nil)
+        NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
         return true
     }
 }
@@ -84,7 +84,7 @@ struct SketchyBarStudioApp: App {
                 // would only refresh on unrelated store changes.
                 let focusRevision = store.focusRevision
                 let textUndoManager = focusedTextUndoManager()
-                let canUndo = textUndoManager.map { $0.canUndo } ?? store.canUndo
+                let canUndo = (textUndoManager.map { $0.canUndo } ?? store.canUndo) || focusRevision < 0
                 let canRedo = textUndoManager.map { $0.canRedo } ?? store.canRedo
 
                 Button(textUndoManager != nil ? "Undo" : (store.undoTitle.map { "Undo \($0)" } ?? "Undo")) {
@@ -103,10 +103,16 @@ struct SketchyBarStudioApp: App {
             SidebarCommands()
             InspectorCommands()
 
+            CommandGroup(after: .sidebar) {
+                Toggle("Show Code Preview", isOn: $store.showCodePreview)
+                Toggle("Edit Source", isOn: $store.showSourceEditor)
+                    .disabled(store.selectedHasUnsavedChanges)
+            }
+
             CommandGroup(after: .windowArrangement) {
                 Button("Show SketchyBar Studio") {
                     NSApp.activate(ignoringOtherApps: true)
-                    NSApp.windows.first?.makeKeyAndOrderFront(nil)
+                    NSApp.windows.first(where: { $0.canBecomeMain })?.makeKeyAndOrderFront(nil)
                 }
             }
 
@@ -122,6 +128,7 @@ struct SketchyBarStudioApp: App {
                 Button("Close Store") {
                     store.showsStore = false
                 }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
                 .disabled(!store.showsStore)
 
                 Button("Open Store") {
@@ -265,6 +272,7 @@ struct SketchyBarStudioApp: App {
             // the Store pane is shown; return to the editor first so the
             // request is consumed instead of sticking in the flag.
             store.showsStore = false
+            store.detailPaneMode = .edit
             store.saveReviewRequested = true
         } else {
             store.saveSelectedFile()

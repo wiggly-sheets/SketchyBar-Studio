@@ -22,14 +22,26 @@ struct ContentView: View {
         .preferredColorScheme(.dark)
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search files and values")
         .navigationSubtitle(searchSubtitle)
-        .inspector(isPresented: $store.simInspectorPresented) {
+        .inspector(isPresented: Binding(
+            get: { store.simInspectorPresented && store.detailPaneMode == .preview && !store.showsStore },
+            set: { store.simInspectorPresented = $0 }
+        )) {
             inspectorPanel
+        }
+        .sheet(isPresented: $store.showsReachability) {
+            ReachabilityView(rootURL: store.configRoot)
+        }
+        .sheet(isPresented: $store.showsDiagnostics) {
+            DiagnosticsView(rootURL: store.configRoot, store: store)
+        }
+        .sheet(isPresented: $store.showsDuplicates) {
+            DuplicatesView(rootURL: store.configRoot)
+        }
+        .sheet(isPresented: $store.showsAddItemWizard) {
+            AddItemWizard(store: store)
         }
         .onChange(of: store.selectedFileID) { _, newValue in
             if newValue != nil { store.showsStore = false }
-        }
-        .onChange(of: store.showsStore) { _, _ in
-            store.saveReviewRequested = false
         }
         .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in
             store.focusRevision += 1
@@ -39,13 +51,9 @@ struct ContentView: View {
         }
         .onAppear {
             columnVisibility = columnVisibilityRaw == "detailOnly" ? .detailOnly : .all
-            store.restoreSavedSelectionIfNeeded()
         }
         .onChange(of: columnVisibility) { _, newValue in
             columnVisibilityRaw = newValue == .detailOnly ? "detailOnly" : "all"
-        }
-        .onChange(of: store.files.map(\.id)) { _, _ in
-            store.restoreSavedSelectionIfNeeded()
         }
         .sheet(item: $store.cloneFile) {
             CloneItemView(store: store, file: $0)

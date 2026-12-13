@@ -94,6 +94,15 @@ final class SketchyBarStore: ObservableObject {
     /// pane and the inspector panel on the split view.
     @Published var simSelectedAlias: String?
     @Published var simInspectorPresented = false
+    /// Whether the code preview sits beside the controls. Persisted so
+    /// the View menu and the editor header share one switch.
+    @Published var showCodePreview = true {
+        didSet { defaults.set(showCodePreview, forKey: "detail.showCodePreview") }
+    }
+    /// Whether the editor shows the file source instead of the controls.
+    @Published var showSourceEditor = false {
+        didSet { defaults.set(showSourceEditor, forKey: "detail.showSourceEditor") }
+    }
     /// The simulation render state, owned here so the inspector panel
     /// reads the same item origins the preview pane draws.
     let barRenderState = BarRenderState()
@@ -240,6 +249,8 @@ final class SketchyBarStore: ObservableObject {
         self.draftSessions = DraftSessionController(undoStack: undoStack ?? UndoStack())
         self.defaults = defaults
         self.appTheme = Self.savedTheme(in: defaults)
+        self.showCodePreview = defaults.object(forKey: "detail.showCodePreview") as? Bool ?? true
+        self.showSourceEditor = defaults.bool(forKey: "detail.showSourceEditor")
         self.liveBarRunner = liveBarRunner
         self.liveBarSnapshotStore = liveBarSnapshotStore
         self.liveBarPushCoordinator = LiveBarPushCoordinator(
