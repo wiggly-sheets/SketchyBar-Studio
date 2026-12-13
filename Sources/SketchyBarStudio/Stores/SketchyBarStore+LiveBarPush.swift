@@ -12,12 +12,12 @@ extension SketchyBarStore {
     /// config saying so.
     func requestLiveBarPush(structuredOnly: Bool) {
         guard liveUpdateMode != .never else {
-            statusMessage = "The live bar update mode is 'Never', so the live bar is not changed."
+            setStatus("The live bar update mode is 'Never', so the live bar is not changed.", kind: .warning)
             return
         }
 
         guard isLiveBarSourceLive else {
-            statusMessage = liveBarBlockedReason ?? "The live bar cannot be pushed from this source."
+            setStatus(liveBarBlockedReason ?? "The live bar cannot be pushed from this source.", kind: .warning)
             return
         }
 
@@ -37,7 +37,7 @@ extension SketchyBarStore {
     /// the value it has now and the value it gets.
     func requestLiveBarSettingsPush() {
         guard isLiveBarSourceLive else {
-            statusMessage = liveBarBlockedReason ?? "The live bar cannot be pushed from this source."
+            setStatus(liveBarBlockedReason ?? "The live bar cannot be pushed from this source.", kind: .warning)
             return
         }
 
@@ -87,7 +87,7 @@ extension SketchyBarStore {
                                       generation: Int) {
         guard generation == liveBarPreviewGeneration else { return }
         if request.pushesItems, liveUpdateMode == .never {
-            statusMessage = "The live bar update mode is 'Never', so the live bar is not changed."
+            setStatus("The live bar update mode is 'Never', so the live bar is not changed.", kind: .warning)
             return
         }
         pendingLiveBarPush = PendingLiveBarPush(
@@ -115,7 +115,7 @@ extension SketchyBarStore {
             // The mode cannot be Never here: a mode of Never drops the
             // pending push, and a preview of the items is refused in it.
             guard liveUpdateMode == pending.mode else {
-                statusMessage = "The live bar update mode changed, so the live bar is not changed."
+                setStatus("The live bar update mode changed, so the live bar is not changed.", kind: .warning)
                 return
             }
         }
@@ -151,7 +151,7 @@ extension SketchyBarStore {
         guard !liveBarPushIsRunning, !liveBarRestoreIsRunning, let request = queuedLiveBarPush else { return }
         queuedLiveBarPush = nil
         if request.pushesItems, liveUpdateMode == .never {
-            statusMessage = "The live bar update mode is 'Never', so the live bar is not changed."
+            setStatus("The live bar update mode is 'Never', so the live bar is not changed.", kind: .warning)
             return
         }
         liveBarPushIsRunning = true
@@ -182,22 +182,52 @@ extension SketchyBarStore {
         }
     }
 
+    /// The kind of a push result: a failure is an error, a push that
+    /// left something out is a warning, and a clean push is a success.
+    private func kind(for outcome: LiveBarService.PushOutcome) -> StatusKind {
+        if !outcome.failures.isEmpty || outcome.daemonIsMissing { return .error }
+        return outcome.notes.isEmpty ? .success : .warning
+    }
+
+    /// The kind of a restore result: nothing to put back is info, a
+    /// failure that put nothing back is an error, and a restore that
+    /// left something out is a warning.
+    private func kind(for outcome: LiveBarService.RestoreOutcome) -> StatusKind {
+        guard outcome.hasSnapshot else { return .info }
+        if outcome.daemonIsMissing { return .error }
+        if outcome.failures.isEmpty { return .success }
+        return outcome.restoredProperties == 0 ? .error : .warning
+    }
+
     /// Takes over the result of a push.
     ///
     /// The result of a push that is not the newest one is dropped: a
     /// newer push is already on its way, so the values of the older one
-    /// would be the wrong ones.
+    /// would be the wrong ones. The known values of the older push are
+    /// the exception: the push did run against the daemon, so they
+    /// describe the live bar, and the queued push must compare its
+    /// plan against them.
     private func finishLiveBarPush(_ outcome: LiveBarService.PushOutcome,
                                    generation: Int,
                                    knownEpoch: Int,
                                    request: LiveBarPushRequest) {
         liveBarPushIsRunning = false
         liveBarIsWorking = false
+        // The push ran against the daemon, so its known values describe
+        // the live bar now, also when a request that queued behind it
+        // made this outcome stale. They are adopted whenever the epoch
+        // still matches: a config switch or a reload clears the known
+        // values and bumps the epoch, so a stale outcome cannot put the
+        // values of the old config back. Dropping them would let the
+        // queued push compare its plan with the values from before this
+        // push and skip the change that brings the live bar back.
+        // A push of the settings of the bar carries no known values, so
+        // it must not throw the values of the items away.
+        if knownEpoch == liveBarKnownEpoch, request.pushesItems {
+            liveBarKnownValues = outcome.known
+        }
         if generation == liveBarPushGeneration, knownEpoch == liveBarKnownEpoch {
             if request.pushesItems {
-                // The known values are the values of the items, so a push
-                // of the settings of the bar does not throw them away.
-                liveBarKnownValues = outcome.known
                 // A push that changed nothing does not count: the user is
                 // asked again before the next push.
                 if outcome.pushedItems > 0 || outcome.pushedProperties > 0 {
@@ -206,7 +236,7 @@ extension SketchyBarStore {
             }
             liveBarHasSnapshot = liveBarSnapshotStore.exists
             liveBarMessage = outcome.message
-            statusMessage = outcome.message
+            setStatus(outcome.message, kind: kind(for: outcome))
         }
         // A request that came in while the push was running goes now.
         startQueuedLiveBarPush()
@@ -215,7 +245,7 @@ extension SketchyBarStore {
     /// Puts the live bar back to the state it had before the first push.
     func restoreLiveBar() {
         guard !liveBarPushIsRunning, !liveBarRestoreIsRunning else {
-            statusMessage = "Wait for the live bar update that is running, then restore it."
+            setStatus("Wait for the live bar update that is running, then restore it.", kind: .warning)
             return
         }
         liveBarRestoreIsRunning = true
@@ -252,7 +282,7 @@ extension SketchyBarStore {
         hasPushedLiveBar = false
         liveBarHasSnapshot = liveBarSnapshotStore.exists
         liveBarMessage = outcome.message
-        statusMessage = outcome.message
+        setStatus(outcome.message, kind: kind(for: outcome))
     }
 
     func clearLiveBarKnownValues() {

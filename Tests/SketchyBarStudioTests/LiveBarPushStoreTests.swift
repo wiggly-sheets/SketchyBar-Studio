@@ -205,6 +205,60 @@ final class LiveBarPushStoreTests: XCTestCase {
                       "the daemon got \(runner.calls.map(\.arguments))")
     }
 
+    /// A push that queued while a push ran must not reuse the known
+    /// values from before the running push.
+    ///
+    /// The running push puts one value on the live bar, and the user
+    /// puts the old value back while it runs, so the queued push has to
+    /// change the live bar again. The finish of the running push is
+    /// stale, because the queued request bumped the generation, and it
+    /// drops its message. Its known values still describe the live bar,
+    /// so they are kept: with the old known values the queued push
+    /// would see no difference, would skip the daemon, and would leave
+    /// the running push's value on the live bar.
+    @MainActor
+    func testAQueuedPushReQueriesTheDaemonAfterTheConfigRevertsDuringARunningPush() async throws {
+        let defaults = try makeDefaults()
+        let runner = FakeRunner()
+        runner.values = ["clock": ["label.value": "09:00"]]
+        let store = try makeStore(defaults: defaults, runner: runner, liveBarDebounceInterval: 0.05)
+        let valueID = try XCTUnwrap(store.files.first?.values.first { $0.keyPath == "label" }?.id)
+
+        store.liveUpdateMode = .whileEditing
+
+        // The first push puts "alpha" on the live bar, so the store knows it.
+        store.update(valueID: valueID, draftValue: "alpha")
+        try await waitUntil("the preview of the first push is ready") { store.pendingLiveBarPush != nil }
+        store.confirmLiveBarPush()
+        try await waitUntil("the first push lands") {
+            !runner.calls.isEmpty && !store.liveBarIsWorking
+        }
+
+        // The second push answers slowly, so a third request queues behind it.
+        runner.delays = [0, 1]
+        store.update(valueID: valueID, draftValue: "bravo")
+        store.requestLiveBarPush(structuredOnly: true)
+        try await waitUntil("the second push reaches the daemon") { runner.calls.count >= 2 }
+
+        // The live bar now has "bravo", and the user reverts the config
+        // to "alpha" while the second push is still running.
+        runner.setValues(["label.value": "bravo"], for: "clock")
+        runner.forgetQueries()
+        store.update(valueID: valueID, draftValue: "alpha")
+        store.requestLiveBarPush(structuredOnly: true)
+
+        // The queued push asks the daemon and puts "alpha" back.
+        try await waitUntil("the queued push lands") {
+            runner.calls.count >= 3 && !store.liveBarIsWorking
+        }
+
+        XCTAssertTrue(runner.queries.contains("clock"),
+                      "the queued push asked the daemon about the item")
+        let values = runner.calls.flatMap(\.arguments).filter { $0.hasPrefix("label=") }
+        XCTAssertEqual(values.last, "label=alpha",
+                       "the daemon got \(runner.calls.map(\.arguments))")
+    }
+
     /// A restore drops the values of the last push, so the next push asks
     /// the daemon again.
     @MainActor
