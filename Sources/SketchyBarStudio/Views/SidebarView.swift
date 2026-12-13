@@ -248,7 +248,7 @@ private struct MissingFileRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.errorRed)
                 .frame(width: 16)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -303,7 +303,7 @@ private struct ConfigFileRow: View {
 
             if isErrored {
                 Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Color.errorRed)
                     .help("This file could not be read")
                     .accessibilityLabel("This file could not be read")
             }

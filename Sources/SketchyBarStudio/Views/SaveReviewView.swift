@@ -251,8 +251,8 @@ private struct DiffLineView: View {
     private var color: Color {
         switch kind {
         case .context: return .secondary
-        case .added: return .green
-        case .removed: return .red
+        case .added: return .successGreen
+        case .removed: return .errorRed
         }
     }
 

@@ -339,7 +339,7 @@ private struct BarThemeSettingsTab: View {
                 if let status = model.status {
                     Label(status.message, systemImage: status.isError ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
                         .font(.caption)
-                        .foregroundStyle(status.isError ? Color.orange : Color.secondary)
+                        .foregroundStyle(status.isError ? Color.warningOrange : Color.secondary)
                         .lineLimit(3)
                 }
             }

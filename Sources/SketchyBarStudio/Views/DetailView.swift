@@ -265,7 +265,7 @@ private struct EditableFileView: View {
                 if let loadError {
                     Label(loadError, systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.errorRed)
                         .padding(10)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(Color.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))

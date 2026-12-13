@@ -479,13 +479,13 @@ private struct StoreInstallSheet: View {
                 if installBlocked {
                     Text("Install blocked: required dependencies are missing and the policy is \(policy.title). Install them first or change the policy.")
                         .font(.callout)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.errorRed)
                 }
 
                 if !model.errorMessage.isEmpty {
                     Label(model.errorMessage, systemImage: "exclamationmark.triangle.fill")
                         .font(.callout)
-                        .foregroundStyle(.red)
+                        .foregroundStyle(Color.errorRed)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 

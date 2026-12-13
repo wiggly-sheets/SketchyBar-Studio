@@ -15,6 +15,13 @@ extension Color {
         let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
         return isDark ? NSColor(srgbRed: 0.204, green: 0.780, blue: 0.349, alpha: 1) : NSColor(srgbRed: 0.102, green: 0.478, blue: 0.180, alpha: 1)
     })
+
+    /// Red deepened in a light appearance; the system red is under
+    /// 4.5:1 as text on white as well.
+    static let errorRed = Color(NSColor(name: nil) { appearance in
+        let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+        return isDark ? NSColor(srgbRed: 1.0, green: 0.231, blue: 0.188, alpha: 1) : NSColor(srgbRed: 0.784, green: 0.118, blue: 0.118, alpha: 1)
+    })
 }
 
 // The presentation of the enums of the stores.
@@ -35,7 +42,7 @@ extension StatusKind {
         case .info: return .secondary
         case .success: return .successGreen
         case .warning: return .warningOrange
-        case .error: return .red
+        case .error: return .errorRed
         }
     }
 }

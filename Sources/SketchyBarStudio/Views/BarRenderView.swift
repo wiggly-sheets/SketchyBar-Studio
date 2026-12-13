@@ -208,7 +208,7 @@ struct BarRenderView: View {
         if let failure = state.failure {
             Label(failure, systemImage: "exclamationmark.triangle.fill")
                 .font(.callout)
-                .foregroundStyle(.red)
+                .foregroundStyle(Color.errorRed)
         } else if !state.warnings.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(state.warnings.enumerated()), id: \.offset) { _, warning in
