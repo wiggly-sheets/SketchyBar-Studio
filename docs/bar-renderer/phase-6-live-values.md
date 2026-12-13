@@ -19,7 +19,7 @@ The preview shows the values the item scripts produce. The scripts run inside th
 1. Write `PreviewScriptShim`: generate the `sh` script into a per-render temporary directory, make it executable, and delete it afterwards.
 2. Patch the vendored `fork_exec` so the child environment has the shim directory first on `PATH` and the sink variable set.
 3. Write `PreviewScriptRunner`: run the item scripts on a timer while the preview pane is visible, read the sink file, and turn the captured `--set` calls into property assignments.
-4. Enforce a timeout per script and kill the child when it overruns. Reuse the pattern of `SketchyBarStore.runSketchyBarReload` (`Stores/SketchyBarStore.swift:1806-1829`), which already runs a process with a timeout.
+4. Enforce a timeout per script and kill the child when it overruns. Reuse the pattern of `SketchyBarStore.runSketchyBarReload` (`Stores/SketchyBarStore.swift:711-730`), which already runs a process with a timeout.
 5. Surface every call the shim could not handle as a warning in the preview.
 6. Stop the timer when the preview pane is not visible.
 

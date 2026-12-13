@@ -227,17 +227,6 @@ struct LiveBarCommandResult: Equatable {
         self.failureKind = daemonFailure.map(LiveBarCommandFailure.daemon)
     }
 
-    /// A refusal handed in as plain text is a refusal of the daemon:
-    /// test fakes hold only the text the daemon said.
-    ///
-    /// Remaining migration: LiveBarPushTestSupport (FakeRunner.run,
-    /// the refusedAliases branch) still calls this init. Move that
-    /// call to init(output:daemonFailure:), then delete this init.
-    @available(*, deprecated, message: "Use init(output:daemonFailure:) and name the refusal of the daemon explicitly.")
-    init(output: String, failure: String?) {
-        self.init(output: output, daemonFailure: failure)
-    }
-
     /// The refusal of a text of the daemon, when the text holds one.
     ///
     /// The daemon writes a refusal as `[!] …` and the refusal always
