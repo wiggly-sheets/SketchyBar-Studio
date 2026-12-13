@@ -66,4 +66,23 @@ final class BarRenderState: ObservableObject {
             isRendering = false
         }
     }
+
+    /// Stops the timer that runs the scripts of the items.
+    ///
+    /// The pane is hidden, so the renderer must not keep running scripts
+    /// for a bar nobody sees.
+    func stopLiveValues() async {
+        await BarRendererService.shared.stopLiveValues()
+    }
+
+    /// Keeps the live-values timer alive and reports new script values.
+    ///
+    /// The timer stops itself when the requests stop, so the pane marks
+    /// itself as still on screen while it polls. True means a tick
+    /// produced values since the shown image was rendered.
+    func hasNewLiveValues() async -> Bool {
+        await BarRendererService.shared.keepAlive()
+        let revision = await BarRendererService.shared.liveValuesRevision
+        return revision != liveValuesRevision
+    }
 }

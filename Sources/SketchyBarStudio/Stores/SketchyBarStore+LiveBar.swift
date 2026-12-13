@@ -52,13 +52,9 @@ extension SketchyBarStore {
         guard isLiveBarSourceLive else { return [] }
         guard let source = liveBarSource else { return [] }
         if case .config(let id) = source, id == selectedConfig?.id {
-            return filesInPreviewOrder
-                .filter(\.isActive)
-                .map { file in
-                    BarRenderFile(url: file.url,
-                                  kind: file.kind,
-                                  contents: structuredOnly ? structuredContents(for: file) : effectiveContents(for: file))
-                }
+            return openConfigRenderFiles { file in
+                structuredOnly ? structuredContents(for: file) : effectiveContents(for: file)
+            }
         }
 
         return filesOnDisk(for: source)

@@ -1,7 +1,6 @@
 import AppKit
 import Combine
 import Foundation
-import SwiftUI
 
 enum SourceDraftError: LocalizedError {
     case loaderHasSourceDraft(String)
@@ -123,32 +122,9 @@ final class SketchyBarStore: ObservableObject {
     let liveBarPushCoordinator: LiveBarPushCoordinator
     /// Owns the scan cache, the disk signatures and the reload generation.
     let configScanner = ConfigScanner()
+    /// Owns cloning, config creation, item creation and loader lines.
+    let itemCreationController = ItemCreationController()
 
-    /// The sessions of the open config. Forwarded to DraftSessionController.
-    var sessions: [ConfigFile.ID: DocumentSession] {
-        get { draftSessions.sessions }
-        set { draftSessions.sessions = newValue }
-    }
-    /// Where a value lives inside its file. Forwarded to DraftSessionController.
-    var valueIndex: [LuaEditableValue.ID: ValueLocation] {
-        get { draftSessions.valueIndex }
-        set { draftSessions.valueIndex = newValue }
-    }
-    /// The loader lines the app added. Forwarded to LoaderOrderController.
-    var loaderLineRecords: [String: LoaderLineRecord] {
-        get { loaderOrderController.loaderLineRecords }
-        set { loaderOrderController.loaderLineRecords = newValue }
-    }
-    /// Bumped whenever the undo stack changes. Forwarded to DraftSessionController.
-    var undoRevision: Int {
-        get { draftSessions.undoRevision }
-        set { draftSessions.undoRevision = newValue }
-    }
-    /// The staged loader orders. Forwarded to LoaderOrderController.
-    var stagedLoaderOrders: [String: [ConfigFile.ID]] {
-        get { loaderOrderController.stagedLoaderOrders }
-        set { loaderOrderController.stagedLoaderOrders = newValue }
-    }
     /// The files whose loader position differs from the saved loader order.
     var stagedChangedFileIDs: Set<ConfigFile.ID> {
         loaderOrderController.stagedChangedFileIDs
@@ -297,12 +273,12 @@ final class SketchyBarStore: ObservableObject {
     /// True when any session (including files that vanished from disk) or a
     /// staged loader order still holds unsaved work.
     var hasUnsavedChanges: Bool {
-        sessions.contains { $0.value.hasUnsavedChanges } || !stagedLoaderOrders.isEmpty
+        draftSessions.sessions.contains { $0.value.hasUnsavedChanges } || !loaderOrderController.stagedLoaderOrders.isEmpty
     }
 
     /// True when the loader order of the open config is staged and not on
     /// disk.
-    var hasStagedLoaderOrder: Bool { !stagedLoaderOrders.isEmpty }
+    var hasStagedLoaderOrder: Bool { !loaderOrderController.stagedLoaderOrders.isEmpty }
 
     var selectedHasLoadError: Bool {
         selectedFile.map { loadError(for: $0) != nil } ?? false
@@ -312,7 +288,7 @@ final class SketchyBarStore: ObservableObject {
         var changed = stagedChangedFileIDs
         // The files that are missing from disk count too, so the save
         // buttons stay in step with the work that is still open.
-        for file in files + missingFiles where sessions[file.id]?.hasUnsavedChanges == true {
+        for file in files + missingFiles where draftSessions.sessions[file.id]?.hasUnsavedChanges == true {
             changed.insert(file.id)
         }
         return changed.count
@@ -334,14 +310,14 @@ final class SketchyBarStore: ObservableObject {
     func undo() {
         reportDeadStep(draftSessions.undoStack.undoEntries.last?.action)
         guard draftSessions.undoStack.undo() else { return }
-        undoRevision &+= 1
+        draftSessions.undoRevision &+= 1
     }
 
     /// Does the newest undone edit again.
     func redo() {
         reportDeadStep(draftSessions.undoStack.redoEntries.last?.action)
         guard draftSessions.undoStack.redo() else { return }
-        undoRevision &+= 1
+        draftSessions.undoRevision &+= 1
     }
 
     /// Tells the user that a step was dropped, because the value it
@@ -398,11 +374,11 @@ final class SketchyBarStore: ObservableObject {
 
     func hasUnsavedChanges(fileID: ConfigFile.ID) -> Bool {
         _ = sourceDraftRevision
-        return sessions[fileID]?.hasUnsavedChanges == true || stagedChangedFileIDs.contains(fileID)
+        return draftSessions.sessions[fileID]?.hasUnsavedChanges == true || stagedChangedFileIDs.contains(fileID)
     }
 
     func unsavedChangeCount(fileID: ConfigFile.ID) -> Int {
-        guard let session = sessions[fileID] else { return 0 }
+        guard let session = draftSessions.sessions[fileID] else { return 0 }
         let structured = session.file.values.filter { $0.draftValue != $0.originalValue }.count
         let source = session.hasRawDraft ? 1 : 0
         let order = stagedChangedFileIDs.contains(fileID) ? 1 : 0
@@ -467,15 +443,15 @@ final class SketchyBarStore: ObservableObject {
         defaults.set(id, forKey: "selectedConfigID")
         defaults.set(config.path, forKey: "configRoot")
         selectedFileID = nil
-        sessions.removeAll()
-        valueIndex.removeAll()
+        draftSessions.sessions.removeAll()
+        draftSessions.valueIndex.removeAll()
         configScanner.clearDiskSignatureCache()
         // Loader state belongs to the undo history, so it only goes with
         // the history: a switch that keeps the history keeps the staged
         // orders its undo steps still refer to.
         if !keepHistory {
-            loaderLineRecords.removeAll()
-            stagedLoaderOrders.removeAll()
+            loaderOrderController.loaderLineRecords.removeAll()
+            loaderOrderController.stagedLoaderOrders.removeAll()
         }
         // Live bar state of the old config must not survive. The queued
         // push goes too, and the generation bump makes the result of a
@@ -485,7 +461,7 @@ final class SketchyBarStore: ObservableObject {
         // The steps belong to the old root, so they go with its drafts.
         if !keepHistory {
             draftSessions.undoStack.clear()
-            undoRevision &+= 1
+            draftSessions.undoRevision &+= 1
         }
         reload()
     }
@@ -726,10 +702,10 @@ final class SketchyBarStore: ObservableObject {
         // A staged loader order belongs to the open root, so it counts as
         // unsaved work of that root too. Without this, switching configs
         // would drop a reorder the user has not saved yet.
-        if Self.isSameConfigFolder(rootURL, configRoot), !stagedLoaderOrders.isEmpty {
+        if Self.isSameConfigFolder(rootURL, configRoot), !loaderOrderController.stagedLoaderOrders.isEmpty {
             return true
         }
-        return sessions.contains { fileID, session in
+        return draftSessions.sessions.contains { fileID, session in
             ConfigPath.relativePath(of: URL(fileURLWithPath: fileID), from: rootURL) != nil && session.hasUnsavedChanges
         }
     }
@@ -744,16 +720,83 @@ final class SketchyBarStore: ObservableObject {
     /// after every stored property has its value and before the first
     /// reload, which already talks to the controllers.
     private func attachControllers() {
-        draftSessions.store = self
-        loaderOrderController.store = self
-        liveBarPushCoordinator.store = self
-        draftSessions.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor [weak self] in self?.objectWillChange.send() }
-        }.store(in: &controllerForwardingCancellables)
-        loaderOrderController.objectWillChange.sink { [weak self] _ in
-            Task { @MainActor [weak self] in self?.objectWillChange.send() }
-        }.store(in: &controllerForwardingCancellables)
-        liveBarPushCoordinator.objectWillChange.sink { [weak self] _ in
+        // Narrow ports: each controller gets only the closures it
+        // actually calls on the store, captured weakly so the store
+        // -> controller -> closure -> store cycle cannot form.
+        draftSessions.setStatusHandler = { [weak self] message, kind in self?.setStatus(message, kind: kind) }
+        draftSessions.statusMessageProvider = { [weak self] in self?.statusMessage ?? "" }
+        draftSessions.selectedFileProvider = { [weak self] in self?.selectedFile }
+        draftSessions.selectFileHandler = { [weak self] fileID in self?.selectedFileID = fileID }
+        draftSessions.bumpReloadGenerationHandler = { [weak self] in
+            guard let self else { return }
+            configScanner.bumpReloadGeneration()
+        }
+        draftSessions.scheduleLiveBarPushHandler = { [weak self] in self?.scheduleLiveBarPush() }
+        draftSessions.applySketchyBarReloadHandler = { [weak self] in self?.applySketchyBarReload() }
+        draftSessions.reloadHandler = { [weak self] ids in self?.reload(preservingDraftsExcept: ids) ?? [] }
+        draftSessions.stagedLoaderOrdersProvider = { [weak self] in self?.loaderOrderController.stagedLoaderOrders ?? [:] }
+        draftSessions.applyStagedLoaderOrderHandler = { [weak self] key in
+            guard let self else { return }
+            try loaderOrderController.applyStagedLoaderOrder(forKey: key)
+        }
+        draftSessions.discardStagedLoaderChangeHandler = { [weak self] fileID in self?.loaderOrderController.discardStagedLoaderChange(fileID: fileID) }
+        draftSessions.restoreStagedOrderHandler = { [weak self] key, order in self?.loaderOrderController.setStagedOrder(order, forKey: key) }
+        draftSessions.loaderKeyProvider = { [weak self] file in self?.loaderOrderController.loaderKey(for: file) }
+        draftSessions.hasUnsavedChangesProvider = { [weak self] fileID in self?.hasUnsavedChanges(fileID: fileID) ?? false }
+        draftSessions.filesProvider = { [weak self] in self?.files ?? [] }
+        draftSessions.missingFilesProvider = { [weak self] in self?.missingFiles ?? [] }
+        draftSessions.filesSinkHandler = { [weak self] files, missingFiles in
+            guard let self else { return }
+            self.files = files
+            self.missingFiles = missingFiles
+        }
+        loaderOrderController.filesProvider = { [weak self] in self?.files ?? [] }
+        loaderOrderController.sessionsProvider = { [weak self] in self?.draftSessions.sessions ?? [:] }
+        loaderOrderController.filesInPreviewOrderProvider = { [weak self] in self?.filesInPreviewOrder ?? [] }
+        loaderOrderController.setStatusHandler = { [weak self] message, kind in self?.setStatus(message, kind: kind) }
+        loaderOrderController.registerUndoHandler = { [weak self] action in self?.draftSessions.registerUndo(action) }
+        loaderOrderController.reloadHandler = { [weak self] ids in self?.reload(preservingDraftsExcept: ids) ?? [] }
+        loaderOrderController.updateValueHandler = { [weak self] valueID, draftValue in self?.draftSessions.update(valueID: valueID, draftValue: draftValue) ?? false }
+        liveBarPushCoordinator.liveUpdateModeProvider = { [weak self] in self?.liveUpdateMode ?? .never }
+        liveBarPushCoordinator.setStatusHandler = { [weak self] message, kind in self?.setStatus(message, kind: kind) }
+        liveBarPushCoordinator.isLiveBarSourceLiveProvider = { [weak self] in self?.isLiveBarSourceLive ?? false }
+        liveBarPushCoordinator.liveBarBlockedReasonProvider = { [weak self] in self?.liveBarBlockedReason }
+        liveBarPushCoordinator.liveBarSourceNameProvider = { [weak self] in self?.liveBarSourceName ?? "" }
+        liveBarPushCoordinator.liveBarPlanProvider = { [weak self] structuredOnly in
+            self?.liveBarPlan(structuredOnly: structuredOnly)
+                ?? BarRenderPlan(defaults: [], bar: [], items: [], warnings: [])
+        }
+        liveBarPushCoordinator.isSelectedConfigLiveProvider = { [weak self] in self?.isSelectedConfigLive ?? false }
+        itemCreationController.configRootProvider = { [weak self] in self?.configRoot ?? URL(fileURLWithPath: "/") }
+        itemCreationController.sessionsProvider = { [weak self] in self?.draftSessions.sessions ?? [:] }
+        itemCreationController.filesProvider = { [weak self] in self?.files ?? [] }
+        itemCreationController.setStatusHandler = { [weak self] message, kind in self?.setStatus(message, kind: kind) }
+        itemCreationController.statusMessageProvider = { [weak self] in self?.statusMessage ?? "" }
+        itemCreationController.isInsideConfigRootHandler = { [weak self] url in self?.isInsideConfigRoot(url) ?? false }
+        itemCreationController.canMutateLoaderHandler = { [weak self] url in self?.loaderOrderController.canMutateLoader(at: url) ?? false }
+        itemCreationController.registerUndoHandler = { [weak self] action in self?.draftSessions.registerUndo(action) }
+        itemCreationController.reloadHandler = { [weak self] ids in _ = self?.reload(preservingDraftsExcept: ids) }
+        itemCreationController.configsProvider = { [weak self] in self?.configs ?? [] }
+        itemCreationController.setConfigsHandler = { [weak self] configs in self?.configs = configs }
+        itemCreationController.selectedConfigIDProvider = { [weak self] in self?.selectedConfigID }
+        itemCreationController.setNewConfigPathHandler = { [weak self] path in self?.newConfigPath = path }
+        itemCreationController.saveConfigLibraryHandler = { [weak self] in self?.saveConfigLibrary() }
+        itemCreationController.selectConfigHandler = { [weak self] id, keepHistory in self?.selectConfig(id, keepHistory: keepHistory) }
+        itemCreationController.setSelectedFileIDHandler = { [weak self] fileID in self?.selectedFileID = fileID }
+        itemCreationController.loaderLineRecordProvider = { [weak self] key in self?.loaderOrderController.loaderLineRecords[key] }
+        itemCreationController.setLoaderLineRecordHandler = { [weak self] key, record in
+            guard let self else { return }
+            loaderOrderController.loaderLineRecords[key] = record
+        }
+        forwardControllerChanges(draftSessions.objectWillChange)
+        forwardControllerChanges(loaderOrderController.objectWillChange)
+        forwardControllerChanges(liveBarPushCoordinator.objectWillChange)
+    }
+
+    /// Forwards one controller's changes to the views that observe
+    /// this store. The one sink every controller shares.
+    private func forwardControllerChanges(_ publisher: ObservableObjectPublisher) {
+        publisher.sink { [weak self] _ in
             Task { @MainActor [weak self] in self?.objectWillChange.send() }
         }.store(in: &controllerForwardingCancellables)
     }

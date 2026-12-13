@@ -34,7 +34,7 @@ extension SketchyBarStore {
                     savedContents: scannedFile.contents ?? "",
                     loadError: scannedFile.loadError
                 )
-            } else if var existing = sessions[scannedConfig.id] {
+            } else if var existing = draftSessions.sessions[scannedConfig.id] {
                 if !existing.hasRawDraft {
                     existing.refresh(with: scannedFile.contents, loadError: scannedFile.loadError)
                 } else if scannedFile.contents != nil {
@@ -57,17 +57,17 @@ extension SketchyBarStore {
         }
         // Files that vanished from disk keep their session so drafts survive.
         var vanishedFiles: [ConfigFile] = []
-        for (fileID, session) in sessions where nextSessions[fileID] == nil {
+        for (fileID, session) in draftSessions.sessions where nextSessions[fileID] == nil {
             var kept = session
             kept.markMissingFromDisk()
             nextSessions[fileID] = kept
             vanishedFiles.append(kept.file)
         }
-        sessions = nextSessions
+        draftSessions.sessions = nextSessions
         vanishedFiles.sort { $0.id < $1.id }
         missingFiles = vanishedFiles
         files = scanned.compactMap { nextSessions[$0.file.id]?.file }
-        pruneStagedLoaderOrders()
+        loaderOrderController.pruneStagedLoaderOrders()
         profiles = profileService.listProfiles(for: selectedConfigProfileID)
         refreshLibraryProfiles()
         draftSessions.rebuildValueIndex()

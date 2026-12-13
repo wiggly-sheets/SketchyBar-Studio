@@ -64,7 +64,7 @@ struct BarRenderView: View {
         }
         .onReceive(Self.liveValuesTimer) { _ in refreshLiveValues() }
         .onDisappear {
-            Task { await BarRendererService.shared.stopLiveValues() }
+            Task { await state.stopLiveValues() }
         }
         .onChange(of: store.selectedFileID) { _, _ in syncSelectionFromStore() }
         .onAppear { syncSelectionFromStore() }
@@ -312,9 +312,7 @@ struct BarRenderView: View {
     private func refreshLiveValues() {
         guard state.hasScripts, !state.isRendering else { return }
         Task {
-            await BarRendererService.shared.keepAlive()
-            let revision = await BarRendererService.shared.liveValuesRevision
-            guard revision != state.liveValuesRevision else { return }
+            guard await state.hasNewLiveValues() else { return }
             await renderCurrent()
         }
     }

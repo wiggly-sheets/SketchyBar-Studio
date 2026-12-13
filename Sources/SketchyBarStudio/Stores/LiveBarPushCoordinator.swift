@@ -9,10 +9,18 @@ import Foundation
 /// plan plumbing of `SketchyBarStore+LiveBar.swift` stays on the store.
 @MainActor
 final class LiveBarPushCoordinator: ObservableObject {
-    /// The store that owns this coordinator. Set by the store right after
-    /// creation; the store owns the coordinator strongly, so this is
-    /// never nil while the coordinator lives.
-    weak var store: SketchyBarStore!
+    // Ports to the store, injected by the store after creation (see
+    // SketchyBarStore.attachControllers). Each closure is one narrow
+    // thing this coordinator needs; it never sees the whole store.
+    var liveUpdateModeProvider: () -> LiveUpdateMode = { .never }
+    var setStatusHandler: (String, StatusKind) -> Void = { _, _ in }
+    var isLiveBarSourceLiveProvider: () -> Bool = { false }
+    var liveBarBlockedReasonProvider: () -> String? = { nil }
+    var liveBarSourceNameProvider: () -> String = { "" }
+    var liveBarPlanProvider: (Bool) -> BarRenderPlan = { _ in
+        BarRenderPlan(defaults: [], bar: [], items: [], warnings: [])
+    }
+    var isSelectedConfigLiveProvider: () -> Bool = { false }
 
     /// The push that waits for the confirmation of the user.
     @Published var pendingLiveBarPush: PendingLiveBarPush?
@@ -40,6 +48,9 @@ final class LiveBarPushCoordinator: ObservableObject {
     var liveBarPushGeneration = 0
     /// The number of the previews of the session.
     var liveBarPreviewGeneration = 0
+    /// How many previews finished, so a test can wait for a dropped
+    /// older preview instead of watching a time window.
+    var liveBarPreviewFinishCount = 0
     /// True while a push runs.
     var liveBarPushIsRunning = false
     /// True while a restore runs.
@@ -91,13 +102,13 @@ final class LiveBarPushCoordinator: ObservableObject {
     /// another config would change the bar of the user without that
     /// config saying so.
     func requestLiveBarPush(structuredOnly: Bool) {
-        guard store.liveUpdateMode != .never else {
-            store.setStatus("The live bar update mode is 'Never', so the live bar is not changed.", kind: .warning)
+        guard liveUpdateModeProvider() != .never else {
+            setStatusHandler("The live bar update mode is 'Never', so the live bar is not changed.", .warning)
             return
         }
 
-        guard store.isLiveBarSourceLive else {
-            store.setStatus(store.liveBarBlockedReason ?? "The live bar cannot be pushed from this source.", kind: .warning)
+        guard isLiveBarSourceLiveProvider() else {
+            setStatusHandler(liveBarBlockedReasonProvider() ?? "The live bar cannot be pushed from this source.", .warning)
             return
         }
 
@@ -116,8 +127,8 @@ final class LiveBarPushCoordinator: ObservableObject {
     /// changes: the dialog names the config and says every property with
     /// the value it has now and the value it gets.
     func requestLiveBarSettingsPush() {
-        guard store.isLiveBarSourceLive else {
-            store.setStatus(store.liveBarBlockedReason ?? "The live bar cannot be pushed from this source.", kind: .warning)
+        guard isLiveBarSourceLiveProvider() else {
+            setStatusHandler(liveBarBlockedReasonProvider() ?? "The live bar cannot be pushed from this source.", .warning)
             return
         }
 
@@ -130,7 +141,7 @@ final class LiveBarPushCoordinator: ObservableObject {
     /// not the newest one is dropped: a preview that is slower than the
     /// next one must not show the older values of the user.
     private func prepareLiveBarPush(_ request: LiveBarPushRequest) {
-        let plan = store.liveBarPlan(structuredOnly: request.structuredOnly)
+        let plan = liveBarPlanProvider(request.structuredOnly)
         let runner = liveBarRunner
         liveBarPreviewGeneration &+= 1
         let generation = liveBarPreviewGeneration
@@ -165,17 +176,18 @@ final class LiveBarPushCoordinator: ObservableObject {
                                       request: LiveBarPushRequest,
                                       barChanges: [LiveBarPropertyChange] = [],
                                       generation: Int) {
+        liveBarPreviewFinishCount += 1
         guard generation == liveBarPreviewGeneration else { return }
-        if request.pushesItems, store.liveUpdateMode == .never {
-            store.setStatus("The live bar update mode is 'Never', so the live bar is not changed.", kind: .warning)
+        if request.pushesItems, liveUpdateModeProvider() == .never {
+            setStatusHandler("The live bar update mode is 'Never', so the live bar is not changed.", .warning)
             return
         }
         pendingLiveBarPush = PendingLiveBarPush(
             preview: preview,
             request: request,
             barChanges: barChanges,
-            configName: store.liveBarSourceName,
-            mode: store.liveUpdateMode
+            configName: liveBarSourceNameProvider(),
+            mode: liveUpdateModeProvider()
         )
     }
 
@@ -194,8 +206,8 @@ final class LiveBarPushCoordinator: ObservableObject {
         if pending.request.pushesItems {
             // The mode cannot be Never here: a mode of Never drops the
             // pending push, and a preview of the items is refused in it.
-            guard store.liveUpdateMode == pending.mode else {
-                store.setStatus("The live bar update mode changed, so the live bar is not changed.", kind: .warning)
+            guard liveUpdateModeProvider() == pending.mode else {
+                setStatusHandler("The live bar update mode changed, so the live bar is not changed.", .warning)
                 return
             }
         }
@@ -230,15 +242,15 @@ final class LiveBarPushCoordinator: ObservableObject {
     private func startQueuedLiveBarPush() {
         guard !liveBarPushIsRunning, !liveBarRestoreIsRunning, let request = queuedLiveBarPush else { return }
         queuedLiveBarPush = nil
-        if request.pushesItems, store.liveUpdateMode == .never {
-            store.setStatus("The live bar update mode is 'Never', so the live bar is not changed.", kind: .warning)
+        if request.pushesItems, liveUpdateModeProvider() == .never {
+            setStatusHandler("The live bar update mode is 'Never', so the live bar is not changed.", .warning)
             return
         }
         liveBarPushIsRunning = true
         liveBarIsWorking = true
         let generation = liveBarPushGeneration
         let knownEpoch = liveBarKnownEpoch
-        let plan = store.liveBarPlan(structuredOnly: request.structuredOnly)
+        let plan = liveBarPlanProvider(request.structuredOnly)
         let known = liveBarKnownValues
         let runner = liveBarRunner
         let snapshotStore = liveBarSnapshotStore
@@ -316,7 +328,7 @@ final class LiveBarPushCoordinator: ObservableObject {
             }
             liveBarHasSnapshot = liveBarSnapshotStore.exists
             liveBarMessage = outcome.message
-            store.setStatus(outcome.message, kind: kind(for: outcome))
+            setStatusHandler(outcome.message, kind(for: outcome))
         }
         // A request that came in while the push was running goes now.
         startQueuedLiveBarPush()
@@ -325,7 +337,7 @@ final class LiveBarPushCoordinator: ObservableObject {
     /// Puts the live bar back to the state it had before the first push.
     func restoreLiveBar() {
         guard !liveBarPushIsRunning, !liveBarRestoreIsRunning else {
-            store.setStatus("Wait for the live bar update that is running, then restore it.", kind: .warning)
+            setStatusHandler("Wait for the live bar update that is running, then restore it.", .warning)
             return
         }
         liveBarRestoreIsRunning = true
@@ -362,7 +374,7 @@ final class LiveBarPushCoordinator: ObservableObject {
         hasPushedLiveBar = false
         liveBarHasSnapshot = liveBarSnapshotStore.exists
         liveBarMessage = outcome.message
-        store.setStatus(outcome.message, kind: kind(for: outcome))
+        setStatusHandler(outcome.message, kind(for: outcome))
     }
 
     func clearLiveBarKnownValues() {
@@ -378,8 +390,8 @@ final class LiveBarPushCoordinator: ObservableObject {
     /// not reach the live bar. The mode `While Editing` pushes the
     /// structured values only.
     func scheduleLiveBarPush() {
-        guard store.liveUpdateMode == .whileEditing else { return }
-        guard store.isSelectedConfigLive else { return }
+        guard liveUpdateModeProvider() == .whileEditing else { return }
+        guard isSelectedConfigLiveProvider() else { return }
         liveBarDebouncer.schedule { [weak self] in
             Task { @MainActor in
                 self?.requestLiveBarPush(structuredOnly: true)

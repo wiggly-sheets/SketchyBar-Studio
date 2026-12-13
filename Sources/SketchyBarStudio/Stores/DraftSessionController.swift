@@ -8,10 +8,34 @@ import Foundation
 /// is unchanged: the store forwards its former API here.
 @MainActor
 final class DraftSessionController: ObservableObject {
-    /// The store that owns this controller. Set by the store right after
-    /// creation; the store owns the controller strongly, so this is
-    /// never nil while the controller lives.
-    weak var store: SketchyBarStore!
+    // Ports to the store, injected by the store after creation (see
+    // SketchyBarStore.attachControllers). Each closure is one narrow
+    // thing this controller needs; it never sees the whole store.
+    var setStatusHandler: (String, StatusKind) -> Void = { _, _ in }
+    var statusMessageProvider: () -> String = { "" }
+    var selectedFileProvider: () -> ConfigFile? = { nil }
+    var selectFileHandler: (ConfigFile.ID) -> Void = { _ in }
+    var bumpReloadGenerationHandler: () -> Void = {}
+    var scheduleLiveBarPushHandler: () -> Void = {}
+    var applySketchyBarReloadHandler: () -> Void = {}
+    var reloadHandler: (Set<ConfigFile.ID>) -> [String] = { _ in [] }
+    var stagedLoaderOrdersProvider: () -> [String: [ConfigFile.ID]] = { [:] }
+    var applyStagedLoaderOrderHandler: (String) throws -> Void = { _ in }
+    var discardStagedLoaderChangeHandler: (ConfigFile.ID) -> Void = { _ in }
+    var restoreStagedOrderHandler: (String, [ConfigFile.ID]?) -> Void = { _, _ in }
+    var loaderKeyProvider: (ConfigFile) -> String? = { _ in nil }
+    var hasUnsavedChangesProvider: (ConfigFile.ID) -> Bool = { _ in false }
+    var filesProvider: () -> [ConfigFile] = { [] }
+    var missingFilesProvider: () -> [ConfigFile] = { [] }
+    var filesSinkHandler: ([ConfigFile], [ConfigFile]) -> Void = { _, _ in }
+
+    /// Writes a session's draft to disk. A stateless value type, so
+    /// this controller owns its copy instead of borrowing the store's.
+    let sessionSaver: DocumentSessionSaver
+    /// The scanners that apply structured drafts to file text.
+    /// Stateless value types, owned here for the same reason.
+    let luaScanner: LuaConfigScanner
+    let shellScanner: ShellConfigScanner
 
     /// The sessions of the files of the open config, keyed by file id.
     var sessions: [ConfigFile.ID: DocumentSession] = [:]
@@ -25,8 +49,17 @@ final class DraftSessionController: ObservableObject {
     /// it so they re-evaluate their enablement after every source edit.
     @Published var sourceDraftRevision = 0
 
-    init(undoStack: UndoStack) {
+    init(undoStack: UndoStack,
+         sessionSaver: DocumentSessionSaver = DocumentSessionSaver(
+            luaScanner: LuaConfigScanner(),
+            shellScanner: ShellConfigScanner(),
+            backupService: ConfigBackupService()),
+         luaScanner: LuaConfigScanner = LuaConfigScanner(),
+         shellScanner: ShellConfigScanner = ShellConfigScanner()) {
         self.undoStack = undoStack
+        self.sessionSaver = sessionSaver
+        self.luaScanner = luaScanner
+        self.shellScanner = shellScanner
     }
 
     /// The status when the value of a draft is gone.
@@ -35,11 +68,11 @@ final class DraftSessionController: ObservableObject {
     @discardableResult
     func update(valueID: LuaEditableValue.ID, draftValue: String) -> Bool {
         guard let location = valueIndex[valueID] else {
-            store.setStatus(Self.missingValueStatusMessage, kind: .warning)
+            setStatusHandler(Self.missingValueStatusMessage, .warning)
             return false
         }
         guard let previous = value(at: location)?.draftValue else {
-            store.setStatus(Self.missingValueStatusMessage, kind: .warning)
+            setStatusHandler(Self.missingValueStatusMessage, .warning)
             return false
         }
         guard applyDraft(valueID: valueID, draftValue: draftValue) else { return false }
@@ -51,7 +84,7 @@ final class DraftSessionController: ObservableObject {
             undo: { [weak self] in
                 guard let self else { return false }
                 guard self.applyDraft(valueID: valueID, draftValue: previous) else {
-                    self.store.setStatus("Undo failed: \(self.store.statusMessage)", kind: .error)
+                    self.setStatusHandler("Undo failed: \(self.statusMessageProvider())", .error)
                     return false
                 }
                 return true
@@ -68,15 +101,15 @@ final class DraftSessionController: ObservableObject {
     @discardableResult
     private func applyDraft(valueID: LuaEditableValue.ID, draftValue: String) -> Bool {
         guard let location = valueIndex[valueID] else {
-            store.setStatus(Self.missingValueStatusMessage, kind: .warning)
+            setStatusHandler(Self.missingValueStatusMessage, .warning)
             return false
         }
         guard sessions[location.fileID]?.hasRawDraft != true else {
-            store.setStatus("Save or revert the source draft before changing this file with controls.", kind: .warning)
+            setStatusHandler("Save or revert the source draft before changing this file with controls.", .warning)
             return false
         }
         guard var session = sessions[location.fileID], value(at: location) != nil else {
-            store.setStatus(Self.missingValueStatusMessage, kind: .warning)
+            setStatusHandler(Self.missingValueStatusMessage, .warning)
             return false
         }
         var values = session.file.values
@@ -95,9 +128,9 @@ final class DraftSessionController: ObservableObject {
         syncFiles()
         // A background scan that started before this edit must not replace
         // the saved text with an older copy when it finishes.
-        store.configScanner.bumpReloadGeneration()
+        bumpReloadGenerationHandler()
         // The live bar follows the edit when the mode says so.
-        store.scheduleLiveBarPush()
+        scheduleLiveBarPushHandler()
         return true
     }
 
@@ -132,37 +165,37 @@ final class DraftSessionController: ObservableObject {
 
     @discardableResult
     func saveSelectedFile() -> Bool {
-        guard let selectedFile = store.selectedFile, var session = sessions[selectedFile.id] else { return false }
+        guard let selectedFile = selectedFileProvider(), var session = sessions[selectedFile.id] else { return false }
         if session.file.isMissingFromDisk {
-            store.setStatus("\(selectedFile.displayName) is missing from disk, so its draft was kept. Put the file back, then save it.", kind: .warning)
+            setStatusHandler("\(selectedFile.displayName) is missing from disk, so its draft was kept. Put the file back, then save it.", .warning)
             return false
         }
         guard !(session.hasRawDraft && session.hasStructuredDraft) else {
-            store.setStatus(DocumentSessionError.competingDrafts.localizedDescription, kind: .error)
+            setStatusHandler(DocumentSessionError.competingDrafts.localizedDescription, .error)
             return false
         }
-        guard session.hasUnsavedChanges || !store.stagedLoaderOrders.isEmpty else {
-            store.setStatus("No unsaved changes in \(selectedFile.displayName).", kind: .info)
+        guard session.hasUnsavedChanges || !stagedLoaderOrdersProvider().isEmpty else {
+            setStatusHandler("No unsaved changes in \(selectedFile.displayName).", .info)
             return true
         }
         let droppedDrafts = missingDraftCount(in: session)
         var fileContentsSaved = false
         do {
             if session.hasUnsavedChanges {
-                try store.sessionSaver.save(&session)
+                try sessionSaver.save(&session)
                 sessions[selectedFile.id] = session
                 fileContentsSaved = true
             }
-            for key in store.stagedLoaderOrders.keys.sorted() { try store.applyStagedLoaderOrder(forKey: key) }
-            store.reload(preservingDraftsExcept: [selectedFile.id])
-            store.setStatus("Saved \(selectedFile.displayName) and backed up the original under backups/." + droppedDraftSuffix(droppedDrafts), kind: droppedDrafts > 0 ? .warning : .success)
+            for key in stagedLoaderOrdersProvider().keys.sorted() { try applyStagedLoaderOrderHandler(key) }
+            reloadHandler([selectedFile.id])
+            setStatusHandler("Saved \(selectedFile.displayName) and backed up the original under backups/." + droppedDraftSuffix(droppedDrafts), droppedDrafts > 0 ? .warning : .success)
             return true
         } catch {
             if fileContentsSaved {
-                store.reload(preservingDraftsExcept: [selectedFile.id])
-                store.setStatus("Saved \(selectedFile.displayName), but its loader order could not be saved: \(error.localizedDescription)", kind: .warning)
+                reloadHandler([selectedFile.id])
+                setStatusHandler("Saved \(selectedFile.displayName), but its loader order could not be saved: \(error.localizedDescription)", .warning)
             } else {
-                store.setStatus("Save failed for \(selectedFile.displayName): \(error.localizedDescription)", kind: .error)
+                setStatusHandler("Save failed for \(selectedFile.displayName): \(error.localizedDescription)", .error)
             }
             return false
         }
@@ -172,16 +205,16 @@ final class DraftSessionController: ObservableObject {
     func saveAllChangedFiles() -> Bool {
         // The drafts of files that vanished from disk count too, so the
         // quit guard does not offer a save that cannot save everything.
-        let changedIDs = Set((store.files + store.missingFiles).compactMap { store.hasUnsavedChanges(fileID: $0.id) ? $0.id : nil })
+        let changedIDs = Set((filesProvider() + missingFilesProvider()).compactMap { hasUnsavedChangesProvider($0.id) ? $0.id : nil })
         guard !changedIDs.isEmpty else {
-            store.setStatus("No unsaved changes.", kind: .info)
+            setStatusHandler("No unsaved changes.", .info)
             return true
         }
         var savedFileIDs: Set<ConfigFile.ID> = []
         var droppedDrafts = 0
         var missingFileNames: [String] = []
-        guard !store.files.contains(where: { sessions[$0.id]?.hasRawDraft == true && $0.hasUnsavedChanges }) else {
-            store.setStatus(DocumentSessionError.competingDrafts.localizedDescription, kind: .error)
+        guard !filesProvider().contains(where: { sessions[$0.id]?.hasRawDraft == true && $0.hasUnsavedChanges }) else {
+            setStatusHandler(DocumentSessionError.competingDrafts.localizedDescription, .error)
             return false
         }
         do {
@@ -194,36 +227,36 @@ final class DraftSessionController: ObservableObject {
                     continue
                 }
                 droppedDrafts += missingDraftCount(in: session)
-                try store.sessionSaver.save(&session)
+                try sessionSaver.save(&session)
                 sessions[fileID] = session
                 savedFileIDs.insert(fileID)
             }
-            for key in store.stagedLoaderOrders.keys.sorted() { try store.applyStagedLoaderOrder(forKey: key) }
-            store.reload(preservingDraftsExcept: savedFileIDs)
-            store.setStatus(savedMessage(savedCount: savedFileIDs.count, missingFileNames: missingFileNames)
-                + droppedDraftSuffix(droppedDrafts), kind: missingFileNames.isEmpty && droppedDrafts == 0 ? .success : .warning)
+            for key in stagedLoaderOrdersProvider().keys.sorted() { try applyStagedLoaderOrderHandler(key) }
+            reloadHandler(savedFileIDs)
+            setStatusHandler(savedMessage(savedCount: savedFileIDs.count, missingFileNames: missingFileNames)
+                + droppedDraftSuffix(droppedDrafts), missingFileNames.isEmpty && droppedDrafts == 0 ? .success : .warning)
             return missingFileNames.isEmpty
         } catch {
-            if !savedFileIDs.isEmpty { store.reload(preservingDraftsExcept: savedFileIDs) }
-            store.setStatus("Save All stopped: \(error.localizedDescription)", kind: .error)
+            if !savedFileIDs.isEmpty { reloadHandler(savedFileIDs) }
+            setStatusHandler("Save All stopped: \(error.localizedDescription)", .error)
             return false
         }
     }
 
     func saveAllAndApply() {
         guard saveAllChangedFiles() else { return }
-        store.applySketchyBarReload()
+        applySketchyBarReloadHandler()
     }
 
     /// Discards only the selected file's change; staged orders of other files stay.
     func discardSelectedChanges() {
-        guard let selectedFile = store.selectedFile else { return }
+        guard let selectedFile = selectedFileProvider() else { return }
         let fileID = selectedFile.id
         let capturedSession = sessions[fileID]
-        let capturedKey = store.loaderKey(for: selectedFile)
-        let capturedOrder = capturedKey.flatMap { store.stagedLoaderOrders[$0] }
+        let capturedKey = loaderKeyProvider(selectedFile)
+        let capturedOrder = capturedKey.flatMap { stagedLoaderOrdersProvider()[$0] }
         applyDiscardChanges(for: fileID)
-        store.setStatus("Discarded unsaved edits for \(selectedFile.displayName).", kind: .success)
+        setStatusHandler("Discarded unsaved edits for \(selectedFile.displayName).", .success)
         registerUndo(UndoAction(
             title: "Discard edits of \(selectedFile.displayName)",
             coalescingKey: nil,
@@ -243,11 +276,11 @@ final class DraftSessionController: ObservableObject {
     @discardableResult
     private func applyDiscardChanges(for fileID: ConfigFile.ID) -> Bool {
         sessions.removeValue(forKey: fileID)
-        store.discardStagedLoaderChange(fileID: fileID)
-        store.reload(preservingDraftsExcept: [fileID])
-        if store.files.contains(where: { $0.id == fileID }) { store.selectedFileID = fileID }
+        discardStagedLoaderChangeHandler(fileID)
+        reloadHandler([fileID])
+        if filesProvider().contains(where: { $0.id == fileID }) { selectFileHandler(fileID) }
         // The live bar follows the change when the mode says so.
-        store.scheduleLiveBarPush()
+        scheduleLiveBarPushHandler()
         return true
     }
 
@@ -264,19 +297,16 @@ final class DraftSessionController: ObservableObject {
         if let session {
             sessions[fileID] = session
         }
-        if let key, let order {
-            store.stagedLoaderOrders[key] = order
-        } else if let key {
-            store.stagedLoaderOrders.removeValue(forKey: key)
+        if let key {
+            restoreStagedOrderHandler(key, order)
         }
-        store.reload(preservingDraftsExcept: [])
-        store.loaderOrderController.bumpStagedOrderRevision()
+        reloadHandler([])
         return true
     }
 
     func prepareSourceEditing(for file: ConfigFile) {
         guard !file.hasUnsavedChanges else {
-            store.setStatus("Save or discard control edits in \(file.displayName) before editing its source.", kind: .warning)
+            setStatusHandler("Save or discard control edits in \(file.displayName) before editing its source.", .warning)
             return
         }
         guard var session = sessions[file.id] else { return }
@@ -287,7 +317,7 @@ final class DraftSessionController: ObservableObject {
         store(session: rescanValues(in: session))
         sourceDraftRevision &+= 1
         if loaded != session.savedContents {
-            store.setStatus("\(file.displayName) changed on disk. It was read again, so the preview shows the file as it is now.", kind: .warning)
+            setStatusHandler("\(file.displayName) changed on disk. It was read again, so the preview shows the file as it is now.", .warning)
         }
     }
 
@@ -320,9 +350,9 @@ final class DraftSessionController: ObservableObject {
         }
         switch file.kind {
         case .lua:
-            return store.luaScanner.updatedContents(values: session.file.values, originalContents: session.savedContents)
+            return luaScanner.updatedContents(values: session.file.values, originalContents: session.savedContents)
         case .shell, .sketchybarRC:
-            return store.shellScanner.updatedContents(values: session.file.values, originalContents: session.savedContents)
+            return shellScanner.updatedContents(values: session.file.values, originalContents: session.savedContents)
         }
     }
 
@@ -368,10 +398,10 @@ final class DraftSessionController: ObservableObject {
     /// The message is set outside the view update, so the view is not
     /// redrawn while it draws.
     private func reportPreviewIssue(for file: ConfigFile) {
-        guard let message = previewIssue(for: file), store.statusMessage != message else { return }
+        guard let message = previewIssue(for: file), statusMessageProvider() != message else { return }
         Task { [weak self] in
-            guard let self, self.store.statusMessage != message else { return }
-            self.store.setStatus(message, kind: .warning)
+            guard let self, self.statusMessageProvider() != message else { return }
+            self.setStatusHandler(message, .warning)
         }
     }
 
@@ -397,7 +427,7 @@ final class DraftSessionController: ObservableObject {
 
     func updateSourceContents(_ contents: String, for file: ConfigFile) {
         guard !file.hasUnsavedChanges else {
-            store.setStatus("Save or discard control edits before changing this file's source.", kind: .warning)
+            setStatusHandler("Save or discard control edits before changing this file's source.", .warning)
             return
         }
         guard var session = sessions[file.id] else { return }
@@ -411,7 +441,7 @@ final class DraftSessionController: ObservableObject {
         }
         store(session: session)
         sourceDraftRevision &+= 1
-        store.configScanner.bumpReloadGeneration()
+        bumpReloadGenerationHandler()
         registerUndo(UndoAction(
             title: "Edit source of \(file.displayName)",
             coalescingKey: "source:\(file.id)",
@@ -430,14 +460,14 @@ final class DraftSessionController: ObservableObject {
         // closure, so the session is there.
         guard var session = sessions[fileID] else { return false }
         guard !session.file.hasUnsavedChanges else {
-            store.setStatus("Save or discard control edits before changing this file's source.", kind: .warning)
+            setStatusHandler("Save or discard control edits before changing this file's source.", .warning)
             return false
         }
         session.updateSourceContents(contents)
         store(session: rescanValues(in: session))
         sourceDraftRevision &+= 1
         // The live bar follows the change when the mode says so.
-        store.scheduleLiveBarPush()
+        scheduleLiveBarPushHandler()
         return true
     }
 
@@ -447,7 +477,7 @@ final class DraftSessionController: ObservableObject {
         session.discardSourceChanges()
         store(session: rescanValues(in: session))
         sourceDraftRevision &+= 1
-        if session.loadError == nil { store.setStatus("Reverted source edits for \(file.displayName).", kind: .success) }
+        if session.loadError == nil { setStatusHandler("Reverted source edits for \(file.displayName).", .success) }
         registerUndo(UndoAction(
             title: "Revert source of \(file.displayName)",
             coalescingKey: nil,
@@ -473,18 +503,18 @@ final class DraftSessionController: ObservableObject {
     @discardableResult
     func saveRawContents(for file: ConfigFile) -> Bool {
         guard var session = sessions[file.id], session.hasRawDraft else {
-            store.setStatus("No unsaved source changes in \(file.displayName).", kind: .info)
+            setStatusHandler("No unsaved source changes in \(file.displayName).", .info)
             return true
         }
         do {
-            try store.sessionSaver.save(&session)
+            try sessionSaver.save(&session)
             sessions[file.id] = session
             sourceDraftRevision &+= 1
-            store.reload(preservingDraftsExcept: [file.id])
-            store.setStatus("Saved source for \(file.displayName) and backed up the original under backups/.", kind: .success)
+            reloadHandler([file.id])
+            setStatusHandler("Saved source for \(file.displayName) and backed up the original under backups/.", .success)
             return true
         } catch {
-            store.setStatus("Source save failed for \(file.displayName): \(error.localizedDescription)", kind: .error)
+            setStatusHandler("Source save failed for \(file.displayName): \(error.localizedDescription)", .error)
             return false
         }
     }
@@ -545,7 +575,7 @@ final class DraftSessionController: ObservableObject {
 
 
     func syncFiles() {
-        let orderedIDs = store.files.map(\.id)
+        let orderedIDs = filesProvider().map(\.id)
         let orderedIDSet = Set(orderedIDs)
         var next = orderedIDs.compactMap { sessions[$0]?.file }
         let leftovers = sessions.values
@@ -553,13 +583,12 @@ final class DraftSessionController: ObservableObject {
             .filter { !orderedIDSet.contains($0.id) && !$0.isMissingFromDisk }
             .sorted { $0.id < $1.id }
         next.append(contentsOf: leftovers)
-        store.files = next
         // The files that are missing from disk keep their place in the
         // sidebar, with the drafts they hold.
-        store.missingFiles = sessions.values
+        filesSinkHandler(next, sessions.values
             .map(\.file)
             .filter { $0.isMissingFromDisk }
-            .sorted { $0.id < $1.id }
+            .sorted { $0.id < $1.id })
     }
 
 

@@ -7,10 +7,19 @@ import Foundation
 /// is unchanged: the store forwards its former API here.
 @MainActor
 final class LoaderOrderController: ObservableObject {
-    /// The store that owns this controller. Set by the store right after
-    /// creation; the store owns the controller strongly, so this is
-    /// never nil while the controller lives.
-    weak var store: SketchyBarStore!
+    // Ports to the store, injected by the store after creation (see
+    // SketchyBarStore.attachControllers). Each closure is one narrow
+    // thing this controller needs; it never sees the whole store.
+    var filesProvider: () -> [ConfigFile] = { [] }
+    var sessionsProvider: () -> [ConfigFile.ID: DocumentSession] = { [:] }
+    var filesInPreviewOrderProvider: () -> [ConfigFile] = { [] }
+    var setStatusHandler: (String, StatusKind) -> Void = { _, _ in }
+    var registerUndoHandler: (UndoAction) -> Void = { _ in }
+    var reloadHandler: (Set<ConfigFile.ID>) -> [String] = { _ in [] }
+    var updateValueHandler: (LuaEditableValue.ID, String) -> Bool = { _, _ in false }
+    /// The activation service, a stateless value type, so this
+    /// controller owns its copy instead of borrowing the store's.
+    let activationService = ConfigActivationService()
 
     /// The loader lines the app added, keyed by the file they load. Undoing
     /// the creation of that file takes the loader line with it.
@@ -40,7 +49,7 @@ final class LoaderOrderController: ObservableObject {
 
     @discardableResult
     func moveItem(fileID: ConfigFile.ID, direction: MoveDirection) -> Bool {
-        guard let file = store.files.first(where: { $0.id == fileID }),
+        guard let file = filesProvider().first(where: { $0.id == fileID }),
               let key = loaderKey(for: file),
               canMutateLoader(for: file) else { return false }
         var order = stagedLoaderOrders[key] ?? baseLoaderOrder(forKey: key)
@@ -51,8 +60,8 @@ final class LoaderOrderController: ObservableObject {
         order.swapAt(index, targetIndex)
         let staged = order
         setStagedLoaderOrder(order, forKey: key)
-        store.setStatus("Staged \(file.displayName) \(direction == .up ? "earlier" : "later"). Save to update the loader.", kind: .warning)
-        store.registerUndo(UndoAction(
+        setStatusHandler("Staged \(file.displayName) \(direction == .up ? "earlier" : "later"). Save to update the loader.", .warning)
+        registerUndoHandler(UndoAction(
             title: "Move \(file.displayName) \(direction == .up ? "earlier" : "later")",
             coalescingKey: "order:\(key):\(fileID)",
             undo: { [weak self] in self?.restoreStagedOrder(previous, forKey: key) ?? false },
@@ -75,38 +84,38 @@ final class LoaderOrderController: ObservableObject {
     private func moveItem(fileID: ConfigFile.ID,
                           relativeTo targetFileID: ConfigFile.ID,
                           after: Bool) -> Bool {
-        guard let file = store.files.first(where: { $0.id == fileID }),
-              let targetFile = store.files.first(where: { $0.id == targetFileID }),
+        guard let file = filesProvider().first(where: { $0.id == fileID }),
+              let targetFile = filesProvider().first(where: { $0.id == targetFileID }),
               file.id != targetFile.id else {
-            store.setStatus("That item cannot be moved here.", kind: .warning)
+            setStatusHandler("That item cannot be moved here.", .warning)
             return false
         }
         guard canMutateLoader(for: file) else { return false }
         guard let key = loaderKey(for: file) else {
-            store.setStatus("\(file.displayName) is not loaded by an entrypoint, so it has no loader order.", kind: .warning)
+            setStatusHandler("\(file.displayName) is not loaded by an entrypoint, so it has no loader order.", .warning)
             return false
         }
         guard key == loaderKey(for: targetFile) else {
-            store.setStatus("Items loaded by different entrypoints cannot be reordered together.", kind: .warning)
+            setStatusHandler("Items loaded by different entrypoints cannot be reordered together.", .warning)
             return false
         }
         var order = stagedLoaderOrders[key] ?? baseLoaderOrder(forKey: key)
         guard let sourceIndex = order.firstIndex(of: fileID),
               order.contains(targetFileID) else {
-            store.setStatus("That item cannot be moved here.", kind: .warning)
+            setStatusHandler("That item cannot be moved here.", .warning)
             return false
         }
         let previous = stagedLoaderOrders[key]
         order.remove(at: sourceIndex)
         guard let targetIndex = order.firstIndex(of: targetFileID) else {
-            store.setStatus("That item cannot be moved here.", kind: .warning)
+            setStatusHandler("That item cannot be moved here.", .warning)
             return false
         }
         order.insert(fileID, at: after ? targetIndex + 1 : targetIndex)
         let staged = order
         setStagedLoaderOrder(order, forKey: key)
-        store.setStatus("Staged \(file.displayName) \(after ? "after" : "before") \(targetFile.displayName). Save to update the loader.", kind: .warning)
-        store.registerUndo(UndoAction(
+        setStatusHandler("Staged \(file.displayName) \(after ? "after" : "before") \(targetFile.displayName). Save to update the loader.", .warning)
+        registerUndoHandler(UndoAction(
             title: "Move \(file.displayName) \(after ? "after" : "before") \(targetFile.displayName)",
             coalescingKey: "order:\(key):\(fileID)",
             undo: { [weak self] in self?.restoreStagedOrder(previous, forKey: key) ?? false },
@@ -118,13 +127,21 @@ final class LoaderOrderController: ObservableObject {
     /// Puts a staged loader order back.
     @discardableResult
     private func restoreStagedOrder(_ order: [ConfigFile.ID]?, forKey key: String) -> Bool {
+        setStagedOrder(order, forKey: key)
+        return true
+    }
+
+    /// Sets the staged order of a loader (or clears it, when the order
+    /// is nil) and bumps the revision the sidebar rebuilds on. The one
+    /// mutator every writer of staged orders goes through, so the
+    /// revision never has to be bumped by hand at a call site.
+    func setStagedOrder(_ order: [ConfigFile.ID]?, forKey key: String) {
         if let order {
             stagedLoaderOrders[key] = order
         } else {
             stagedLoaderOrders.removeValue(forKey: key)
         }
         stagedOrderRevision &+= 1
-        return true
     }
 
     /// Moves an item to another bar position and stages its loader order.
@@ -146,12 +163,12 @@ final class LoaderOrderController: ObservableObject {
                           relativeTo targetFileID: ConfigFile.ID?,
                           after: Bool,
                           to position: String) -> Bool {
-        guard let file = store.files.first(where: { $0.id == fileID }) else {
-            store.setStatus("That item is no longer in the config.", kind: .warning)
+        guard let file = filesProvider().first(where: { $0.id == fileID }) else {
+            setStatusHandler("That item is no longer in the config.", .warning)
             return false
         }
-        guard store.sessions[fileID]?.hasRawDraft != true else {
-            store.setStatus("Save or revert the source draft before moving this item.", kind: .warning)
+        guard sessionsProvider()[fileID]?.hasRawDraft != true else {
+            setStatusHandler("Save or revert the source draft before moving this item.", .warning)
             return false
         }
         // The position is resolved before the order is touched, so a file
@@ -160,7 +177,7 @@ final class LoaderOrderController: ObservableObject {
         guard let positionValue = file.values.last(where: {
             SketchyBarValueRules.leaf(of: $0.keyPath) == "position"
         }) else {
-            store.setStatus("The position of \(file.displayName) is part of its add command. Edit the file source to change it.", kind: .warning)
+            setStatusHandler("The position of \(file.displayName) is part of its add command. Edit the file source to change it.", .warning)
             return false
         }
 
@@ -169,7 +186,7 @@ final class LoaderOrderController: ObservableObject {
                 ? moveItem(fileID: fileID, after: targetFileID)
                 : moveItem(fileID: fileID, before: targetFileID)
             if !reordered {
-                guard let target = store.files.first(where: { $0.id == targetFileID }),
+                guard let target = filesProvider().first(where: { $0.id == targetFileID }),
                       loaderKey(for: file) != loaderKey(for: target) else {
                     return false
                 }
@@ -180,14 +197,14 @@ final class LoaderOrderController: ObservableObject {
         }
 
         guard positionValue.draftValue != position || targetFileID == nil else { return true }
-        return store.update(valueID: positionValue.id, draftValue: position)
+        return updateValueHandler(positionValue.id, position)
     }
 
     /// The position of every file in the loader order, with the staged
     /// changes applied. The sidebar uses it to show the staged order.
     func loaderRanks() -> [ConfigFile.ID: Int] {
         var ranks: [ConfigFile.ID: Int] = [:]
-        for (index, file) in store.filesInPreviewOrder.enumerated() {
+        for (index, file) in filesInPreviewOrderProvider().enumerated() {
             ranks[file.id] = index
         }
         return ranks
@@ -204,13 +221,13 @@ final class LoaderOrderController: ObservableObject {
     }
 
     func setActive(_ isActive: Bool, fileID: ConfigFile.ID) {
-        guard let file = store.files.first(where: { $0.id == fileID }), canMutateLoader(for: file) else { return }
+        guard let file = filesProvider().first(where: { $0.id == fileID }), canMutateLoader(for: file) else { return }
         do {
-            let changes = try store.activationService.setActive(isActive, for: file)
-            let warnings = store.reload(preservingDraftsExcept: [])
+            let changes = try activationService.setActive(isActive, for: file)
+            let warnings = reloadHandler([])
             let confirmation = isActive ? "Activated \(file.displayName)." : "Deactivated \(file.displayName)."
-            store.setStatus(warnings.isEmpty ? confirmation : confirmation + " " + warnings.joined(separator: " "), kind: warnings.isEmpty ? .success : .warning)
-            store.registerUndo(UndoAction(
+            setStatusHandler(warnings.isEmpty ? confirmation : confirmation + " " + warnings.joined(separator: " "), warnings.isEmpty ? .success : .warning)
+            registerUndoHandler(UndoAction(
                 title: isActive ? "Activate \(file.displayName)" : "Deactivate \(file.displayName)",
                 // Two toggles are never merged: each one has its own
                 // content to put back.
@@ -219,7 +236,7 @@ final class LoaderOrderController: ObservableObject {
                 redo: { [weak self] in self?.applyActivation(isActive, fileID: fileID) ?? false }
             ))
         } catch {
-            store.setStatus("Activation update failed: \(error.localizedDescription)", kind: .error)
+            setStatusHandler("Activation update failed: \(error.localizedDescription)", .error)
         }
     }
 
@@ -229,33 +246,33 @@ final class LoaderOrderController: ObservableObject {
     @discardableResult
     private func restoreActivation(_ changes: [ActivationChange], rootURL: URL) -> Bool {
         do {
-            try store.activationService.restore(changes, rootURL: rootURL)
+            try activationService.restore(changes, rootURL: rootURL)
         } catch {
-            store.setStatus("Undo failed: \(error.localizedDescription)", kind: .error)
+            setStatusHandler("Undo failed: \(error.localizedDescription)", .error)
             return false
         }
-        store.reload(preservingDraftsExcept: [])
+        reloadHandler([])
         return true
     }
 
     /// Toggles an item on or off again.
     @discardableResult
     private func applyActivation(_ isActive: Bool, fileID: ConfigFile.ID) -> Bool {
-        guard let file = store.files.first(where: { $0.id == fileID }), canMutateLoader(for: file) else { return false }
+        guard let file = filesProvider().first(where: { $0.id == fileID }), canMutateLoader(for: file) else { return false }
         do {
-            _ = try store.activationService.setActive(isActive, for: file)
+            _ = try activationService.setActive(isActive, for: file)
         } catch {
-            store.setStatus("Redo failed: \(error.localizedDescription)", kind: .error)
+            setStatusHandler("Redo failed: \(error.localizedDescription)", .error)
             return false
         }
-        store.reload(preservingDraftsExcept: [])
+        reloadHandler([])
         return true
     }
 
     func loaderKey(for file: ConfigFile) -> String? { file.activationReference?.entrypointURL.standardizedFileURL.path }
 
     func baseLoaderOrder(forKey key: String) -> [ConfigFile.ID] {
-        store.files.filter { loaderKey(for: $0) == key }
+        filesProvider().filter { loaderKey(for: $0) == key }
             .sorted {
                 let lhs = $0.activationReference?.lineNumber ?? .max
                 let rhs = $1.activationReference?.lineNumber ?? .max
@@ -268,7 +285,7 @@ final class LoaderOrderController: ObservableObject {
     /// preview sort does not sort the loader again for every comparison.
     func loaderOrderIndexes() -> [String: [ConfigFile.ID: Int]] {
         var result: [String: [ConfigFile.ID: Int]] = [:]
-        for key in Set(store.files.compactMap { loaderKey(for: $0) }) {
+        for key in Set(filesProvider().compactMap { loaderKey(for: $0) }) {
             let order = stagedLoaderOrders[key] ?? baseLoaderOrder(forKey: key)
             result[key] = Dictionary(order.enumerated().map { ($0.element, $0.offset) }, uniquingKeysWith: { first, _ in first })
         }
@@ -282,7 +299,7 @@ final class LoaderOrderController: ObservableObject {
     }
 
     func discardStagedLoaderChange(fileID: ConfigFile.ID) {
-        guard let file = store.files.first(where: { $0.id == fileID }), let key = loaderKey(for: file), var staged = stagedLoaderOrders[key] else { return }
+        guard let file = filesProvider().first(where: { $0.id == fileID }), let key = loaderKey(for: file), var staged = stagedLoaderOrders[key] else { return }
         let base = baseLoaderOrder(forKey: key)
         guard let baseIndex = base.firstIndex(of: fileID), let stagedIndex = staged.firstIndex(of: fileID) else { return }
         staged.remove(at: stagedIndex)
@@ -315,8 +332,8 @@ final class LoaderOrderController: ObservableObject {
             stagedLoaderOrders.removeValue(forKey: key)
             return
         }
-        let orderedFiles = desired.compactMap { id in store.files.first(where: { $0.id == id }) }
-        try store.activationService.moveReferences(in: orderedFiles, to: desired)
+        let orderedFiles = desired.compactMap { id in filesProvider().first(where: { $0.id == id }) }
+        try activationService.moveReferences(in: orderedFiles, to: desired)
         stagedLoaderOrders.removeValue(forKey: key)
     }
 
@@ -331,7 +348,7 @@ final class LoaderOrderController: ObservableObject {
     /// draft could never be saved after the loader changed.
     func canMutateLoader(at entrypointURL: URL) -> Bool {
         guard session(forFileAt: entrypointURL)?.hasRawDraft != true else {
-            store.setStatus("Save or discard the source draft for \(entrypointURL.lastPathComponent) before changing the loader.", kind: .warning)
+            setStatusHandler("Save or discard the source draft for \(entrypointURL.lastPathComponent) before changing the loader.", .warning)
             return false
         }
         return true
@@ -339,11 +356,11 @@ final class LoaderOrderController: ObservableObject {
 
     /// The session of a file, found by its path.
     private func session(forFileAt url: URL) -> DocumentSession? {
-        if let session = store.sessions[url.path] { return session }
+        if let session = sessionsProvider()[url.path] { return session }
         let standardizedPath = url.standardizedFileURL.path
-        if let session = store.sessions[standardizedPath] { return session }
+        if let session = sessionsProvider()[standardizedPath] { return session }
         // A session can be keyed by a different spelling of the same path.
-        return store.sessions.first {
+        return sessionsProvider().first {
             URL(fileURLWithPath: $0.key).standardizedFileURL.path == standardizedPath
         }?.value
     }

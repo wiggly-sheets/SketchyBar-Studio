@@ -11,7 +11,6 @@ struct StoreView: View {
             configRoot: configRoot,
             configID: configID,
             appSupportRoot: appSupportRoot,
-            dependencyService: .shared,
             userDefaults: .standard
         ))
     }

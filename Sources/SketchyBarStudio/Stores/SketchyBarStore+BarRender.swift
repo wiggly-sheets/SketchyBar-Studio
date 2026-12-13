@@ -12,16 +12,23 @@ extension SketchyBarStore {
     /// put on top of it.
     func barRenderFiles(for source: BarRenderSource) -> [BarRenderFile] {
         if case .config(let id) = source, id == selectedConfig?.id {
-            return filesInPreviewOrder
-                .filter(\.isActive)
-                .map { file in
-                    BarRenderFile(url: file.url,
-                                  kind: file.kind,
-                                  contents: hasUnsavedChanges(fileID: file.id) ? effectiveContents(for: file) : nil)
-                }
+            return openConfigRenderFiles { file in
+                hasUnsavedChanges(fileID: file.id) ? effectiveContents(for: file) : nil
+            }
         }
 
         return filesOnDisk(for: source)
+    }
+
+    /// The active files of the open config, with the text each file
+    /// carries. The one mapping the preview and the live-bar push both
+    /// use; only the contents closure differs.
+    func openConfigRenderFiles(contents: (ConfigFile) -> String?) -> [BarRenderFile] {
+        filesInPreviewOrder
+            .filter(\.isActive)
+            .map { file in
+                BarRenderFile(url: file.url, kind: file.kind, contents: contents(file))
+            }
     }
 
     /// The files of a source on disk, in the order of their names.
@@ -31,17 +38,14 @@ extension SketchyBarStore {
     /// a loader line (a core file or one no loader names) stays on.
     func filesOnDisk(for source: BarRenderSource) -> [BarRenderFile] {
         guard let root = barRenderRoot(for: source) else { return [] }
-        let locator = SketchyBarConfigLocator()
-        let fileURLs = locator.configFiles(in: root)
-        // Same rule as `ConfigFile.isActive`: a file whose loader lines are
-        // all commented out is off, and a file without a loader line (a core
+        // The shared scan: same locator, kind and activation pipeline as
+        // the open config. `ConfigFile.isActive` is the rule the old
+        // inline mapping used: a file whose loader lines are all
+        // commented out is off, and a file without a loader line (a core
         // file or one no loader names) stays on.
-        let references = ConfigActivationService().references(for: fileURLs, rootURL: root)
-        return fileURLs.compactMap { url in
-            guard let kind = locator.kind(for: url) else { return nil }
-            guard references[url.path]?.isActive ?? true else { return nil }
-            return BarRenderFile(url: url, kind: kind, contents: nil)
-        }
+        return configScanner.scanConfig(rootURL: root, configURLs: locator.configFiles(in: root))
+            .filter { $0.file.isActive }
+            .map { BarRenderFile(url: $0.file.url, kind: $0.file.kind, contents: nil) }
     }
 
     /// The folder a source renders: the folder of the config or of the
