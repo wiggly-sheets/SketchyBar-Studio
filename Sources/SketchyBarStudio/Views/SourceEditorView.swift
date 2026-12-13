@@ -40,7 +40,6 @@ struct SourceEditorView: View {
                 Button("Save Source") {
                     store.saveRawContents(for: file)
                 }
-                .keyboardShortcut("s", modifiers: [.command, .shift])
                 .disabled(!store.sourceHasUnsavedChanges(for: file))
             }
 

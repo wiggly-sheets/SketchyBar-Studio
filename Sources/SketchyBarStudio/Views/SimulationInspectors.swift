@@ -203,7 +203,7 @@ private struct SimulationResizeHandle: View {
         RoundedRectangle(cornerRadius: 2)
             .fill(theme.accent)
             .frame(width: 7, height: height)
-            .contentShape(Rectangle().inset(by: -4))
+            .contentShape(Rectangle().inset(by: -7))
             .gesture(
                 DragGesture(minimumDistance: 0, coordinateSpace: .named(SimulationCoordinateSpace.name))
                     .onChanged { gesture in

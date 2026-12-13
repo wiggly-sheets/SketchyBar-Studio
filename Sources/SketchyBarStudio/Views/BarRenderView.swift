@@ -31,6 +31,7 @@ struct BarRenderView: View {
     @State private var isOneToOne = false
     @Binding var selectedAlias: String?
     @FocusState private var isBarFocused: Bool
+    @State private var isInspectorPresented = true
     /// True after the first render synced the selection of the store.
     ///
     /// The first render arrives after the pane appears, so the selection of
@@ -44,15 +45,13 @@ struct BarRenderView: View {
             liveBarNote
             BarRenderProfilePicker(store: store, theme: theme)
             imagePane
-            inspector
             messages
         }
         .padding(16)
-        .liquidGlassSurface(
-            cornerRadius: 12,
-            tint: theme.background.opacity(0.18),
-            fallback: theme.background.opacity(0.34)
-        )
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
+        .inspector(isPresented: $isInspectorPresented) {
+            inspector
+        }
         .task(id: requestKey) {
             // The render runs the Lua plan and paints the bitmap, and a
             // keystroke changes the drafts. The short wait collapses a run of
@@ -142,11 +141,6 @@ struct BarRenderView: View {
         }
         .frame(height: 120)
         .background(theme.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(alignment: .bottom) {
-            Rectangle()
-                .fill(theme.accent.opacity(0.55))
-                .frame(height: 1)
-        }
     }
 
     @ViewBuilder
@@ -184,6 +178,9 @@ struct BarRenderView: View {
             }
             .dropDestination(for: String.self) { droppedAliases, location in
                 drop(droppedAliases, at: location, layout: layout, barWidth: frameWidth)
+            }
+            .dropDestination(for: URL.self) { droppedURLs, location in
+                drop(droppedURLs.map(\.path), at: location, layout: layout, barWidth: frameWidth)
             }
         } else {
             Text(state.isRendering ? "Rendering the bar..." : "No bar to show yet.")

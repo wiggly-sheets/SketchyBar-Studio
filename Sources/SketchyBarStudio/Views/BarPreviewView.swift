@@ -33,18 +33,9 @@ struct BarPreviewView: View {
             .padding(8)
             .frame(height: 102)
             .background(theme.surface.opacity(0.85), in: RoundedRectangle(cornerRadius: 10))
-            .overlay(alignment: .bottom) {
-                Rectangle()
-                    .fill(theme.accent.opacity(0.55))
-                    .frame(height: 1)
-            }
         }
         .padding(16)
-        .liquidGlassSurface(
-            cornerRadius: 12,
-            tint: theme.background.opacity(0.18),
-            fallback: theme.background.opacity(0.34)
-        )
+        .background(theme.surface, in: RoundedRectangle(cornerRadius: 12))
         .onChange(of: store.selectedFileID) { _, fileID in
             selectedItemID = fileID
         }
@@ -97,9 +88,9 @@ struct BarPreviewView: View {
         .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
         .padding(.horizontal, 6)
         .background(theme.background.opacity(columnItems.isEmpty ? 0.12 : 0), in: RoundedRectangle(cornerRadius: 7))
-        .dropDestination(for: String.self) { droppedIDs, _ in
-            guard let droppedID = droppedIDs.first else { return false }
-            return move(droppedID, before: nil, to: position)
+        .dropDestination(for: URL.self) { droppedURLs, _ in
+            guard let droppedURL = droppedURLs.first else { return false }
+            return move(droppedURL.path, before: nil, to: position)
         }
     }
 
@@ -300,10 +291,10 @@ private struct PreviewBarItem: View {
         .offset(y: -item.yOffset)
         .contentShape(RoundedRectangle(cornerRadius: 6))
         .onTapGesture(perform: onSelect)
-        .draggable(item.id)
-        .dropDestination(for: String.self) { droppedIDs, _ in
-            guard let droppedID = droppedIDs.first else { return false }
-            return onDrop(droppedID)
+        .draggable(item.file.url)
+        .dropDestination(for: URL.self) { droppedURLs, _ in
+            guard let droppedURL = droppedURLs.first else { return false }
+            return onDrop(droppedURL.path)
         }
     }
 

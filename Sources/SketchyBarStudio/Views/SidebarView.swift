@@ -274,7 +274,7 @@ private struct ConfigFileRow: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: "curlybraces")
-                .foregroundStyle(.secondary)
+                .foregroundStyle(file.isActive ? .secondary : .tertiary)
                 .frame(width: 16)
 
             VStack(alignment: .leading, spacing: 2) {
@@ -300,7 +300,7 @@ private struct ConfigFileRow: View {
                 Text("\(stagedPosition)")
                     .font(.caption2.weight(.bold))
                     .monospacedDigit()
-                    .foregroundStyle(.white)
+                    .foregroundStyle(.primary)
                     .frame(width: 16, height: 16)
                     .background(Circle().fill(Color.orange))
                     .help("Staged loader position \(stagedPosition). Save to write it to the entrypoint.")
@@ -310,10 +310,14 @@ private struct ConfigFileRow: View {
             if file.activationReference != nil {
                 Button { onMoveUp() } label: { Image(systemName: "chevron.up") }
                     .buttonStyle(.plain)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
                     .help("Move earlier in loader")
                     .accessibilityLabel("Move \(file.sidebarTitle) earlier in loader")
                 Button { onMoveDown() } label: { Image(systemName: "chevron.down") }
                     .buttonStyle(.plain)
+                    .frame(width: 28, height: 28)
+                    .contentShape(Rectangle())
                     .help("Move later in loader")
                     .accessibilityLabel("Move \(file.sidebarTitle) later in loader")
             }
@@ -331,11 +335,10 @@ private struct ConfigFileRow: View {
             .help(file.activationReference == nil ? "No init/sketchybarrc reference found" : "Comment or uncomment reference in entrypoint")
             .accessibilityLabel("\(file.sidebarTitle) active")
         }
-        .opacity(file.isActive ? 1 : 0.45)
-        .draggable(file.id)
-        .dropDestination(for: String.self) { droppedIDs, _ in
-            guard let droppedID = droppedIDs.first else { return false }
-            return onDropFileID(droppedID)
+        .draggable(file.url)
+        .dropDestination(for: URL.self) { droppedURLs, _ in
+            guard let droppedURL = droppedURLs.first else { return false }
+            return onDropFileID(droppedURL.path)
         }
         .contextMenu {
             Button("Clone Item…") { onClone() }
