@@ -160,4 +160,16 @@ final class ShellConfigScannerTests: XCTestCase {
             XCTAssertEqual(clock?.values.first?.value, "a\(ending)b")
         }
     }
+
+    func testShellParserDoesNotTreatUnicodeLineSeparatorAsContinuation() {
+        // U+2028 is not a shell line ending, so the backslash before it
+        // is an ordinary escape inside the word and the separator stays
+        // in the value instead of continuing the line.
+        let source = "sketchybar --add item clock right\nsketchybar --set clock label=a\\\u{2028}b\nheight=99\n"
+        let result = ShellConfigCommandParser.parse(in: source)
+
+        let clock = result.items.first { $0.alias == "clock" }
+        XCTAssertEqual(clock?.values.map(\.keyPath), ["label"])
+        XCTAssertEqual(clock?.values.first?.value, "a\u{2028}b")
+    }
 }

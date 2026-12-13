@@ -513,6 +513,37 @@ final class StoreInstallTests: XCTestCase {
         XCTAssertTrue(try service.records(configRoot: configRoot, configID: "workspace").isEmpty)
     }
 
+    func testManifestSavePreservesSymlink() throws {
+        let (_, configRoot, supportRoot) = try makeInstallFixture()
+        let store = StoreManifestStore(appSupportRoot: supportRoot)
+        let manifestURL = store.manifestURL(forConfigRoot: configRoot)
+        let targetURL = configRoot.deletingLastPathComponent()
+            .appendingPathComponent("elsewhere-manifest.json")
+        try Data().write(to: targetURL)
+        try FileManager.default.createDirectory(
+            at: manifestURL.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
+        try FileManager.default.createSymbolicLink(at: manifestURL, withDestinationURL: targetURL)
+
+        let manifest = StoreManifest(
+            version: StoreManifestStore.version,
+            configRoot: configRoot.standardizedFileURL.path,
+            configID: "workspace",
+            records: []
+        )
+        try store.save(manifest, configRoot: configRoot)
+
+        XCTAssertEqual(
+            try FileManager.default.destinationOfSymbolicLink(atPath: manifestURL.path),
+            targetURL.path
+        )
+        XCTAssertEqual(
+            try store.load(configRoot: configRoot, configID: "workspace").configRoot,
+            configRoot.standardizedFileURL.path
+        )
+    }
+
     func testUninstallRevertsLoaderLineInCRLFEntrypoint() throws {
         let (service, configRoot, _) = try makeInstallFixture()
         try Data("require(\"bar\")\r\n".utf8).write(to: configRoot.appendingPathComponent("init.lua"))

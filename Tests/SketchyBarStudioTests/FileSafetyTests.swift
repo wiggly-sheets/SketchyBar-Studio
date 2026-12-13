@@ -52,6 +52,36 @@ final class FileSafetyTests: XCTestCase {
         XCTAssertEqual(store.load(), snapshot)
     }
 
+    func testWritingThroughADanglingSymlinkKeepsTheLinkAndCreatesTheTarget() throws {
+        let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
+        let configRoot = testRoot.appendingPathComponent("configs/current")
+        let realFile = testRoot.appendingPathComponent("dotfiles/battery.lua")
+        let linkedFile = configRoot.appendingPathComponent("battery.lua")
+        try FileManager.default.createDirectory(at: configRoot, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: realFile.deletingLastPathComponent(), withIntermediateDirectories: true)
+        // The target does not exist yet, so the link dangles. A write
+        // through it resolves to the target instead of replacing the
+        // dangling link with a regular file.
+        try FileManager.default.createSymbolicLink(at: linkedFile, withDestinationURL: realFile)
+
+        let replacer = SafeFileReplacer()
+        // The link resolves to its target path. Compare components, not
+        // the whole URL: the fully resolved spelling of the temporary
+        // root's ancestors differs by platform (`/var` vs `/private/var`),
+        // and `resolvingSymlinksInPath` keeps that spelling unresolved.
+        let resolved = replacer.resolvedFileURL(for: linkedFile)
+        XCTAssertNotEqual(resolved.path, linkedFile.path)
+        XCTAssertEqual(resolved.lastPathComponent, realFile.lastPathComponent)
+        XCTAssertEqual(resolved.deletingLastPathComponent().lastPathComponent, "dotfiles")
+        try replacer.writeAtomicallyPreservingSymlinks("edited\n", to: linkedFile)
+
+        XCTAssertEqual(
+            try FileManager.default.destinationOfSymbolicLink(atPath: linkedFile.path),
+            realFile.path
+        )
+        XCTAssertEqual(try String(contentsOf: realFile, encoding: .utf8), "edited\n")
+    }
+
     func testBackupOfSymlinkedFileIsRegularFileWithPreEditContent() throws {
         let testRoot = try makeTestDirectory(prefix: "SketchyBarStudioFileSafetyTests", on: self)
         let configRoot = testRoot.appendingPathComponent("configs/current")
@@ -240,6 +270,32 @@ final class FileSafetyTests: XCTestCase {
                 .appendingPathComponent("init.lua")
                 .path
         ))
+    }
+
+    func testRollbackReportKeepsCombinedErrorMessageUnchanged() throws {
+        func failure(_ message: String) -> Error {
+            NSError(domain: "RollbackReportTests", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+        }
+
+        // Labelled record (entrypoint restore), plain record and append
+        // (store install) keep their order and their exact wording.
+        var report = RollbackReport()
+        report.record(label: "init.lua", error: failure("write failed"))
+        report.record(failure("remove failed"))
+        var extra = RollbackReport()
+        extra.record(label: "sketchybarrc", error: failure("restore failed"))
+        report.append(extra)
+
+        let combined = report.combinedError(original: failure("original failed"))
+        guard case ActivationUpdateError.rollbackIncomplete = combined else {
+            return XCTFail("expected rollbackIncomplete, got \(combined)")
+        }
+        XCTAssertFalse(report.isEmpty)
+        XCTAssertTrue(RollbackReport().isEmpty)
+        XCTAssertEqual(
+            combined.localizedDescription,
+            "The change failed and part of the rollback could not be applied: original failed; rollback: init.lua: write failed; remove failed; sketchybarrc: restore failed"
+        )
     }
 
     func testByteOrderMarkEntrypointStillExposesFirstRequire() throws {

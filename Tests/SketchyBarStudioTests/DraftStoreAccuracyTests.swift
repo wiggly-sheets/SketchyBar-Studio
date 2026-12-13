@@ -90,6 +90,37 @@ final class DraftStoreAccuracyTests: XCTestCase {
         XCTAssertTrue(session.hasUnsavedChanges)
     }
 
+    func testAMissingDraftDoesNotReattachToAnInsertedBlockOnALaterMerge() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDraftStoreTests", on: self)
+        let fileURL = root.appendingPathComponent("items/clock.lua")
+        try writeTestFile(Self.twoItems, to: fileURL)
+        let scanner = LuaConfigScanner()
+        var session = DocumentSession.loading(
+            ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        )
+        session = try withDraft(on: session, keyPath: "position", value: "center")
+
+        // A new item with the same option is inserted above, so the first
+        // merge flags the draft as missing.
+        try writeTestFile(Self.newItem + Self.twoItems, to: fileURL)
+        let rescanned = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: rescanned), 1)
+
+        // A later merge of the same file must not reattach the draft to
+        // the inserted block, even though that block now sits at the
+        // place and with the ordinal the draft came from.
+        let rescannedAgain = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: rescannedAgain), 1)
+
+        let kept = try XCTUnwrap(session.file.values.first { $0.isMissingFromFile })
+        XCTAssertEqual(kept.draftValue, "center")
+        XCTAssertEqual(session.file.values.filter { $0.draftValue == "center" }.count, 1)
+        XCTAssertEqual(Set(session.file.values.map(\.id)).count, session.file.values.count, "no two rows share an id")
+        for value in session.file.values where !value.isMissingFromFile {
+            XCTAssertEqual(value.draftValue, value.originalValue)
+        }
+    }
+
     // MARK: - FIX 2: Save All and the quit guard
 
     func testSaveAllReportsAFileThatIsMissingFromDiskAndKeepsItsDraft() throws {

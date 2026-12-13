@@ -194,6 +194,98 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertTrue(kept.isMissingFromFile)
     }
 
+    func testMergeReattachesADraftWhenTheValueReturnsAtTheSamePlace() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
+        let fileURL = root.appendingPathComponent("items/first.lua")
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
+        let scanner = LuaConfigScanner()
+        let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        var session = DocumentSession.loading(file)
+        var values = session.file.values
+        values[0].draftValue = "11"
+        session.file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: values, activationReference: nil)
+        let widthID = try XCTUnwrap(session.file.values.first { $0.keyPath == "width" }).id
+
+        // The edited line is deleted, so the draft is flagged missing...
+        try writeTestFile("height = 20\n", to: fileURL)
+        let deleted = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: deleted), 1)
+
+        // ...then the exact line comes back, so the draft reattaches to
+        // the scanned row instead of staying flagged beside it.
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
+        let restored = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: restored), 0)
+
+        XCTAssertEqual(session.file.values.count, 2)
+        XCTAssertEqual(Set(session.file.values.map(\.id)).count, session.file.values.count, "no two rows share an id")
+        let width = try XCTUnwrap(session.file.values.first { $0.keyPath == "width" })
+        XCTAssertEqual(width.id, widthID)
+        XCTAssertEqual(width.draftValue, "11")
+        XCTAssertEqual(width.originalValue, "10")
+        XCTAssertFalse(width.isMissingFromFile)
+    }
+
+    func testMergeReattachesAMissingDraftWhenTheValueReturnsOnAnotherLine() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
+        let fileURL = root.appendingPathComponent("items/first.lua")
+        try writeTestFile("width = 10\n", to: fileURL)
+        let scanner = LuaConfigScanner()
+        let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        var session = DocumentSession.loading(file)
+        var values = session.file.values
+        values[0].draftValue = "11"
+        session.file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: values, activationReference: nil)
+
+        try writeTestFile("", to: fileURL)
+        let deleted = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: deleted), 1)
+
+        try writeTestFile("-- inserted\nwidth = 10\n", to: fileURL)
+        let restored = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: restored), 0)
+
+        XCTAssertEqual(session.file.values.count, 1)
+        let width = try XCTUnwrap(session.file.values.first)
+        XCTAssertEqual(width.draftValue, "11")
+        XCTAssertEqual(width.originalValue, "10")
+        XCTAssertEqual(width.lineNumber, 2)
+        XCTAssertFalse(width.isMissingFromFile)
+    }
+
+    func testMergeKeepsAMissingDraftWhenTheValueReturnsWithDifferentText() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
+        let fileURL = root.appendingPathComponent("items/first.lua")
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
+        let scanner = LuaConfigScanner()
+        let file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        var session = DocumentSession.loading(file)
+        var values = session.file.values
+        values[0].draftValue = "11"
+        session.file = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: values, activationReference: nil)
+
+        try writeTestFile("height = 20\n", to: fileURL)
+        let deleted = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: deleted), 1)
+
+        // The line comes back holding different text at the same place:
+        // the draft was made on the old text, so it stays missing beside
+        // the scanned row, and the two rows do not share an id.
+        try writeTestFile("width = 12\nheight = 20\n", to: fileURL)
+        let restored = ConfigFile(url: fileURL, rootURL: root, kind: .lua, values: scanner.scan(fileURL: fileURL), activationReference: nil)
+        XCTAssertEqual(session.merge(from: restored), 1)
+
+        XCTAssertEqual(session.file.values.count, 3)
+        XCTAssertEqual(Set(session.file.values.map(\.id)).count, session.file.values.count, "no two rows share an id")
+        let onDisk = try XCTUnwrap(session.file.values.first { $0.keyPath == "width" && !$0.isMissingFromFile })
+        XCTAssertEqual(onDisk.originalValue, "12")
+        XCTAssertEqual(onDisk.draftValue, "12")
+        let kept = try XCTUnwrap(session.file.values.first { $0.keyPath == "width" && $0.isMissingFromFile })
+        XCTAssertEqual(kept.draftValue, "11")
+        XCTAssertEqual(kept.originalValue, "10")
+        XCTAssertNotEqual(kept.id, onDisk.id)
+    }
+
     func testMergeWithDuplicateStableKeysDoesNotTrap() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioDocumentSessionTests", on: self)
         let fileURL = root.appendingPathComponent("items/first.lua")

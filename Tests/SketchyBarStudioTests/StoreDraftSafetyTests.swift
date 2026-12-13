@@ -214,6 +214,41 @@ final class StoreDraftSafetyTests: XCTestCase {
         XCTAssertTrue(store.statusMessage.contains("no longer exist"))
     }
 
+    func testAMissingDraftReattachesWhenTheValueReturns() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
+        let fileURL = root.appendingPathComponent("items/first.lua")
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
+        let store = try makeTestStore(configRoot: root)
+        let file = try XCTUnwrap(store.files.first { $0.url == fileURL })
+        let value = try XCTUnwrap(file.values.first { $0.keyPath == "width" })
+
+        store.update(valueID: value.id, draftValue: "11")
+        try writeTestFile("height = 20\n", to: fileURL)
+        store.reload()
+        let flagged = try XCTUnwrap(store.files.first { $0.id == file.id }?.values.first { $0.keyPath == "width" })
+        XCTAssertTrue(flagged.isMissingFromFile)
+        XCTAssertTrue(store.statusMessage.contains("no longer exist"))
+
+        // The exact line returns: the draft reattaches, is no longer
+        // reported missing, and saves without a dropped-draft suffix.
+        try writeTestFile("width = 10\nheight = 20\n", to: fileURL)
+        store.reload()
+
+        let values = try XCTUnwrap(store.files.first { $0.id == file.id }?.values)
+        XCTAssertEqual(values.count, 2)
+        XCTAssertEqual(Set(values.map(\.id)).count, values.count, "no two rows share an id")
+        let restored = try XCTUnwrap(values.first { $0.keyPath == "width" })
+        XCTAssertEqual(restored.id, value.id)
+        XCTAssertEqual(restored.draftValue, "11")
+        XCTAssertFalse(restored.isMissingFromFile)
+        XCTAssertFalse(store.statusMessage.contains("kept as a draft"))
+
+        store.selectedFileID = file.id
+        XCTAssertTrue(store.saveSelectedFile())
+        XCTAssertEqual(try String(contentsOf: fileURL, encoding: .utf8), "width = 11\nheight = 20\n")
+        XCTAssertFalse(store.statusMessage.contains("could not be saved"))
+    }
+
     func testAMissingDraftSurvivesReloadsUntilASaveReportsItOnce() throws {
         let root = try makeTestDirectory(prefix: "SketchyBarStudioStoreTests", on: self)
         let firstURL = root.appendingPathComponent("items/first.lua")

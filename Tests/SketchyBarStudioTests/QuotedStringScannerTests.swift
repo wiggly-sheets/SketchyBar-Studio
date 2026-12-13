@@ -85,13 +85,40 @@ final class QuotedStringScannerTests: XCTestCase {
     }
 
     func testShellDoubleQuotedEscapeSet() {
-        let escapes: [Character] = ["$", "`", "\"", "\\", "\n"]
+        let escapes: [Character] = ["$", "`", "\"", "\\", "\n", "\r", "\r\n"]
         for character in escapes {
             XCTAssertTrue(QuotedStringScanner.isShellDoubleQuotedEscape(character), "\(character)")
         }
-        let literals: [Character] = ["t", "'", "a", " "]
+        let literals: [Character] = ["t", "'", "a", " ", "\u{85}", "\u{2028}", "\u{2029}"]
         for character in literals {
             XCTAssertFalse(QuotedStringScanner.isShellDoubleQuotedEscape(character), "\(character)")
         }
+    }
+
+    func testShellLineEndingSet() {
+        for character: Character in ["\n", "\r", "\r\n"] {
+            XCTAssertTrue(QuotedStringScanner.isShellLineEnding(character))
+        }
+        for character: Character in ["\u{85}", "\u{2028}", "\u{2029}", " ", "a"] {
+            XCTAssertFalse(QuotedStringScanner.isShellLineEnding(character))
+        }
+    }
+
+    func testShellDoubleQuotedBackslashCRLFDoesNotEndString() {
+        let characters = Array("\"one\\\r\ntwo\" DRAWING=on")
+
+        let end = QuotedStringScanner.endOfShellQuotedString(characters, from: 0, quote: "\"")
+
+        XCTAssertEqual(String(characters[end..<characters.count]), " DRAWING=on")
+    }
+
+    func testShellDoubleQuotedBackslashBeforeUnicodeLineSeparatorIsLiteral() {
+        // U+2028 is not a shell line ending, so the backslash before it
+        // is literal text and the quote after b closes the string.
+        let characters = Array("\"a\\\u{2028}b\" DRAWING=on")
+
+        let end = QuotedStringScanner.endOfShellQuotedString(characters, from: 0, quote: "\"")
+
+        XCTAssertEqual(String(characters[end..<characters.count]), " DRAWING=on")
     }
 }
