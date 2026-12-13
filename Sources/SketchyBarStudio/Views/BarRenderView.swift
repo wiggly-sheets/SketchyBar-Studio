@@ -32,6 +32,10 @@ struct BarRenderView: View {
     /// point size it has in the real menu bar and scrolls sideways,
     /// instead of shrinking the whole display width into the pane.
     @AppStorage("simulation.oneToOne") private var isOneToOne = true
+    /// Whether the preview warnings list is expanded past the cap. The
+    /// placeholder notices repeat per item, so the full list floods the
+    /// pane; the first few stay visible and the rest hide behind this.
+    @State private var showAllWarnings = false
     /// The picked simulation item lives in the store, shared with the
     /// inspector panel on the split view.
     private var selectedAlias: String? {
@@ -205,15 +209,39 @@ struct BarRenderView: View {
             Label(failure, systemImage: "exclamationmark.triangle.fill")
                 .font(.callout)
                 .foregroundStyle(Color.errorRed)
-        } else if !state.warnings.isEmpty {
+        } else if !visibleWarnings.isEmpty {
             VStack(alignment: .leading, spacing: 4) {
-                ForEach(Array(state.warnings.enumerated()), id: \.offset) { _, warning in
+                ForEach(visibleWarnings, id: \.self) { warning in
                     Label(warning, systemImage: "exclamationmark.triangle")
                         .font(.caption)
                         .foregroundStyle(Color.warningOrange)
                 }
+
+                if dedupedWarnings.count > Self.visibleWarningLimit {
+                    Button(showAllWarnings ? "Show fewer warnings" : "Show all \(dedupedWarnings.count) warnings") {
+                        showAllWarnings.toggle()
+                    }
+                    .font(.caption)
+                }
+            }
+            .onChange(of: state.warnings) { _, _ in
+                showAllWarnings = false
             }
         }
+    }
+
+    /// How many preview warnings stay visible before the rest hide
+    /// behind the disclosure.
+    private static let visibleWarningLimit = 8
+
+    /// The warnings with exact repeats removed, first occurrence kept.
+    private var dedupedWarnings: [String] {
+        var seen = Set<String>()
+        return state.warnings.filter { seen.insert($0).inserted }
+    }
+
+    private var visibleWarnings: [String] {
+        showAllWarnings ? dedupedWarnings : Array(dedupedWarnings.prefix(Self.visibleWarningLimit))
     }
 
     /// What the render depends on: the source, the display and the files
