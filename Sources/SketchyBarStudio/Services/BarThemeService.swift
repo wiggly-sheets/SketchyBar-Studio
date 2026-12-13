@@ -645,18 +645,16 @@ struct BarThemeService {
             }
         }
 
-        var lines = active.contents.components(separatedBy: "\n")
+        var preserved = LoaderLine.splitPreservingNewlines(in: active.contents)
         for (entry, hex) in assignments {
             guard let replacement = Self.replacement(for: entry, hex: hex) else { continue }
-            guard lines.indices.contains(entry.lineIndex) else { continue }
+            guard preserved.lines.indices.contains(entry.lineIndex) else { continue }
 
-            let rawLine = lines[entry.lineIndex]
-            let hasCarriageReturn = rawLine.hasSuffix("\r")
-            let line = hasCarriageReturn ? String(rawLine.dropLast()) : rawLine
+            let line = preserved.lines[entry.lineIndex]
             let updated = (line as NSString).replacingCharacters(in: entry.valueRange, with: replacement)
-            lines[entry.lineIndex] = updated + (hasCarriageReturn ? "\r" : "")
+            preserved.lines[entry.lineIndex] = updated
         }
-        return lines.joined(separator: "\n")
+        return preserved.contents
     }
 
     private static func hueName(in key: String) -> BarPalette.Hue? {
@@ -710,12 +708,11 @@ struct BarThemeService {
     /// Reads the top level `key = 0x…` entries of a Lua theme. A nested table,
     /// a number, a function and a comment are not entries and stay untouched.
     static func hexEntries(in contents: String) -> [BarThemeEntry] {
-        let lines = contents.components(separatedBy: "\n")
+        let lines = LoaderLine.splitPreservingNewlines(in: contents).lines
         var depth = 0
         var entries: [BarThemeEntry] = []
 
-        for (lineIndex, rawLine) in lines.enumerated() {
-            let line = rawLine.hasSuffix("\r") ? String(rawLine.dropLast()) : rawLine
+        for (lineIndex, line) in lines.enumerated() {
             if depth == 1, let match = entryRegex.firstMatch(
                 in: line,
                 range: NSRange(location: 0, length: (line as NSString).length)
@@ -784,9 +781,9 @@ struct BarThemeService {
     }
 
     private static func newlineSuffix(of text: String) -> String {
-        if text.hasSuffix("\r\n") { return "\r\n" }
-        if text.hasSuffix("\n") { return "\n" }
-        return ""
+        let preserved = LoaderLine.splitPreservingNewlines(in: text)
+        guard preserved.lines.last == "" else { return "" }
+        return preserved.separators.last ?? ""
     }
 
     private func writePointer(_ contents: String, at url: URL) throws {

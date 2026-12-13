@@ -40,7 +40,7 @@ struct ShellConfigScanner: ConfigSourceScanner {
         // A `sketchybarrc` can hold Lua code. The Lua scanner knows the Lua
         // syntax, so the shell quoting never touches it.
         // Check extension first to avoid misrouting .sh files with "require(".
-        let luaFile = LuaSourceDetection.isLuaFile(at: fileURL, contents: LoaderLine.normalizedLineEndings(in: contents))
+        let luaFile = LuaSourceDetection.isLuaFile(at: fileURL, contents: contents)
         if luaFile {
             return LuaConfigScanner().scan(fileURL: fileURL, contents: contents)
         }
@@ -172,11 +172,11 @@ struct ShellConfigScanner: ConfigSourceScanner {
     /// A `sketchybarrc` can hold Lua code, so a file of Lua is written by
     /// the Lua scanner even when its extension says shell.
     func redirectedScanner(at fileURL: URL, contents: String) -> (any ConfigSourceScanner)? {
-        LuaSourceDetection.isLuaFile(at: fileURL, contents: LoaderLine.normalizedLineEndings(in: contents)) ? LuaConfigScanner() : nil
+        LuaSourceDetection.isLuaFile(at: fileURL, contents: contents) ? LuaConfigScanner() : nil
     }
 
     func redirectedScanner(contents: String) -> (any ConfigSourceScanner)? {
-        LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents)) ? LuaConfigScanner() : nil
+        LuaSourceDetection.isLua(contents) ? LuaConfigScanner() : nil
     }
 
     func serializedValue(_ value: LuaEditableValue) -> String {
@@ -299,7 +299,7 @@ struct ShellConfigScanner: ConfigSourceScanner {
             let character = characters[index]
             if character == "\\", index + 1 < characters.count,
                QuotedStringScanner.isShellDoubleQuotedEscape(characters[index + 1]) {
-                if characters[index + 1] != "\n" {
+                if !characters[index + 1].isNewline {
                     result.append(character)
                 }
                 result.append(characters[index + 1])
@@ -339,25 +339,25 @@ struct ShellConfigScanner: ConfigSourceScanner {
     }
 
     /// True when the text holds a command separator, outside quotes.
+    ///
+    /// The quoted strings are walked once by the canonical shell scanner,
+    /// so a separator inside quotes never counts, a backslash inside
+    /// single quotes stays literal (`'C:\'` closes at its final quote),
+    /// and an escaped quote inside double quotes does not close it.
     private static func hasCommandSeparator(in text: Substring) -> Bool {
-        var isSingle = false
-        var isDouble = false
-        var index = text.startIndex
-        while index < text.endIndex {
-            let character = text[index]
-            if character == "'", !isDouble {
-                isSingle.toggle()
-            } else if character == "\"", !isSingle {
-                isDouble.toggle()
-            } else if !isSingle, !isDouble {
-                if character == ";" || character == "|" { return true }
-                if character == "&",
-                   text.index(after: index) < text.endIndex,
-                   text[text.index(after: index)] == "&" {
-                    return true
-                }
+        let characters = Array(text)
+        var index = 0
+        while index < characters.count {
+            let character = characters[index]
+            if character == "'" || character == "\"" {
+                index = QuotedStringScanner.endOfShellQuotedString(characters, from: index, quote: character)
+                continue
             }
-            index = text.index(after: index)
+            if character == ";" || character == "|" { return true }
+            if character == "&", index + 1 < characters.count, characters[index + 1] == "&" {
+                return true
+            }
+            index += 1
         }
         return false
     }

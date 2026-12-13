@@ -81,10 +81,7 @@ struct ConfigActivationService {
             .sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending }
         for entrypoint in entrypointURLs {
             guard let contents = try? readText(entrypoint) else { continue }
-            // Detection walks Characters, where a CRLF pair is one
-            // Character: fold the endings first or a `--` comment before
-            // a CRLF swallows the loader line that follows it.
-            let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+            let isLua = LuaSourceDetection.isLua(contents)
 
             for (offset, line) in LoaderLine.lines(in: contents).enumerated() {
                 let text = String(line)
@@ -132,7 +129,7 @@ struct ConfigActivationService {
     func moveReference(for file: ConfigFile, direction: MoveDirection) throws {
         guard let reference = file.activationReference else { return }
         let contents = try readText(reference.entrypointURL)
-        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        let isLua = LuaSourceDetection.isLua(contents)
         var lines = LoaderLine.splitPreservingNewlines(in: contents)
         let index = reference.lineNumber - 1
         guard lines.lines.indices.contains(index),
@@ -166,7 +163,7 @@ struct ConfigActivationService {
         }
 
         let contents = try readText(source.entrypointURL)
-        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        let isLua = LuaSourceDetection.isLua(contents)
         var lines = LoaderLine.splitPreservingNewlines(in: contents)
         let sourceIndex = source.lineNumber - 1
         let targetIndex = target.lineNumber - 1
@@ -244,7 +241,7 @@ struct ConfigActivationService {
                 }
                 guard desiredFiles.count > 1 else { continue }
                 let contents = try readText(entrypointURL)
-                let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+                let isLua = LuaSourceDetection.isLua(contents)
                 var lines = LoaderLine.splitPreservingNewlines(in: contents)
                 var lineByFileID: [ConfigFile.ID: String] = [:]
                 var loaderSlots: [Int] = []
@@ -361,7 +358,7 @@ struct ConfigActivationService {
     @discardableResult
     func insertLoaderLine(_ line: String, into entrypointURL: URL, rootURL: URL) throws -> ActivationChange {
         let contents = try readText(entrypointURL)
-        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        let isLua = LuaSourceDetection.isLua(contents)
         var lines = LoaderLine.splitPreservingNewlines(in: contents)
 
         let newLine = line.trimmingCharacters(in: .whitespaces)
@@ -497,7 +494,7 @@ struct ConfigActivationService {
         in contents: String,
         entrypointURL: URL
     ) throws -> LoaderLine.PreservedLines {
-        let isLua = LuaSourceDetection.isLua(LoaderLine.normalizedLineEndings(in: contents))
+        let isLua = LuaSourceDetection.isLua(contents)
         var lines = LoaderLine.splitPreservingNewlines(in: contents)
 
         for match in matches {

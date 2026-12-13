@@ -281,4 +281,30 @@ final class DocumentSessionTests: XCTestCase {
         XCTAssertTrue(SketchyBarValueRules.canSerializeDraft(shellValue),
                       "a shell file keeps the backslash")
     }
+
+    func testExtensionlessCRLFLuaSnapshotUsesLuaEscapeRules() {
+        var luaValue = LuaEditableValue(
+            id: "sketchybarrc:3:label:8",
+            fileURL: URL(fileURLWithPath: "/tmp/sketchybarrc"),
+            keyPath: "label",
+            lineNumber: 3,
+            kind: .string,
+            originalValue: "a",
+            draftValue: "C:\\Users",
+            suggestedValues: [],
+            valueStartOffset: 8,
+            valueEndOffset: 11,
+            sourceSnapshot: "-- clock\r\nrequire(\"items/clock\")\r\nlabel = \"a\"\r\n"
+        )
+        XCTAssertFalse(SketchyBarValueRules.canSerializeDraft(luaValue),
+                       "an invalid Lua escape in a CRLF Lua rc is refused")
+
+        luaValue.draftValue = "\\x414"
+        XCTAssertTrue(SketchyBarValueRules.canSerializeDraft(luaValue),
+                      "a hex escape takes two digits and the rest is literal")
+
+        luaValue.draftValue = "\\1234"
+        XCTAssertTrue(SketchyBarValueRules.canSerializeDraft(luaValue),
+                      "a decimal escape takes three digits and the rest is literal")
+    }
 }

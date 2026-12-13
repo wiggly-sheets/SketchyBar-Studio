@@ -388,6 +388,38 @@ final class LuaConfigRunnerTests: XCTestCase {
         XCTAssertGreaterThan(newlyResolved.count, 0, "the resolver must read the values the parser cannot")
     }
 
+    // MARK: - The entrypoint
+
+    /// A CRLF Lua `sketchybarrc` with a `--` comment first still wins
+    /// over `init.lua`, as it did with LF endings.
+    func testEntrypointPrefersCRLFLuaSketchybarrcOverInitLua() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioLuaRunnerTests", on: self)
+        try writeTestFile("-- clock\r\nrequire(\"items\")\r\n", to: root.appendingPathComponent("sketchybarrc"))
+        try writeTestFile("require(\"bar\")\n", to: root.appendingPathComponent("init.lua"))
+
+        XCTAssertEqual(LuaConfigRunner.entrypoint(in: root)?.lastPathComponent, "sketchybarrc")
+    }
+
+    /// A shell `sketchybarrc` falls through to a Lua `.sketchybarrc`,
+    /// then to a present `init.lua`, and a shell-only config has none.
+    func testEntrypointFallsBackPastShellRcFilesInOrder() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioLuaRunnerTests", on: self)
+        try writeTestFile("#!/bin/bash\r\nsketchybar --set clock label=a\r\n", to: root.appendingPathComponent("sketchybarrc"))
+        try writeTestFile("-- clock\r\nrequire(\"items\")\r\n", to: root.appendingPathComponent(".sketchybarrc"))
+        try writeTestFile("require(\"bar\")\n", to: root.appendingPathComponent("init.lua"))
+        XCTAssertEqual(LuaConfigRunner.entrypoint(in: root)?.lastPathComponent, ".sketchybarrc")
+
+        let initRoot = try makeTestDirectory(prefix: "SketchyBarStudioLuaRunnerTests", on: self)
+        try writeTestFile("#!/bin/bash\nsketchybar --set clock label=a\n", to: initRoot.appendingPathComponent("sketchybarrc"))
+        try writeTestFile("require(\"bar\")\n", to: initRoot.appendingPathComponent("init.lua"))
+        XCTAssertEqual(LuaConfigRunner.entrypoint(in: initRoot)?.lastPathComponent, "init.lua")
+
+        let shellRoot = try makeTestDirectory(prefix: "SketchyBarStudioLuaRunnerTests", on: self)
+        try writeTestFile("#!/bin/bash\nsketchybar --set clock label=a\n", to: shellRoot.appendingPathComponent("sketchybarrc"))
+        try writeTestFile("#!/bin/bash\nsource \"$CONFIG_DIR/init.sh\"\n", to: shellRoot.appendingPathComponent("init.sh"))
+        XCTAssertNil(LuaConfigRunner.entrypoint(in: shellRoot))
+    }
+
     // MARK: - The helpers
 
     /// A path in the temporary directory, for the marker of the sandbox.

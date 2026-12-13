@@ -350,4 +350,47 @@ final class ParserActivationSafetyTests: XCTestCase {
             #"require("items.second")"# + "\r" + #"require("items.first")"# + "\r"
         )
     }
+
+    func testExtensionlessCRLFLuaIsDetectedByTheDetectorAndTheHighlighter() {
+        let lua = "-- clock\r\nrequire(\"items.clock\")\r\n"
+        let rcURL = URL(fileURLWithPath: "/tmp/sketchybarrc")
+
+        XCTAssertTrue(LuaSourceDetection.isLua(lua))
+        XCTAssertTrue(LuaSourceDetection.isLuaFile(at: rcURL, contents: lua))
+        XCTAssertEqual(SourceSyntaxHighlighter.language(for: rcURL, contents: lua), .lua)
+
+        let shell = "# clock\r\nsketchybar --set clock label=a\r\n"
+        XCTAssertFalse(LuaSourceDetection.isLua(shell))
+        XCTAssertFalse(LuaSourceDetection.isLuaFile(at: rcURL, contents: shell))
+        XCTAssertEqual(SourceSyntaxHighlighter.language(for: rcURL, contents: shell), .shell)
+    }
+
+    func testActivationLookupFindsLoaderInExtensionlessCRLFLuaEntrypoint() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioParserTests", on: self)
+        let fileURL = root.appendingPathComponent("items/battery.lua")
+        try writeTestFile("drawing = true\n", to: fileURL)
+        try writeTestFile(
+            "-- first\r\n" + #"require("items.battery")"# + "\r\n",
+            to: root.appendingPathComponent("sketchybarrc")
+        )
+
+        let reference = ConfigActivationService().reference(for: fileURL, rootURL: root)
+
+        XCTAssertEqual(reference?.lineNumber, 2)
+        XCTAssertEqual(reference?.isActive, true)
+    }
+
+    func testLuaEscapesConsumeOnlyTheirDigitCount() {
+        // A hex escape takes exactly two digits; the rest is literal text.
+        XCTAssertTrue(SketchyBarValueRules.hasValidLuaEscapes(#"\x414"#))
+        XCTAssertTrue(SketchyBarValueRules.hasValidLuaEscapes(#"\x41"#))
+        XCTAssertFalse(SketchyBarValueRules.hasValidLuaEscapes(#"\x4"#))
+        XCTAssertFalse(SketchyBarValueRules.hasValidLuaEscapes(#"\x4G"#))
+
+        // A decimal escape takes up to three digits; the rest is literal.
+        XCTAssertTrue(SketchyBarValueRules.hasValidLuaEscapes(#"\1234"#))
+        XCTAssertTrue(SketchyBarValueRules.hasValidLuaEscapes(#"\25"#))
+        XCTAssertFalse(SketchyBarValueRules.hasValidLuaEscapes(#"\256"#))
+        XCTAssertFalse(SketchyBarValueRules.hasValidLuaEscapes(#"\9994"#))
+    }
 }

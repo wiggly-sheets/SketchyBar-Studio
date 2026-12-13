@@ -88,4 +88,76 @@ final class ShellConfigScannerTests: XCTestCase {
             XCTAssertEqual(clock?.values.first?.value, "ab")
         }
     }
+
+    func testShellScannerRoutesExtensionlessCRLFLuaFileToTheLuaScanner() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellScannerTests", on: self)
+        let fileURL = root.appendingPathComponent("sketchybarrc")
+        let contents = "-- clock\r\nlocal helpers = require(\"helpers\")\r\nlocal t = { label = \"a\" }\r\n"
+        try writeTestFile(contents, to: fileURL)
+        let scanner = ShellConfigScanner()
+
+        XCTAssertNotNil(scanner.redirectedScanner(at: fileURL, contents: contents))
+        XCTAssertNotNil(scanner.redirectedScanner(contents: contents))
+        XCTAssertEqual(scanner.scan(fileURL: fileURL).map(\.keyPath), ["label"])
+    }
+
+    func testBarPropertyAfterSingleQuotedBackslashValueKeepsItsBarKeyAndEndsAtSeparator() {
+        let scanner = ShellConfigScanner()
+        let fileURL = URL(fileURLWithPath: "/tmp/bar.sh")
+
+        // The backslash stays literal in single quotes, so the string
+        // `'C:\'` closes at its final quote and no separator follows it
+        // before `margin`.
+        let withoutSeparator = scanner.scan(
+            fileURL: fileURL,
+            contents: "sketchybar --bar label='C:\\' margin=4\n"
+        )
+        XCTAssertEqual(withoutSeparator.first { $0.keyPath.hasSuffix("margin") }?.keyPath, "bar.margin")
+        XCTAssertEqual(withoutSeparator.first { $0.keyPath.hasSuffix("label") }?.draftValue, "C:\\")
+
+        // A separator after the closing quote ends the bar command, so
+        // the key after it is a plain item key again.
+        let withSeparator = scanner.scan(
+            fileURL: fileURL,
+            contents: "sketchybar --bar label='C:\\'; margin=4\n"
+        )
+        XCTAssertEqual(withSeparator.first { $0.keyPath.hasSuffix("margin") }?.keyPath, "margin")
+    }
+
+    func testBarPropertyAfterDoubleQuotedEscapedQuoteStaysABarKey() {
+        // An escaped quote does not close the string, so the semicolon
+        // inside it is no command separator and `margin` stays a bar key.
+        let values = ShellConfigScanner().scan(
+            fileURL: URL(fileURLWithPath: "/tmp/bar.sh"),
+            contents: "sketchybar --bar label=\"a\\\";b\" margin=4\n"
+        )
+
+        XCTAssertEqual(values.first { $0.keyPath.hasSuffix("margin") }?.keyPath, "bar.margin")
+    }
+
+    func testShellScannerTreatsBackslashCRLFInDoubleQuotesAsEscape() throws {
+        let root = try makeTestDirectory(prefix: "SketchyBarStudioShellScannerTests", on: self)
+        let fileURL = root.appendingPathComponent("continuation-crlf.sh")
+        try writeTestFile("LABEL=\"one\\\r\ntwo\" DRAWING=on\r\n", to: fileURL)
+
+        let values = ShellConfigScanner().scan(fileURL: fileURL)
+
+        XCTAssertEqual(values.map(\.keyPath), ["LABEL", "DRAWING"])
+        // The logical line joins physical lines with LF, so compare the
+        // draft with CRLF folded; the point is the backslash is gone.
+        XCTAssertEqual(values.first?.draftValue.replacingOccurrences(of: "\r\n", with: "\n"), "one\ntwo")
+        XCTAssertEqual(values.first?.draftValue.contains("\\"), false)
+        XCTAssertEqual(values.last?.lineNumber, 2)
+    }
+
+    func testShellParserTreatsBackslashLineEndingsInDoubleQuotesAsEscapes() {
+        for ending in ["\r\n", "\r"] {
+            let source = "sketchybar --add item clock right\(ending)sketchybar --set clock label=\"a\\\(ending)b\"\(ending)"
+            let result = ShellConfigCommandParser.parse(in: source)
+
+            let clock = result.items.first { $0.alias == "clock" }
+            XCTAssertEqual(clock?.values.map(\.keyPath), ["label"])
+            XCTAssertEqual(clock?.values.first?.value, "a\(ending)b")
+        }
+    }
 }

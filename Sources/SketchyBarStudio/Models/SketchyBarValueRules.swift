@@ -198,8 +198,7 @@ enum SketchyBarValueRules {
         switch value.kind {
         case .string:
             guard !containsLineBreak(value.draftValue) else { return false }
-            if LuaSourceDetection.isLuaFile(at: value.fileURL,
-                                               contents: LoaderLine.normalizedLineEndings(in: value.sourceSnapshot)) {
+            if LuaSourceDetection.isLuaFile(at: value.fileURL, contents: value.sourceSnapshot) {
                 // The Lua scanner keeps the backslashes of the file and only
                 // escapes the delimiter. A draft with an escape Lua cannot
                 // read would make the whole file unloadable, so it is
@@ -221,8 +220,9 @@ enum SketchyBarValueRules {
 
     /// True when every backslash of a Lua string starts an escape Lua knows.
     ///
-    /// A newline after the backslash is a line continuation, and a decimal
-    /// or hexadecimal escape runs to its last digit. `\z` skips the
+    /// A newline after the backslash is a line continuation. A decimal
+    /// escape takes up to three digits and a hexadecimal escape exactly
+    /// two; digits after those are literal text. `\z` skips the
     /// whitespace that follows it.
     static func hasValidLuaEscapes(_ value: String) -> Bool {
         let characters = Array(value)
@@ -240,12 +240,10 @@ enum SketchyBarValueRules {
                 index += 1
             case "x":
                 index += 1
-                var digits = 0
-                while index < characters.count, characters[index].isHexDigit {
-                    digits += 1
-                    index += 1
-                }
-                guard digits == 2 else { return false }
+                guard index + 1 < characters.count,
+                      characters[index].isHexDigit,
+                      characters[index + 1].isHexDigit else { return false }
+                index += 2
             case "u":
                 index += 1
                 guard index < characters.count, characters[index] == "{" else { return false }
@@ -264,12 +262,12 @@ enum SketchyBarValueRules {
             case "0"..."9":
                 var value = 0
                 var digits = 0
-                while index < characters.count, let digit = characters[index].wholeNumberValue {
+                while index < characters.count, digits < 3, let digit = characters[index].wholeNumberValue {
                     value = value * 10 + digit
                     digits += 1
                     index += 1
                 }
-                guard digits <= 3, value <= 255 else { return false }
+                guard value <= 255 else { return false }
             default:
                 return false
             }

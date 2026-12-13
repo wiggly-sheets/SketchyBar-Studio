@@ -536,18 +536,24 @@ struct StoreInstallService {
             throw StoreError.unsupportedContent
         }
         let contents = ByteOrderMark.stripping(from: text)
-        var lines = contents.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let matches = lines.indices.filter {
-            lines[$0].trimmingCharacters(in: .whitespaces) == edit.line.trimmingCharacters(in: .whitespaces)
+        // Preserved lines, not a split on LF: a CRLF pair is one
+        // Character, so a full-CRLF file would read as one line and
+        // the loader line would never be found to revert.
+        var preserved = LoaderLine.splitPreservingNewlines(in: contents)
+        let matches = preserved.lines.indices.filter {
+            preserved.lines[$0].trimmingCharacters(in: .whitespaces) == edit.line.trimmingCharacters(in: .whitespaces)
         }
         guard matches.count == 1 else {
             throw StoreInstallError.loaderEditChanged(url.lastPathComponent)
         }
-        lines.remove(at: matches[0])
+        preserved.lines.remove(at: matches[0])
+        if preserved.separators.indices.contains(matches[0]) {
+            preserved.separators.remove(at: matches[0])
+        }
         return LoaderRevertPlan(url: url,
                                 mark: mark,
                                 originalContents: text,
-                                revertedContents: lines.joined(separator: "\n"))
+                                revertedContents: preserved.contents)
     }
 
     private func backupRemoval(of url: URL, root: URL) throws {
@@ -590,7 +596,11 @@ struct StoreInstallService {
             throw makeError("an unsafe relative path")
         }
         let url = root.appendingPathComponent(effectiveRelativePath).standardizedFileURL
-        guard ConfigPath.isInside(url, root: root) else {
+        // Resolved containment, the write-guard policy: a symlinked
+        // subfolder of a reused plugin folder must not redirect the
+        // write outside the root. Not-yet-created tails resolve
+        // through their existing prefix.
+        guard ConfigPath.isResolvedInside(url, root: root) else {
             throw makeError("a path outside the config folder")
         }
         return url

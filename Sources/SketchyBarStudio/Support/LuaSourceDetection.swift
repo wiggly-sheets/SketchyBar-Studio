@@ -22,7 +22,10 @@ enum LuaSourceDetection {
     /// A Lua shebang decides it. Without a shebang the file is only Lua when
     /// it calls a Lua module and does not claim to be a shell script.
     static func isLua(_ contents: String) -> Bool {
-        let text = ByteOrderMark.stripping(from: contents)
+        // Fold CRLF and lone CR here, so no caller has to: a CRLF pair is
+        // one Character, and a walk that only sees LF would let a `--`
+        // comment swallow the line that follows it.
+        let text = LoaderLine.normalizedLineEndings(in: ByteOrderMark.stripping(from: contents))
         let firstLine = text.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? ""
 
         if matches(luaShebangRegex, firstLine) { return true }

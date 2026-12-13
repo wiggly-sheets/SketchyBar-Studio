@@ -58,9 +58,10 @@ enum QuotedStringScanner {
 
     /// True when a backslash escapes the character inside a shell
     /// double-quoted string: only `$`, a backtick, `"`, `\` and a
-    /// newline are escaped there.
+    /// newline are escaped there. A newline is LF, a lone CR, or the
+    /// CRLF pair, which is one Character here.
     static func isShellDoubleQuotedEscape(_ character: Character) -> Bool {
-        character == "$" || character == "`" || character == "\"" || character == "\\" || character == "\n"
+        character == "$" || character == "`" || character == "\"" || character == "\\" || character.isNewline
     }
 
     /// The index after the quoted string that starts at `start` in the

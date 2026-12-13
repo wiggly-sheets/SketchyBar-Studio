@@ -339,6 +339,46 @@ final class BarThemeTests: XCTestCase {
         )
     }
 
+    func testApplyPreservesLineEndingsAndPointerSuffix() throws {
+        let sourceLines = [
+            "return {",
+            "\tred = 0xff101010,",
+            "\tgreen = 0xff101010,",
+            "\tblue = 0xff101010,",
+            "}"
+        ]
+        let expectedLines = [
+            "return {",
+            "\tred = 0xffbf616a,",
+            "\tgreen = 0xffa3be8c,",
+            "\tblue = 0xff5e81ac,",
+            "}"
+        ]
+
+        for ending in ["\n", "\r\n", "\r"] {
+            let source = sourceLines.joined(separator: ending) + ending
+            XCTAssertEqual(
+                BarThemeService.hexEntries(in: source).map(\.key),
+                ["red", "green", "blue"],
+                "ending \(ending.debugDescription)"
+            )
+
+            let root = try makeTestDirectory(prefix: "SketchyBarStudioTests", on: self)
+            try writeTestFile(source, to: root.appendingPathComponent("themes/Sample.lua"))
+            try writeTestFile("Sample" + ending, to: root.appendingPathComponent("themes/current_theme"))
+            try makeService(root).apply(nord)
+
+            XCTAssertEqual(
+                try String(contentsOf: root.appendingPathComponent("themes/Nord.lua"), encoding: .utf8),
+                expectedLines.joined(separator: ending) + ending
+            )
+            XCTAssertEqual(
+                try String(contentsOf: root.appendingPathComponent("themes/current_theme"), encoding: .utf8),
+                "Nord" + ending
+            )
+        }
+    }
+
     func testDisplayRoleOrderIsFixed() {
         XCTAssertEqual(
             BarPalette.displayRoleOrder,

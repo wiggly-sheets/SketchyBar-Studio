@@ -116,19 +116,26 @@ enum LuaConfigRunner {
     /// It is nil when the config has no Lua entrypoint. A shell config
     /// cannot be resolved this way, and the parser path stays for it.
     static func entrypoint(in root: URL) -> URL? {
-        let rc = root.appendingPathComponent("sketchybarrc")
-        if let contents = try? String(contentsOf: rc, encoding: .utf8), LuaSourceDetection.isLua(contents) {
-            return rc
-        }
+        // The Lua-capable names of the canonical entrypoint list, in this
+        // runner's priority: a Lua `sketchybarrc` or `.sketchybarrc`
+        // first, then `init.lua`. The canonical order tries `init.lua`
+        // first, so the priority is spelled out here and intersected
+        // with the canonical list.
+        let priority = ["sketchybarrc", ".sketchybarrc", "init.lua"]
+        let candidates = ConfigGraphService.entrypointNames
+            .filter { priority.contains($0) }
+            .sorted { (priority.firstIndex(of: $0) ?? .max) < (priority.firstIndex(of: $1) ?? .max) }
 
-        let dotRc = root.appendingPathComponent(".sketchybarrc")
-        if let contents = try? String(contentsOf: dotRc, encoding: .utf8), LuaSourceDetection.isLua(contents) {
-            return dotRc
-        }
-
-        let initFile = root.appendingPathComponent("init.lua")
-        if FileManager.default.fileExists(atPath: initFile.path) {
-            return initFile
+        for name in candidates {
+            let url = root.appendingPathComponent(name)
+            if url.pathExtension.lowercased() == "lua" {
+                if FileManager.default.fileExists(atPath: url.path) {
+                    return url
+                }
+            } else if let contents = try? String(contentsOf: url, encoding: .utf8),
+                      LuaSourceDetection.isLua(contents) {
+                return url
+            }
         }
 
         return nil

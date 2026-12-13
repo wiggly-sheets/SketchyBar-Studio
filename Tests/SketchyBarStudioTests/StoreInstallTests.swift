@@ -512,4 +512,80 @@ final class StoreInstallTests: XCTestCase {
         try FileManager.default.removeItem(at: manifestURL)
         XCTAssertTrue(try service.records(configRoot: configRoot, configID: "workspace").isEmpty)
     }
+
+    func testUninstallRevertsLoaderLineInCRLFEntrypoint() throws {
+        let (service, configRoot, _) = try makeInstallFixture()
+        try Data("require(\"bar\")\r\n".utf8).write(to: configRoot.appendingPathComponent("init.lua"))
+        let outcome = try service.installPlugin(
+            makeEntry(path: "items/datetime.lua"),
+            contents: Data("clock\n".utf8),
+            configRoot: configRoot,
+            configID: "workspace"
+        )
+        XCTAssertEqual(outcome.loader, StoreLoaderOutcome.inserted(entrypoint: "init.lua", line: "require(\"plugins.datetime\")"))
+
+        try service.uninstall(recordID: outcome.record.id, configRoot: configRoot, configID: "workspace")
+
+        XCTAssertEqual(
+            try String(contentsOf: configRoot.appendingPathComponent("init.lua"), encoding: .utf8),
+            "require(\"bar\")\r\n"
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: configRoot.appendingPathComponent("plugins/datetime.lua").path))
+        XCTAssertTrue(try service.records(configRoot: configRoot, configID: "workspace").isEmpty)
+    }
+
+    func testExtensionlessCRLFLuaEntrypointGetsTheLoaderLine() throws {
+        let (service, configRoot, _) = try makeInstallFixture()
+        try FileManager.default.removeItem(at: configRoot.appendingPathComponent("init.lua"))
+        try Data("-- clock\r\nrequire(\"bar\")\r\n".utf8).write(to: configRoot.appendingPathComponent("sketchybarrc"))
+
+        let outcome = try service.installPlugin(
+            makeEntry(path: "items/datetime.lua"),
+            contents: Data("clock\n".utf8),
+            configRoot: configRoot,
+            configID: "workspace"
+        )
+
+        XCTAssertEqual(outcome.loader, StoreLoaderOutcome.inserted(entrypoint: "sketchybarrc", line: "require(\"plugins.datetime\")"))
+        XCTAssertEqual(
+            try String(contentsOf: configRoot.appendingPathComponent("sketchybarrc"), encoding: .utf8),
+            "-- clock\r\nrequire(\"bar\")\r\nrequire(\"plugins.datetime\")\r\n"
+        )
+    }
+
+    func testMultiFileInstallRefusesExtraFileThroughSymlinkedSubfolder() throws {
+        let (service, configRoot, _) = try makeInstallFixture()
+        let entry = makeEntry(
+            id: "multi-test",
+            path: "items/main.lua",
+            files: ["plugins/lib/util.lua"]
+        )
+        let outside = configRoot.deletingLastPathComponent()
+            .appendingPathComponent("outside-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        let pluginDir = configRoot.appendingPathComponent("plugins/multi-test", isDirectory: true)
+        try FileManager.default.createDirectory(at: pluginDir, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(
+            atPath: pluginDir.appendingPathComponent("lib").path,
+            withDestinationPath: outside.path
+        )
+
+        XCTAssertThrowsError(
+            try service.installPlugin(
+                entry,
+                contents: Data("print('main')\n".utf8),
+                extraFiles: [StorePluginFile(relativePath: "plugins/lib/util.lua", contents: Data("evil\n".utf8))],
+                configRoot: configRoot,
+                configID: "workspace"
+            )
+        ) { error in
+            XCTAssertEqual(
+                error as? StoreError,
+                StoreError.invalidEntry("Multi-file entry has an unsafe path: plugins/lib/util.lua")
+            )
+        }
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: outside.appendingPathComponent("util.lua").path))
+        XCTAssertTrue(try service.records(configRoot: configRoot, configID: "workspace").isEmpty)
+    }
 }
