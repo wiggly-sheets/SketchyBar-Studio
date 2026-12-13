@@ -191,41 +191,52 @@ private struct SidebarFolderNodeView: View {
     let expansionBinding: (String) -> Binding<Bool>
     let erroredFileIDs: Set<ConfigFile.ID>
     let onClone: (ConfigFile) -> Void
+    var depth: Int = 0
 
     var body: some View {
-        DisclosureGroup(
-            isExpanded: expansionBinding(folder.id),
-            content: {
-                ForEach(folder.files) { file in
-                    ConfigFileRow(
-                        file: file,
-                        unsavedChangeCount: store.unsavedChangeCount(fileID: file.id),
-                        isErrored: erroredFileIDs.contains(file.id),
-                        stagedPosition: store.stagedPosition(for: file),
-                        onMoveUp: { store.moveItem(fileID: file.id, direction: .up) },
-                        onMoveDown: { store.moveItem(fileID: file.id, direction: .down) },
-                        onActiveChange: { store.setActive($0, fileID: file.id) },
-                        onDropFileID: { droppedID in store.moveItem(fileID: droppedID, before: file.id) },
-                        onClone: { onClone(file) }
-                    )
-                    .tag(file.id)
+        if depth >= 2 {
+            // Past two levels, render flat: nested disclosures bury files
+            // and make deep folders hard to scan.
+            rows
+        } else {
+            DisclosureGroup(
+                isExpanded: expansionBinding(folder.id),
+                content: { rows },
+                label: {
+                    Label(folder.title, systemImage: "folder")
+                        .foregroundStyle(.secondary)
                 }
+            )
+        }
+    }
 
-                ForEach(folder.folders) { child in
-                    SidebarFolderNodeView(
-                        folder: child,
-                        store: store,
-                        expansionBinding: expansionBinding,
-                        erroredFileIDs: erroredFileIDs,
-                        onClone: onClone
-                    )
-                }
-            },
-            label: {
-                Label(folder.title, systemImage: "folder")
-                    .foregroundStyle(.secondary)
-            }
-        )
+    @ViewBuilder
+    private var rows: some View {
+        ForEach(folder.files) { file in
+            ConfigFileRow(
+                file: file,
+                unsavedChangeCount: store.unsavedChangeCount(fileID: file.id),
+                isErrored: erroredFileIDs.contains(file.id),
+                stagedPosition: store.stagedPosition(for: file),
+                onMoveUp: { store.moveItem(fileID: file.id, direction: .up) },
+                onMoveDown: { store.moveItem(fileID: file.id, direction: .down) },
+                onActiveChange: { store.setActive($0, fileID: file.id) },
+                onDropFileID: { droppedID in store.moveItem(fileID: droppedID, before: file.id) },
+                onClone: { onClone(file) }
+            )
+            .tag(file.id)
+        }
+
+        ForEach(folder.folders) { child in
+            SidebarFolderNodeView(
+                folder: child,
+                store: store,
+                expansionBinding: expansionBinding,
+                erroredFileIDs: erroredFileIDs,
+                onClone: onClone,
+                depth: depth + 1
+            )
+        }
     }
 }
 

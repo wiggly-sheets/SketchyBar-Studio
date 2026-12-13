@@ -47,6 +47,9 @@ final class StoreModel: ObservableObject {
     @Published var resolveCandidate: StoreDependencyUnresolved?
     @Published var errorMessage = ""
     @Published var statusMessage = ""
+    /// The entry removed by the most recent uninstall, kept so the user can
+    /// undo right away by reinstalling the same pinned entry.
+    @Published var lastUninstalled: StoreEntry?
     @Published var isWorking = false
 
     // MARK: - Dependency check state
@@ -304,6 +307,7 @@ final class StoreModel: ObservableObject {
     func beginInstall(_ entry: StoreEntry) {
         errorMessage = ""
         statusMessage = ""
+        lastUninstalled = nil
         installCandidate = entry
     }
 
@@ -417,6 +421,7 @@ final class StoreModel: ObservableObject {
 
     func beginUninstall(_ record: StoreInstallRecord) {
         uninstallCandidate = record
+        lastUninstalled = nil
     }
 
     func cancelUninstall() {
@@ -442,6 +447,7 @@ final class StoreModel: ObservableObject {
             let removed = try installer.uninstall(recordID: record.id, configRoot: configRoot, configID: configID)
             statusMessage = "Removed \(removed.map(\.lastPathComponent).joined(separator: ", "))."
             reloadRecords()
+            lastUninstalled = StoreCatalogue.entries.first { $0.id == record.entryID }
         } catch {
             errorMessage = message(for: error)
         }

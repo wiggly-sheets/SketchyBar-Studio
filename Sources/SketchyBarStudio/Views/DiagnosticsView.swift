@@ -121,6 +121,10 @@ struct DiagnosticsView: View {
         .onTapGesture { reveal(diagnostic) }
         .accessibilityLabel(accessibilityLabel(for: diagnostic))
         .help(helpText(for: diagnostic))
+        .contextMenu {
+            Button("Reveal in Finder") { reveal(diagnostic) }
+                .disabled(diagnostic.fileURL == nil)
+        }
     }
 
     private func helpText(for diagnostic: ConfigDiagnostic) -> String {

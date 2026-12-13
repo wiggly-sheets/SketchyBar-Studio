@@ -77,7 +77,6 @@ struct DuplicatesView: View {
             Slider(value: $threshold, in: 0.5...1.0, step: 0.05) {
                 Text("Match threshold")
             }
-            .frame(width: 220)
             .onChange(of: threshold) { _, _ in
                 Task { await analyze() }
             }

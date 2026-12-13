@@ -20,7 +20,6 @@ struct StoreView: View {
             catalogue
             detail
         }
-        .navigationTitle("Store")
         .onAppear {
             model.reloadRecords()
             model.loadSelectedPreview()
@@ -111,9 +110,19 @@ struct StoreView: View {
                 }
 
                 if !model.statusMessage.isEmpty {
-                    Label(model.statusMessage, systemImage: "checkmark.circle")
-                        .foregroundStyle(.secondary)
-                        .textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        Label(model.statusMessage, systemImage: "checkmark.circle")
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+
+                        if let entry = model.lastUninstalled {
+                            Button("Undo") {
+                                model.lastUninstalled = nil
+                                Task { await model.install(entry) }
+                            }
+                            .disabled(model.isWorking)
+                        }
+                    }
                 }
 
                 installedSection
@@ -198,7 +207,6 @@ struct StoreView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(width: 170)
                     .accessibilityLabel("README view")
                 }
             }
@@ -345,7 +353,12 @@ struct StoreView: View {
             .liquidGlassButton(prominent: true)
 
             if model.isWorking {
-                ProgressView().controlSize(.small)
+                HStack(spacing: 6) {
+                    ProgressView().controlSize(.small)
+                    Text("Installing \(entry.name)…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         if !entry.isInstallable {
@@ -492,7 +505,7 @@ private struct StoreInstallSheet: View {
                 .liquidGlassButton(prominent: true)
             }
         }
-        .frame(width: 560)
+        .frame(width: 560).frame(maxHeight: 640)
         .onAppear { model.reloadDependencyStatus(for: entry) }
     }
 
@@ -513,7 +526,6 @@ private struct StoreInstallSheet: View {
                 }
                 .pickerStyle(.menu)
                 .labelsHidden()
-                .frame(width: 220)
                 .accessibilityLabel("Dependency policy override")
             }
 
@@ -626,6 +638,6 @@ private struct StoreResolveSheet: View {
                     .liquidGlassButton(prominent: true)
             }
         }
-        .frame(width: 560)
+        .frame(width: 560).frame(maxHeight: 640)
     }
 }
