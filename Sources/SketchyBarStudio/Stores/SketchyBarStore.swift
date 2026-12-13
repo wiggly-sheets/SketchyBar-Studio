@@ -120,6 +120,10 @@ final class SketchyBarStore: ObservableObject {
     @Published var appTheme: AppTheme {
         didSet { defaults.set(appTheme.rawValue, forKey: "appTheme") }
     }
+    /// Whether the UI follows the system appearance or pins light/dark.
+    @Published var appearanceMode: AppearanceMode {
+        didSet { defaults.set(appearanceMode.rawValue, forKey: "appearanceMode") }
+    }
     /// How the live bar of the user follows the edits of the app.
     ///
     /// The mode is a setting, so the user can go back to `Never` at any
@@ -249,6 +253,7 @@ final class SketchyBarStore: ObservableObject {
         self.draftSessions = DraftSessionController(undoStack: undoStack ?? UndoStack())
         self.defaults = defaults
         self.appTheme = Self.savedTheme(in: defaults)
+        self.appearanceMode = Self.savedAppearanceMode(in: defaults)
         self.showCodePreview = defaults.object(forKey: "detail.showCodePreview") as? Bool ?? true
         self.showSourceEditor = defaults.bool(forKey: "detail.showSourceEditor")
         self.liveBarRunner = liveBarRunner
@@ -902,5 +907,10 @@ final class SketchyBarStore: ObservableObject {
     private static func savedTheme(in defaults: UserDefaults) -> AppTheme {
         guard let rawValue = defaults.string(forKey: "appTheme"), let theme = AppTheme(rawValue: rawValue) else { return .nord }
         return theme
+    }
+
+    private static func savedAppearanceMode(in defaults: UserDefaults) -> AppearanceMode {
+        guard let rawValue = defaults.string(forKey: "appearanceMode"), let mode = AppearanceMode(rawValue: rawValue) else { return .system }
+        return mode
     }
 }

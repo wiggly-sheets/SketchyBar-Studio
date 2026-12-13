@@ -19,7 +19,7 @@ struct ContentView: View {
             }
         }
         .tint(store.appTheme.accent)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(store.appearanceMode.colorScheme)
         .searchable(text: $store.searchText, placement: .toolbar, prompt: "Search files and values")
         .navigationSubtitle(searchSubtitle)
         .inspector(isPresented: $store.simInspectorPresented) {

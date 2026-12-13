@@ -241,7 +241,7 @@ struct SketchyBarStudioApp: App {
 
         Settings {
             SettingsView(store: store)
-                .preferredColorScheme(.dark)
+                .preferredColorScheme(store.appearanceMode.colorScheme)
         }
         .windowResizability(.contentSize)
     }

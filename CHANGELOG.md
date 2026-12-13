@@ -6,6 +6,10 @@ This project follows a human-readable changelog style and aims to use semantic v
 
 ## [Unreleased]
 
+### Added
+
+- Every app theme now has separate light and dark palettes. Settings > General gains an Appearance picker: System follows macOS, Light or Dark pins the appearance until changed.
+
 ### Changed
 
 - Pressing ⌘S now opens the same save review as the Save button, and the Config menu carries Save & Apply, Discard Changes, Reveal in Finder, Open in Default Editor, Clone Item, and the other commands that used to live only in the toolbar. Toolbar commands that duplicated menu commands were removed, and Add Item, Changed Only, and the Store moved from the sidebar into the Config menu.

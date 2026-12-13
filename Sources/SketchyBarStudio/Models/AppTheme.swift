@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 enum AppTheme: String, CaseIterable, Identifiable {
@@ -42,14 +43,16 @@ enum AppTheme: String, CaseIterable, Identifiable {
         var colors: [AppTheme: ResolvedColors] = [:]
         for theme in AppTheme.allCases {
             let palette = theme.palette
+            let light = theme.lightPalette
             colors[theme] = ResolvedColors(
-                background: SketchyBarColor.parse(palette.background)?.color ?? .clear,
-                surface: SketchyBarColor.parse(palette.surface)?.color ?? .clear,
-                accent: SketchyBarColor.parse(palette.accent)?.color ?? .clear,
-                muted: Self.readableTextColor(palette.muted, on: palette.surface),
-                string: SketchyBarColor.parse(palette.string)?.color ?? .clear,
-                number: SketchyBarColor.parse(palette.number)?.color ?? .clear,
-                variable: SketchyBarColor.parse(palette.variable)?.color ?? .clear
+                background: dynamicColor(light: light.background, dark: palette.background),
+                surface: dynamicColor(light: light.surface, dark: palette.surface),
+                accent: dynamicColor(light: light.accent, dark: palette.accent),
+                muted: dynamicColor(light: readableTextHex(light.muted, on: light.surface),
+                                     dark: readableTextHex(palette.muted, on: palette.surface)),
+                string: dynamicColor(light: light.string, dark: palette.string),
+                number: dynamicColor(light: light.number, dark: palette.number),
+                variable: dynamicColor(light: light.variable, dark: palette.variable)
             )
         }
         return colors
@@ -61,23 +64,35 @@ enum AppTheme: String, CaseIterable, Identifiable {
     /// Several palettes use a muted tone that is only decoration; a caption
     /// in it can fall below the WCAG AA contrast. The hue is kept and the
     /// color is mixed toward white or black until it reaches 4.5:1.
-    private static func readableTextColor(_ hex: String, on surface: String) -> Color {
+    private static func readableTextHex(_ hex: String, on surface: String) -> String {
         let targetRatio = 4.5
         if BarPalette.contrastRatio(between: hex, and: surface) >= targetRatio {
-            return SketchyBarColor.parse(hex)?.color ?? .secondary
+            return hex
         }
-        let surfaceColor = SketchyBarColor.parse(surface)?.color ?? .black
         let surfaceParsed = SketchyBarColor.parse(surface)
         let backgroundIsDark = ((surfaceParsed?.red ?? 0) + (surfaceParsed?.green ?? 0) + (surfaceParsed?.blue ?? 0)) / 3 < 128.0 / 255.0
         let target = backgroundIsDark ? "ffffff" : "000000"
-        var candidate = hex
         for step in 1...10 {
-            candidate = mix(hex, target, amount: Double(step) / 10)
+            let candidate = mix(hex, target, amount: Double(step) / 10)
             if BarPalette.contrastRatio(between: candidate, and: surface) >= targetRatio {
-                return SketchyBarColor.parse(candidate)?.color ?? surfaceColor
+                return candidate
             }
         }
-        return backgroundIsDark ? .white : .black
+        return backgroundIsDark ? "#ffffff" : "#000000"
+    }
+
+    /// A color that resolves to the light palette in a light appearance
+    /// and to the dark palette in a dark one, so the theme follows the
+    /// system (or the appearance the user pinned) with no call-site work.
+    private static func dynamicColor(light lightHex: String, dark darkHex: String) -> Color {
+        Color(NSColor(name: nil) { appearance in
+            let isDark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            guard let parsed = SketchyBarColor.parse(isDark ? darkHex : lightHex) else { return .clear }
+            return NSColor(srgbRed: CGFloat(parsed.red),
+                           green: CGFloat(parsed.green),
+                           blue: CGFloat(parsed.blue),
+                           alpha: CGFloat(parsed.alpha))
+        })
     }
 
     private static func mix(_ first: String, _ second: String, amount: Double) -> String {
@@ -102,6 +117,43 @@ enum AppTheme: String, CaseIterable, Identifiable {
             return ("#1a1b26", "#24283b", "#7aa2f7", "#565f89", "#9ece6a", "#ff9e64", "#7dcfff")
         case .catppuccin:
             return ("#1e1e2e", "#313244", "#cba6f7", "#6c7086", "#a6e3a1", "#fab387", "#89dceb")
+        }
+    }
+
+    /// The light twin of palette: a pale tinted background, a white
+    /// surface, and the theme hues darkened until they read on white.
+    private var lightPalette: (background: String, surface: String, accent: String, muted: String, string: String, number: String, variable: String) {
+        switch self {
+        case .nord:
+            return ("#eceff4", "#ffffff", "#5e81ac", "#4c566a", "#587539", "#96648f", "#9a6b00")
+        case .dracula:
+            return ("#f8f8f2", "#ffffff", "#8250df", "#565670", "#777700", "#c05600", "#00707a")
+        case .monokai:
+            return ("#faf8f0", "#ffffff", "#5e8a00", "#63604c", "#8a7a00", "#7a3fd1", "#00707a")
+        case .tokyoNight:
+            return ("#eef1f8", "#ffffff", "#345fbd", "#4a5470", "#3f7d1f", "#b35900", "#00707a")
+        case .catppuccin:
+            return ("#eff1f5", "#ffffff", "#8839ef", "#5c5f77", "#2f7d32", "#b35900", "#00707a")
+        }
+    }
+}
+
+/// Whether the app follows the system appearance or pins light or dark.
+/// The pin is the user's; System leaves the choice to macOS.
+enum AppearanceMode: String, CaseIterable, Identifiable {
+    case system = "System"
+    case light = "Light"
+    case dark = "Dark"
+
+    var id: String { rawValue }
+
+    /// The scheme to force on the window hierarchy, or nil to follow
+    /// the system when the user did not pin an appearance.
+    var colorScheme: ColorScheme? {
+        switch self {
+        case .system: nil
+        case .light: .light
+        case .dark: .dark
         }
     }
 }

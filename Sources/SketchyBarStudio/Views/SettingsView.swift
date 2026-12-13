@@ -103,6 +103,12 @@ private struct GeneralSettingsTab: View {
     var body: some View {
         Form {
             Section("Appearance") {
+                Picker("Mode", selection: $store.appearanceMode) {
+                    ForEach(AppearanceMode.allCases) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }
+
                 Picker("App theme", selection: $store.appTheme) {
                     ForEach(AppTheme.allCases) { theme in
                         Text(theme.rawValue).tag(theme)
