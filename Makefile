@@ -9,7 +9,7 @@ APP_TITLE := SketchyBar Studio
 DIST_DIR    := dist
 RELEASE_DIR := release
 SPM_DIR     := .build
-INSTALL_DIR ?= $(HOME)/Applications
+INSTALL_DIR ?= /Applications
 INSTALL_APP := $(INSTALL_DIR)/$(APP_NAME).app
 
 # One bundle per architecture, each in its own folder, so neither build
@@ -60,8 +60,8 @@ help:
 		'  build                  Debug build of the SwiftPM package.' \
 		'  test                   Run the changelog check and the SwiftPM test suite.' \
 		'  verify                 Check both architectures, version, icon and signature.' \
-		'  run                    Install the bundle into ~/Applications and launch it.' \
-		'  install                Copy the bundle into ~/Applications.' \
+		'  run                    Install the bundle into /Applications and launch it.' \
+		'  install                Copy the bundle into /Applications.' \
 		'  app                    Build the Apple silicon and the Intel bundle.' \
 		'  app-arm                Build the Apple silicon bundle into dist/arm64/.' \
 		'  app-intel              Build the Intel bundle into dist/x86_64/.' \
@@ -141,7 +141,7 @@ verify:
 	done
 	@echo "Verified $(BUNDLE_ARM) and $(BUNDLE_INTEL)."
 
-## install — copy the bundle into ~/Applications
+## install — copy the bundle into /Applications
 
 install: $(HOST_TARGET)
 	@mkdir -p "$(INSTALL_DIR)"

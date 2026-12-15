@@ -212,7 +212,7 @@ To build and install without launching:
 make build
 make app             # dist/arm64/ and dist/x86_64/
 make verify          # architecture of each bundle, version, icon and signature
-make install         # ~/Applications/SketchyBarStudio.app
+make install         # /Applications/SketchyBarStudio.app
 make run             # install and launch
 ```
 
