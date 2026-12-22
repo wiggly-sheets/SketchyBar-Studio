@@ -6,6 +6,8 @@ This project follows a human-readable changelog style and aims to use semantic v
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-22
+
 ### Added
 
 - Every app theme now has separate light and dark palettes. Settings > General gains an Appearance picker: System follows macOS, Light or Dark pins the appearance until changed.
